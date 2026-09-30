@@ -5,7 +5,13 @@ import { CategoryIcon, ICON_COMPONENTS } from '@/components/CategoryIcon'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Button } from '@/components/ui/button'
 import { formatMonth } from '@/domain/budgetMonth'
-import { CATEGORY_COLORS, CATEGORY_ICONS, type CategoryColor, categoryStyle } from '@/domain/categoryStyle'
+import {
+  CATEGORY_COLORS,
+  CATEGORY_ICONS,
+  type CategoryColor,
+  categoryColor,
+  categoryStyle,
+} from '@/domain/categoryStyle'
 import { normalize } from '@/domain/search'
 import {
   type Category,
@@ -286,7 +292,7 @@ function CategoryRow({ category }: { category: Category }) {
                   'size-6 rounded-full border-2 transition-transform active:scale-90',
                   style.color === color ? 'border-foreground' : 'border-transparent',
                 )}
-                style={{ backgroundColor: CATEGORY_COLORS[color] }}
+                style={{ backgroundColor: categoryColor(color) }}
               />
             ))}
           </div>
@@ -305,7 +311,7 @@ function CategoryRow({ category }: { category: Category }) {
                     style.icon === icon ? 'border-foreground/40 bg-secondary' : 'border-transparent',
                   )}
                 >
-                  <Icon className="size-4" style={{ color: CATEGORY_COLORS[style.color] }} aria-hidden />
+                  <Icon className="size-4" style={{ color: categoryColor(style.color) }} aria-hidden />
                 </button>
               )
             })}

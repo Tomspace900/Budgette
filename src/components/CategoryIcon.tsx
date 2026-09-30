@@ -4,7 +4,7 @@ import {
   Plane, Repeat, Shirt, ShoppingBag, ShoppingCart, Smartphone, Tag, Ticket, TrainFront, Users,
   UtensilsCrossed, Wifi, Wrench, Zap,
 } from 'lucide-react'
-import { CATEGORY_COLORS, type CategoryIcon as IconName, categoryStyle } from '@/domain/categoryStyle'
+import { type CategoryIcon as IconName, categoryColor, categoryStyle } from '@/domain/categoryStyle'
 import type { Category } from '@/domain/settings'
 import { cn } from '@/lib/utils'
 
@@ -31,7 +31,7 @@ export function CategoryIcon({
     <Icon
       aria-hidden
       className={cn('size-3.5 shrink-0', className)}
-      style={{ color: CATEGORY_COLORS[color] }}
+      style={{ color: categoryColor(color) }}
     />
   )
 }

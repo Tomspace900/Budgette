@@ -1,7 +1,9 @@
 import type { Category } from './settings'
 
 /**
- * Palette des catégories : huit teintes validées pour fond sombre, plus un gris neutre.
+ * Palette des catégories : huit teintes validées, plus un gris neutre. Les valeurs ci-dessous
+ * sont celles du thème sombre ; `src/index.css` en définit les deux versions (`--cat-*`), que
+ * l'interface utilise via `categoryColor` pour suivre le thème.
  * Douze catégories se partagent donc neuf couleurs : c'est l'icône qui identifie une
  * catégorie, la couleur ne fait que regrouper. Le nom reste toujours affiché à côté.
  */
@@ -18,6 +20,11 @@ export const CATEGORY_COLORS = {
 } as const
 
 export type CategoryColor = keyof typeof CATEGORY_COLORS
+
+/** Couleur CSS d'une teinte, adaptée au thème clair ou sombre. */
+export function categoryColor(color: CategoryColor): string {
+  return `var(--cat-${color})`
+}
 
 /** Icônes Lucide proposées dans les réglages ; le composant de rendu en tient la correspondance. */
 export const CATEGORY_ICONS = [

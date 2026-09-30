@@ -33,6 +33,7 @@
     --color-loss: var(--loss);
     --color-warn: var(--warn);
     --color-ai: var(--ai);
+    --color-ai-foreground: var(--ai-foreground);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -40,7 +41,8 @@
     --radius-2xl: calc(var(--radius) * 1.8);
 }
 
-/* Thème unique « Trade Republic Core » : noir OLED, surfaces subtiles, bordures fines */
+/* Thème « Trade Republic Core » : noir OLED, surfaces subtiles, bordures fines.
+   Le thème clair ci-dessous le remplace quand l'appareil est réglé en clair. */
 :root {
     color-scheme: dark;
     --background: #000000;
@@ -65,9 +67,63 @@
     --loss: #e5677f;
     --warn: #d9a441;
     --ai: #9d8cf5;
+    --ai-foreground: #000000;
+    /* Voile derrière les volets et la palette. */
+    --overlay: rgb(0 0 0 / 0.7);
+    /* Couleurs des catégories, réglées pour fond sombre. */
+    --cat-blue: #3987e5;
+    --cat-orange: #d95926;
+    --cat-aqua: #199e70;
+    --cat-yellow: #c98500;
+    --cat-magenta: #d55181;
+    --cat-green: #008300;
+    --cat-violet: #9085e9;
+    --cat-red: #e66767;
+    --cat-gray: #8b8b93;
     --radius: 0.75rem;
     /* Encoche et barre d'état quand l'app est installée sur un téléphone. */
     --safe-top: env(safe-area-inset-top, 0px);
+}
+
+/* Thème clair, appliqué automatiquement selon le réglage de l'appareil. */
+@media (prefers-color-scheme: light) {
+    :root {
+        color-scheme: light;
+        --background: #f4f4f5;
+        --foreground: #0a0a0b;
+        --card: #ffffff;
+        --card-foreground: #0a0a0b;
+        --popover: #ffffff;
+        --popover-foreground: #0a0a0b;
+        --primary: #0a0a0b;
+        --primary-foreground: #ffffff;
+        --secondary: #ececee;
+        --secondary-foreground: #0a0a0b;
+        --muted: #f0f0f2;
+        --muted-foreground: #63636b;
+        --accent: #f0f0f2;
+        --accent-foreground: #0a0a0b;
+        --destructive: #c9364f;
+        --border: #e2e2e6;
+        --input: #dcdce0;
+        --ring: #a1a1aa;
+        --gain: #1a8a55;
+        --loss: #c9364f;
+        --warn: #9a6300;
+        --ai: #5b47d6;
+        --ai-foreground: #ffffff;
+        --overlay: rgb(10 10 11 / 0.35);
+        /* Couleurs des catégories, réglées pour fond clair. */
+        --cat-blue: #2a78d6;
+        --cat-orange: #eb6834;
+        --cat-aqua: #1baf7a;
+        --cat-yellow: #eda100;
+        --cat-magenta: #e87ba4;
+        --cat-green: #008300;
+        --cat-violet: #4a3aa7;
+        --cat-red: #e34948;
+        --cat-gray: #71717a;
+    }
 }
 
 @layer base {

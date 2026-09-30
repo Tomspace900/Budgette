@@ -211,7 +211,7 @@ function Classifier({ month }: { month: string }) {
             )}
           </p>
         </div>
-        <Button size="sm" disabled={busy || pending === 0} onClick={run} className="bg-ai text-black hover:bg-ai/85">
+        <Button size="sm" disabled={busy || pending === 0} onClick={run} className="bg-ai text-ai-foreground hover:bg-ai/85">
           {busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
           Classer avec Gemini
         </Button>
@@ -283,7 +283,7 @@ function Classifier({ month }: { month: string }) {
             })}
           </ul>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={validate} className="bg-ai text-black hover:bg-ai/85">
+            <Button size="sm" onClick={validate} className="bg-ai text-ai-foreground hover:bg-ai/85">
               <Check />
               {changing.length > 0
                 ? `Valider ${changing.length} reclassement${changing.length > 1 ? 's' : ''}`
@@ -440,7 +440,7 @@ function Chat({ month }: { month: string }) {
             <Square />
           </Button>
         ) : (
-          <Button type="submit" size="icon" aria-label="Envoyer" disabled={!draft.trim()} className="bg-ai text-black hover:bg-ai/85">
+          <Button type="submit" size="icon" aria-label="Envoyer" disabled={!draft.trim()} className="bg-ai text-ai-foreground hover:bg-ai/85">
             <ArrowUp />
           </Button>
         )}
