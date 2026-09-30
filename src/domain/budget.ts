@@ -1,0 +1,206 @@
+import { cushionTarget, GROCERIES, resolveCategory, type Settings, targetsFor } from './settings'
+import type { Transaction } from './types'
+
+export interface LineResult {
+  id: string
+  name: string
+  group: 'income' | 'expense' | 'savings'
+  target: number
+  /** Réalisé, exprimé dans le même sens que la cible (une dépense est positive). */
+  actual: number
+  transactions: Transaction[]
+}
+
+export interface Tranche {
+  label: string
+  month: string
+  amount: number
+  done: boolean
+}
+
+export interface MonthBudget {
+  month: string
+  /** Mois antérieur au démarrage du fonctionnement à trois comptes. */
+  isTransition: boolean
+  lines: LineResult[]
+  envelope: {
+    target: number
+    spent: number
+    left: number
+    transactions: Transaction[]
+    /** Les deux parts de l'enveloppe : courses, puis tout le reste (sorties et plaisirs). */
+    parts: LineResult[]
+  }
+  cushion: {
+    target: number
+    left: number
+    /** Débits et crédits du compte courant hors postes planifiés, hors exceptionnels. */
+    unplanned: Transaction[]
+    unplannedNet: number
+    /** Réserve cumulée depuis le démarrage, ou null pendant le rodage. */
+    cumulative: number | null
+  }
+  /** Dépenses réelles du mois par catégorie, tous comptes confondus, de la plus lourde à la plus légère. */
+  categories: LineResult[]
+  exceptional: { total: number; transactions: Transaction[] }
+  livret: { net: number; target: number }
+  saveback: number
+  tranches: Tranche[]
+}
+
+const sum = (xs: Transaction[]) => xs.reduce((s, t) => s + t.amount, 0)
+/** Somme des débits exprimée en positif (sans produire de -0). */
+const spentOf = (xs: Transaction[]) => 0 - sum(xs)
+
+export function computeMonth(
+  transactions: Transaction[],
+  month: string,
+  settings: Settings,
+  exceptionalIds: ReadonlySet<string>,
+): MonthBudget {
+  const base = computeBase(transactions, month, settings, exceptionalIds)
+  let cumulative: number | null = null
+  if (month >= settings.startMonth) {
+    cumulative = 0
+    const months = new Set(transactions.map((t) => t.budgetMonth))
+    for (const m of [...months].sort()) {
+      if (m < settings.startMonth || m > month) continue
+      cumulative +=
+        m === month
+          ? base.cushion.left
+          : computeBase(transactions, m, settings, exceptionalIds).cushion.left
+    }
+  }
+  return { ...base, cushion: { ...base.cushion, cumulative } }
+}
+
+function computeBase(
+  transactions: Transaction[],
+  month: string,
+  settings: Settings,
+  exceptionalIds: ReadonlySet<string>,
+): MonthBudget {
+  const targets = targetsFor(settings, month)
+  const inMonth = transactions.filter((t) => t.budgetMonth === month)
+  const bourso = inMonth.filter((t) => t.account === 'bourso')
+
+  // La tranche Livret A → PEA ne fait que transiter par le compte courant.
+  const trancheIn = bourso.filter((t) => t.rawLabel === 'VIR PEA' && t.amount > 0)
+  const isTrancheOut = (t: Transaction) =>
+    trancheIn.some((i) => i.amount === -t.amount && i.bookedOn === t.bookedOn)
+
+  const byLine = new Map<string, Transaction[]>(settings.lines.map((l) => [l.id, []]))
+  const byCategory = new Map<string, Transaction[]>(settings.categories.map((c) => [c.id, []]))
+  const salary: Transaction[] = []
+  const toTradeRepublic: Transaction[] = []
+  const unplanned: Transaction[] = []
+  const exceptional: Transaction[] = []
+
+  for (const t of bourso) {
+    if (t.flow === 'internal') {
+      // Seuls les virements vers Trade Republic sortent du coussin ; les
+      // mouvements avec le Livret A sont suivis à part.
+      if (t.pairedWith?.startsWith('tr:') && !isTrancheOut(t)) toTradeRepublic.push(t)
+    } else if (exceptionalIds.has(t.id)) exceptional.push(t)
+    else if (t.isSalary) salary.push(t)
+    else {
+      const { lineId, categoryId } = resolveCategory(t, settings)!
+      byCategory.get(categoryId)!.push(t)
+      if (lineId) byLine.get(lineId)!.push(t)
+      else unplanned.push(t)
+    }
+  }
+
+  const tr = inMonth.filter((t) => t.account === 'tr')
+  const card = tr.filter((t) => t.kind === 'card')
+  const groceries: Transaction[] = []
+  for (const t of card) {
+    const { categoryId } = resolveCategory(t, settings)!
+    byCategory.get(categoryId)!.push(t)
+    if (categoryId === GROCERIES) groceries.push(t)
+  }
+  const pleasures = card.filter((t) => !groceries.includes(t))
+
+  const trades = inMonth.filter((t) => t.account === 'pea' && t.kind === 'trade')
+  const plan = trades.filter((t) => t.note?.startsWith('Savings plan'))
+  const livret = inMonth.filter((t) => t.account === 'livretA' && t.rawLabel !== 'VIR PEA')
+
+  const expense = (id: string, name: string, target: number, list: Transaction[]): LineResult => ({
+    id,
+    name,
+    group: 'expense',
+    target,
+    actual: spentOf(list),
+    transactions: list,
+  })
+  const plannedLines = settings.lines.map((l) =>
+    expense(l.id, l.name, targets.lines[l.id] ?? 0, byLine.get(l.id)!),
+  )
+
+  const lines: LineResult[] = [
+    { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
+    ...plannedLines,
+    expense('envelope', 'Carte Trade Republic', targets.envelope, card),
+    { id: 'dca', name: 'DCA PEA', group: 'savings', target: targets.dca, actual: spentOf(plan), transactions: plan },
+    { id: 'livret', name: 'Provision Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
+  ]
+
+  // Coussin = ce qui reste sur BoursoBank une fois tout le planifié et l'imprévu passés.
+  // La provision Livret A est comptée à sa cible : puiser dans le livret ne regonfle pas le coussin.
+  const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
+  const cushionLeft =
+    sum(salary) - planned + sum(toTradeRepublic) - targets.livretProvision + sum(unplanned)
+
+  const spent = spentOf(card)
+  return {
+    month,
+    isTransition: month < settings.startMonth,
+    lines,
+    envelope: {
+      target: targets.envelope,
+      spent,
+      left: targets.envelope - spent,
+      transactions: card,
+      parts: [
+        expense('groceries', 'Courses', targets.envelopeGroceries, groceries),
+        expense('pleasures', 'Sorties et plaisirs', targets.envelope - targets.envelopeGroceries, pleasures),
+      ],
+    },
+    cushion: {
+      target: cushionTarget(settings, targets),
+      left: cushionLeft,
+      unplanned,
+      unplannedNet: sum(unplanned),
+      cumulative: null,
+    },
+    categories: settings.categories
+      .map((c) => expense(c.id, c.name, 0, byCategory.get(c.id)!))
+      .filter((c) => c.transactions.length > 0)
+      .sort((a, b) => b.actual - a.actual),
+    exceptional: { total: sum(exceptional), transactions: exceptional },
+    livret: { net: sum(livret), target: targets.livretProvision },
+    saveback: sum(tr.filter((t) => t.bankType?.includes('SAVEBACK'))),
+    tranches: tranches(transactions, settings),
+  }
+}
+
+/** Une tranche est faite quand le PEA a reçu un achat hors plan d'épargne de ce montant dans le mois. */
+function tranches(transactions: Transaction[], settings: Settings): Tranche[] {
+  return settings.tranches.months.map((month, i) => {
+    const bought = transactions
+      .filter(
+        (t) =>
+          t.account === 'pea' &&
+          t.kind === 'trade' &&
+          t.budgetMonth === month &&
+          !t.note?.startsWith('Savings plan'),
+      )
+      .reduce((s, t) => s - t.amount - (t.fee ?? 0), 0)
+    return {
+      label: `T${i + 1}`,
+      month,
+      amount: settings.tranches.amount,
+      done: bought >= settings.tranches.amount * 0.95,
+    }
+  })
+}

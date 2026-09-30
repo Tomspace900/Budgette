@@ -1,0 +1,155 @@
+/// <reference types="vite/client" />
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test'
+import { describe, expect, it } from 'vitest'
+import type { Transaction } from '../src/domain/types'
+import { api } from './_generated/api'
+import schema from './schema'
+
+const modules = import.meta.glob('./**/*.ts')
+
+const tx = (id: string, over: Partial<Transaction> = {}): Transaction => ({
+  id,
+  account: 'bourso',
+  bookedOn: '2026-09-10',
+  date: '2026-09-10',
+  budgetMonth: '2026-09',
+  amount: -1000,
+  kind: 'card',
+  flow: 'external',
+  label: id,
+  rawLabel: id,
+  isSalary: false,
+  ...over,
+})
+
+const file = (transactions: Transaction[], fileName = 'export.csv') => ({
+  fileName,
+  bank: 'boursobank' as const,
+  accounts: ['bourso' as const],
+  from: '2026-09-01',
+  to: '2026-09-30',
+  transactions,
+  closingBalances: [{ account: 'bourso' as const, amount: -1779, asOf: '2026-09-30' }],
+})
+
+/** Un propriétaire connecté, et un second compte qui ne l'est pas. */
+async function setup() {
+  const t = convexTest(schema, modules)
+  const [ownerId, otherId] = await t.run(async (ctx) => [
+    await ctx.db.insert('users', { email: 'moi@example.com' }),
+    await ctx.db.insert('users', { email: 'autre@example.com' }),
+  ])
+  return {
+    t,
+    owner: t.withIdentity({ subject: `${ownerId}|session` }),
+    other: t.withIdentity({ subject: `${otherId}|session` }),
+  }
+}
+
+describe('relevés', () => {
+  it('importe, puis un réimport ne crée aucun doublon', async () => {
+    const { owner } = await setup()
+    expect(await owner.mutation(api.ledger.importFile, file([tx('a'), tx('b')]))).toEqual({ added: 2, duplicates: 0 })
+    expect(await owner.mutation(api.ledger.importFile, file([tx('b'), tx('c')]))).toEqual({ added: 1, duplicates: 1 })
+    const all = await owner.query(api.ledger.transactions, {})
+    expect(all.map((t) => t.id).sort()).toEqual(['a', 'b', 'c'])
+    const meta = await owner.query(api.ledger.meta, {})
+    expect(meta.imports).toHaveLength(2)
+    expect(meta.balances).toEqual([{ account: 'bourso', amount: -1779, asOf: '2026-09-30' }])
+  })
+
+  it('le dernier export fait foi pour une opération déjà connue', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.ledger.importFile, file([tx('a', { label: 'Ancien' })]))
+    await owner.mutation(api.ledger.importFile, file([tx('a', { label: 'Nouveau' })]))
+    expect((await owner.query(api.ledger.transactions, {}))[0].label).toBe('Nouveau')
+  })
+
+  it('requalifie les flux entre comptes à chaque import', async () => {
+    const { owner } = await setup()
+    const out = tx('b:1', { kind: 'transfer', amount: -30000, label: 'DUPONT Camille', rawLabel: 'VIR SEPA DUPONT Camille', accountNumber: '00012345678', bookedOn: '2026-09-02', date: '2026-09-02' })
+    await owner.mutation(api.ledger.importFile, file([out]))
+    expect((await owner.query(api.ledger.transactions, {}))[0].flow).toBe('external')
+
+    const inbound = tx('tr:1', { account: 'tr', kind: 'transfer', amount: 30000, bankType: 'TRANSFER_INBOUND', counterpartyName: 'M DUPONT CAMILLE', counterpartyIban: 'FR7612345000010001234567801', bookedOn: '2026-09-02', date: '2026-09-02' })
+    await owner.mutation(api.ledger.importFile, { ...file([inbound], 'tr.csv'), bank: 'traderepublic', accounts: ['tr'], closingBalances: [] })
+    const byId = new Map((await owner.query(api.ledger.transactions, {})).map((t) => [t.id, t]))
+    expect(byId.get('b:1')).toMatchObject({ flow: 'internal', pairedWith: 'tr:1' })
+    expect(byId.get('tr:1')).toMatchObject({ flow: 'internal', pairedWith: 'b:1' })
+  })
+
+  it('un solde plus ancien ne remplace pas un solde plus récent', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.ledger.importFile, file([tx('a')]))
+    await owner.mutation(api.ledger.importFile, { ...file([tx('b')]), closingBalances: [{ account: 'bourso', amount: 5000, asOf: '2026-08-31' }] })
+    expect((await owner.query(api.ledger.meta, {})).balances[0].amount).toBe(-1779)
+  })
+})
+
+describe('annotations', () => {
+  it('survivent à l\'effacement et au réimport des relevés', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.ledger.importFile, file([tx('a')]))
+    await owner.mutation(api.annotations.assign, { txId: 'a', targetId: 'shopping', fromAi: true })
+    await owner.mutation(api.annotations.setExceptional, { txId: 'a', exceptional: true })
+    await owner.mutation(api.ledger.clear, {})
+    expect(await owner.query(api.ledger.transactions, {})).toEqual([])
+    expect(await owner.query(api.annotations.list, {})).toEqual([
+      { txId: 'a', assignment: 'shopping', exceptional: true, aiAccepted: true },
+    ])
+  })
+
+  it('une annotation vidée disparaît', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.annotations.assign, { txId: 'a', targetId: 'shopping' })
+    await owner.mutation(api.annotations.setReviewed, { txIds: ['a', 'b'], reviewed: true })
+    await owner.mutation(api.annotations.assign, { txId: 'a', targetId: null })
+    await owner.mutation(api.annotations.setReviewed, { txIds: ['a'], reviewed: false })
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', aiReviewed: true }])
+  })
+
+  it('retire les classements visant une cible supprimée, ou tous', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.annotations.assign, { txId: 'a', targetId: 'shopping' })
+    await owner.mutation(api.annotations.assign, { txId: 'b', targetId: 'travel' })
+    await owner.mutation(api.annotations.setExceptional, { txId: 'b', exceptional: true })
+    await owner.mutation(api.annotations.clearAssignments, { targetId: 'shopping' })
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', assignment: 'travel', exceptional: true }])
+    await owner.mutation(api.annotations.clearAssignments, {})
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', exceptional: true }])
+  })
+})
+
+describe('sauvegarde', () => {
+  it('la restauration remplace relevés et annotations', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.ledger.importFile, file([tx('old')]))
+    await owner.mutation(api.annotations.assign, { txId: 'old', targetId: 'shopping' })
+    await owner.mutation(api.ledger.restore, {
+      transactions: [tx('a'), tx('b')],
+      closingBalances: [],
+      exceptionalIds: ['a'],
+      assignments: { a: 'travel', b: 'outings' },
+    })
+    expect((await owner.query(api.ledger.transactions, {})).map((t) => t.id).sort()).toEqual(['a', 'b'])
+    expect((await owner.query(api.ledger.meta, {})).imports).toEqual([])
+    const annotations = await owner.query(api.annotations.list, {})
+    expect(annotations.sort((x, y) => x.txId.localeCompare(y.txId))).toEqual([
+      { txId: 'a', assignment: 'travel', exceptional: true },
+      { txId: 'b', assignment: 'outings' },
+    ])
+  })
+})
+
+describe('accès', () => {
+  it('refuse un visiteur anonyme et tout compte autre que le propriétaire', async () => {
+    const { t, owner, other } = await setup()
+    await owner.mutation(api.ledger.importFile, file([tx('a')]))
+    await expect(t.query(api.ledger.transactions, {})).rejects.toThrow('Accès refusé')
+    await expect(other.query(api.ledger.transactions, {})).rejects.toThrow('Accès refusé')
+    await expect(other.mutation(api.ledger.clear, {})).rejects.toThrow('Accès refusé')
+    await expect(other.mutation(api.annotations.assign, { txId: 'a', targetId: 'x' })).rejects.toThrow('Accès refusé')
+    expect(await owner.query(api.ledger.transactions, {})).toHaveLength(1)
+  })
+})

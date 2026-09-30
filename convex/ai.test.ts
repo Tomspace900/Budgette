@@ -1,0 +1,174 @@
+/// <reference types="vite/client" />
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Transaction } from '../src/domain/types'
+import { api } from './_generated/api'
+import schema from './schema'
+
+const modules = import.meta.glob('./**/*.ts')
+
+const tx = (id: string, over: Partial<Transaction> = {}): Transaction => ({
+  id,
+  account: 'bourso',
+  bookedOn: '2026-09-10',
+  date: '2026-09-10',
+  budgetMonth: '2026-09',
+  amount: -2250,
+  kind: 'card',
+  flow: 'external',
+  label: id,
+  rawLabel: id,
+  isSalary: false,
+  ...over,
+})
+
+async function setup() {
+  const t = convexTest(schema, modules)
+  const [ownerId, otherId] = await t.run(async (ctx) => [
+    await ctx.db.insert('users', { email: 'moi@example.com' }),
+    await ctx.db.insert('users', { email: 'autre@example.com' }),
+  ])
+  const owner = t.withIdentity({ subject: `${ownerId}|session` })
+  await owner.mutation(api.ledger.importFile, {
+    fileName: 'export.csv',
+    bank: 'boursobank',
+    accounts: ['bourso'],
+    from: '2026-09-01',
+    to: '2026-09-30',
+    closingBalances: [],
+    transactions: [
+      tx('cafe', { label: 'Café Dupont', rawLabel: 'CARTE SUMUP *CAFE DUPONT' }),
+      tx('kiosque', { label: 'Kiosque Martin', rawLabel: 'CARTE KIOSQUE MARTIN' }),
+      tx('ikea', { label: 'IKEA', rawLabel: 'CARTE IKEA' }),
+    ],
+  })
+  return { t, owner, other: t.withIdentity({ subject: `${otherId}|session` }) }
+}
+
+/** Faux Gemini : enregistre les appels et répond ce que le test décide. */
+function stubGemini(reply: (url: string, body: any) => Response) {
+  const calls: { url: string; key: string | null; body: any }[] = []
+  vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(init.body as string) : null
+    calls.push({ url: String(url), key: new Headers(init?.headers).get('x-goog-api-key'), body })
+    return reply(String(url), body)
+  })
+  return calls
+}
+const json = (text: string) =>
+  new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }))
+
+beforeEach(() => {
+  vi.stubEnv('GEMINI_API_KEY', 'cle-serveur')
+  vi.stubEnv('SITE_URL', 'http://localhost:5173')
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+
+describe('configuration', () => {
+  it('indique si la clé est posée, sans jamais la renvoyer', async () => {
+    const { owner } = await setup()
+    const status = await owner.query(api.ai.status, {})
+    expect(status).toEqual({ configured: true, chatModel: 'gemini-3.8-flash', classifyModel: 'gemini-3.5-flash-lite' })
+    expect(JSON.stringify(status)).not.toContain('cle-serveur')
+    vi.stubEnv('GEMINI_API_KEY', '')
+    expect((await owner.query(api.ai.status, {})).configured).toBe(false)
+  })
+
+  it('les modèles se remplacent par variable d\'environnement', async () => {
+    const { owner } = await setup()
+    vi.stubEnv('GEMINI_CHAT_MODEL', 'autre-modele')
+    expect((await owner.query(api.ai.status, {})).chatModel).toBe('autre-modele')
+  })
+})
+
+describe('classification', () => {
+  it('n\'envoie que les opérations sans règle, avec la clé du serveur, et marque le lot comme analysé', async () => {
+    const { owner } = await setup()
+    const calls = stubGemini(() =>
+      json(JSON.stringify([
+        { ref: 't0', category: 'outings', reason: 'Restaurant' },
+        { ref: 't1', category: 'none', reason: 'inconnu' },
+      ])),
+    )
+    const result = await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })
+    expect(result.analysed).toBe(2)
+    expect(result.suggestions).toHaveLength(1)
+    expect(result.suggestions[0]).toMatchObject({ categoryId: 'outings', reason: 'Restaurant' })
+
+    expect(calls).toHaveLength(1)
+    expect(calls[0].key).toBe('cle-serveur')
+    expect(calls[0].url).toContain('gemini-3.5-flash-lite:generateContent')
+    const prompt = calls[0].body.contents[0].parts[0].text as string
+    expect(prompt).toContain('CAFE DUPONT')
+    expect(prompt).not.toContain('IKEA')
+
+    const reviewed = (await owner.query(api.annotations.list, {})).filter((a) => a.aiReviewed).map((a) => a.txId)
+    expect(reviewed.sort()).toEqual(['cafe', 'kiosque'])
+    // Un second passage n'a plus rien à analyser et n'appelle pas Gemini.
+    expect(await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })).toEqual({ analysed: 0, suggestions: [] })
+    expect(calls).toHaveLength(1)
+  })
+
+  it('une erreur Gemini remonte lisiblement et ne marque rien comme analysé', async () => {
+    const { owner } = await setup()
+    stubGemini(() => new Response(JSON.stringify({ error: { message: 'quota' } }), { status: 429 }))
+    await expect(owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })).rejects.toThrow('Quota Gemini atteint')
+    expect(await owner.query(api.annotations.list, {})).toEqual([])
+  })
+
+  it('sans clé, explique quoi configurer', async () => {
+    const { owner } = await setup()
+    vi.stubEnv('GEMINI_API_KEY', '')
+    await expect(owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })).rejects.toThrow('GEMINI_API_KEY')
+  })
+
+  it('refuse un autre compte', async () => {
+    const { other } = await setup()
+    const calls = stubGemini(() => json('[]'))
+    await expect(other.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })).rejects.toThrow('Accès refusé')
+    expect(calls).toEqual([])
+  })
+})
+
+describe('copilote', () => {
+  const sse = (...texts: string[]) =>
+    new Response(texts.map((t) => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\r\n\r\n`).join(''))
+  const ask = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+
+  it('répond en flux, avec le contexte du serveur, et enregistre la conversation', async () => {
+    const { owner } = await setup()
+    const calls = stubGemini(() => sse('Le coussin ', 'est entamé.'))
+    const response = await owner.fetch('/api/chat', ask({ question: 'Où en suis-je ?', month: '2026-09', today: '2026-09-30' }))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173')
+    expect(await response.text()).toBe('Le coussin est entamé.')
+
+    expect(calls[0].url).toContain('gemini-3.8-flash:streamGenerateContent')
+    expect(calls[0].body.systemInstruction.parts[0].text).toContain('Café Dupont | -22.50')
+    expect(calls[0].body.contents).toEqual([{ role: 'user', parts: [{ text: 'Où en suis-je ?' }] }])
+    await vi.waitFor(async () =>
+      expect(await owner.query(api.chat.list, {})).toEqual([
+        { role: 'user', text: 'Où en suis-je ?' },
+        { role: 'model', text: 'Le coussin est entamé.' },
+      ]),
+    )
+    await owner.mutation(api.chat.clear, {})
+    expect(await owner.query(api.chat.list, {})).toEqual([])
+  })
+
+  it('refuse un visiteur, un autre compte et une demande mal formée', async () => {
+    const { t, owner, other } = await setup()
+    const calls = stubGemini(() => sse('x'))
+    const body = { question: 'Bonjour', month: '2026-09', today: '2026-09-30' }
+    expect((await t.fetch('/api/chat', ask(body))).status).toBe(403)
+    expect((await other.fetch('/api/chat', ask(body))).status).toBe(403)
+    expect((await owner.fetch('/api/chat', ask({ ...body, month: 'septembre' }))).status).toBe(400)
+    expect((await owner.fetch('/api/chat', ask({ ...body, question: '  ' }))).status).toBe(400)
+    expect(calls).toEqual([])
+    expect(await owner.query(api.chat.list, {})).toEqual([])
+  })
+})

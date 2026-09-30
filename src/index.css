@@ -1,0 +1,94 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', system-ui, sans-serif;
+    --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    /* États financiers : vert subtil, rose désaturé, violet réservé à l'IA */
+    --color-gain: var(--gain);
+    --color-loss: var(--loss);
+    --color-warn: var(--warn);
+    --color-ai: var(--ai);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+/* Thème unique « Trade Republic Core » : noir OLED, surfaces subtiles, bordures fines */
+:root {
+    color-scheme: dark;
+    --background: #000000;
+    --foreground: #f4f4f5;
+    --card: #0a0a0b;
+    --card-foreground: #f4f4f5;
+    --popover: #0e0e10;
+    --popover-foreground: #f4f4f5;
+    --primary: #f4f4f5;
+    --primary-foreground: #000000;
+    --secondary: #141416;
+    --secondary-foreground: #f4f4f5;
+    --muted: #111113;
+    --muted-foreground: #8b8b93;
+    --accent: #161618;
+    --accent-foreground: #f4f4f5;
+    --destructive: #e5677f;
+    --border: #1c1c1f;
+    --input: #1c1c1f;
+    --ring: #3f3f46;
+    --gain: #4cc38a;
+    --loss: #e5677f;
+    --warn: #d9a441;
+    --ai: #9d8cf5;
+    --radius: 0.75rem;
+}
+
+@layer base {
+    * {
+        @apply border-border outline-ring/50;
+    }
+    html {
+        @apply font-sans;
+        -webkit-tap-highlight-color: transparent;
+    }
+    body {
+        @apply bg-background text-foreground antialiased;
+    }
+}
+
+@utility num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.025em;
+}
+
+/* Mode discret : les montants restent en place mais deviennent illisibles. */
+.discreet .amount {
+    filter: blur(7px);
+    user-select: none;
+}

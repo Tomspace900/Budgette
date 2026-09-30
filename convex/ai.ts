@@ -1,0 +1,164 @@
+import { ConvexError, v } from 'convex/values'
+import {
+  buildClassifyPrompt,
+  CLASSIFY_SCHEMA,
+  classificationCandidates,
+  classifySystem,
+  dropRareNewCategories,
+  parseClassification,
+  type Suggestion,
+} from '../src/domain/ai/classify'
+import { buildChatContext } from '../src/domain/ai/context'
+import { checkModel, generateJson } from '../src/domain/ai/gemini'
+import { DEFAULT_SETTINGS, type Settings } from '../src/domain/settings'
+import type { Transaction } from '../src/domain/types'
+import { api, internal } from './_generated/api'
+import { action, internalQuery, query, type QueryCtx } from './_generated/server'
+import { ownerId, requireOwner } from './lib'
+
+/** Taille d'un lot de classification : assez petit pour une réponse JSON fiable. */
+const BATCH_SIZE = 60
+
+/** Modèles utilisés ; chacun se remplace par une variable d'environnement du déploiement. */
+export function models(): { chat: string; classify: string } {
+  return {
+    chat: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
+    classify: process.env.GEMINI_CLASSIFY_MODEL || 'gemini-3.5-flash-lite',
+  }
+}
+
+/** La clé ne quitte jamais le serveur : elle vit dans la variable `GEMINI_API_KEY`. */
+export function apiKey(): string {
+  const key = process.env.GEMINI_API_KEY
+  if (!key) throw new ConvexError("Gemini n'est pas configuré : la variable GEMINI_API_KEY manque.")
+  return key
+}
+
+/** État de la configuration Gemini, pour l'écran Copilote. La clé elle-même n'est jamais renvoyée. */
+export const status = query({
+  args: {},
+  returns: v.object({ configured: v.boolean(), chatModel: v.string(), classifyModel: v.string() }),
+  handler: async (ctx) => {
+    await requireOwner(ctx)
+    const { chat, classify } = models()
+    return { configured: Boolean(process.env.GEMINI_API_KEY), chatModel: chat, classifyModel: classify }
+  },
+})
+
+interface Snapshot {
+  transactions: Transaction[]
+  settings: Settings
+  exceptionalIds: string[]
+  reviewedIds: string[]
+}
+
+/** Tout ce dont l'IA a besoin, lu côté serveur : le navigateur ne fournit aucune donnée. */
+async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
+  const userId = await ownerId(ctx)
+  if (!userId) return null
+  const [docs, annotations, saved] = await Promise.all([
+    ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
+    ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
+    ctx.db.query('settings').withIndex('by_user', (q) => q.eq('userId', userId)).unique(),
+  ])
+  const base = saved
+    ? (({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved)
+    : DEFAULT_SETTINGS
+  return {
+    transactions: docs.map(({ _id, _creationTime, userId: _owner, txId, ...rest }) => ({ id: txId, ...rest })),
+    settings: {
+      ...base,
+      assignments: Object.fromEntries(
+        annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : [])),
+      ),
+    },
+    exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
+    reviewedIds: annotations.filter((a) => a.aiReviewed).map((a) => a.txId),
+  }
+}
+
+export const classifyInput = internalQuery({
+  args: { month: v.string() },
+  handler: async (ctx, { month }) => {
+    const data = await snapshot(ctx)
+    if (!data) return null
+    const skip = new Set([...data.exceptionalIds, ...data.reviewedIds])
+    return {
+      settings: data.settings,
+      candidates: classificationCandidates(data.transactions, month, data.settings, skip),
+    }
+  },
+})
+
+/** Consigne du copilote : état et opérations du mois, calculés à partir des données du serveur. */
+export const chatContext = internalQuery({
+  args: { month: v.string(), today: v.string() },
+  handler: async (ctx, { month, today }): Promise<string | null> => {
+    const data = await snapshot(ctx)
+    if (!data) return null
+    return buildChatContext(data.transactions, month, data.settings, new Set(data.exceptionalIds), today)
+  },
+})
+
+/**
+ * Soumet à Gemini les opérations du mois restées en « Divers » et renvoie ses suggestions.
+ * Les opérations envoyées sont marquées comme analysées.
+ */
+export const classify = action({
+  args: { month: v.string(), allowNewCategories: v.boolean() },
+  returns: v.object({
+    analysed: v.number(),
+    suggestions: v.array(
+      v.object({
+        transactionId: v.string(),
+        categoryId: v.union(v.string(), v.null()),
+        newCategory: v.optional(v.string()),
+        reason: v.string(),
+      }),
+    ),
+  }),
+  handler: async (ctx, { month, allowNewCategories }): Promise<{ analysed: number; suggestions: Suggestion[] }> => {
+    const input: { settings: Settings; candidates: Transaction[] } | null = await ctx.runQuery(
+      internal.ai.classifyInput,
+      { month },
+    )
+    if (!input) throw new ConvexError('Accès refusé.')
+    const { settings, candidates } = input
+    if (candidates.length === 0) return { analysed: 0, suggestions: [] }
+
+    const config = { apiKey: apiKey(), model: models().classify }
+    const found: Suggestion[] = []
+    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
+      const batch = candidates.slice(i, i + BATCH_SIZE)
+      const raw = await generateJson<unknown>(config, {
+        system: classifySystem(allowNewCategories),
+        prompt: buildClassifyPrompt(batch, settings),
+        schema: CLASSIFY_SCHEMA,
+      }).catch((error: unknown) => {
+        throw new ConvexError(error instanceof Error ? error.message : String(error))
+      })
+      found.push(...parseClassification(raw, batch, settings, allowNewCategories))
+    }
+    await ctx.runMutation(api.annotations.setReviewed, {
+      txIds: candidates.map((t) => t.id),
+      reviewed: true,
+    })
+    return { analysed: candidates.length, suggestions: dropRareNewCategories(found) }
+  },
+})
+
+/** Vérifie que la clé donne accès aux deux modèles. */
+export const test = action({
+  args: {},
+  returns: v.object({ ok: v.boolean(), message: v.string() }),
+  handler: async (ctx): Promise<{ ok: boolean; message: string }> => {
+    const allowed: { configured: boolean } = await ctx.runQuery(api.ai.status, {})
+    if (!allowed.configured) return { ok: false, message: 'La variable GEMINI_API_KEY manque sur le déploiement.' }
+    try {
+      for (const model of new Set(Object.values(models()))) await checkModel({ apiKey: apiKey(), model })
+      return { ok: true, message: 'Clé valide, les deux modèles répondent.' }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+  },
+})

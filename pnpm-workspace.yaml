@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+# Même autorisation pour pnpm 10, que Vercel peut utiliser.
+onlyBuiltDependencies:
+  - esbuild
