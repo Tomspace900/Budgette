@@ -66,6 +66,8 @@
     --warn: #d9a441;
     --ai: #9d8cf5;
     --radius: 0.75rem;
+    /* Encoche et barre d'état quand l'app est installée sur un téléphone. */
+    --safe-top: env(safe-area-inset-top, 0px);
 }
 
 @layer base {
@@ -75,6 +77,8 @@
     html {
         @apply font-sans;
         -webkit-tap-highlight-color: transparent;
+        /* Pas de délai ni de zoom au double appui : l'app réagit comme une app native. */
+        touch-action: manipulation;
     }
     body {
         @apply bg-background text-foreground antialiased;

@@ -1,7 +1,7 @@
 import { useQuery } from 'convex/react'
-import { LoaderCircle } from 'lucide-react'
 import { useEffect } from 'react'
 import { useAi } from '@/store/ai'
+import { Loading } from './AuthGate'
 import { useLedger } from '@/store/ledger'
 import { receiveRemoteSettings, useSettings } from '@/store/settings'
 import type { FunctionReturnType } from 'convex/server'
@@ -58,8 +58,10 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
 
   if (!loaded) {
     return (
-      <main className="grid min-h-dvh place-items-center">
-        <LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-label="Chargement" />
+      <main className="grid min-h-dvh place-items-center px-6 text-center">
+        <div className="flex flex-col items-center">
+          <Loading />
+        </div>
       </main>
     )
   }

@@ -1,8 +1,8 @@
 import { useAuthActions } from '@convex-dev/auth/react'
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser'
 import { useConvexAuth, useQuery } from 'convex/react'
-import { Fingerprint, LoaderCircle } from 'lucide-react'
-import { useState } from 'react'
+import { Fingerprint, LoaderCircle, WifiOff } from 'lucide-react'
+import { useState, useSyncExternalStore } from 'react'
 import { inputClass } from '@/components/MoneyInput'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -23,7 +23,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (isLoading || (isAuthenticated ? me === undefined : needsSetup === undefined)) {
     return (
       <Screen>
-        <LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-label="Chargement" />
+        <Loading />
       </Screen>
     )
   }
@@ -203,6 +203,33 @@ function PasskeyPrompt({ onSkip }: { onSkip: () => void }) {
         </p>
       )}
     </Screen>
+  )
+}
+
+/** Indicateur de chargement ; hors ligne, il explique pourquoi rien n'arrive. */
+export function Loading() {
+  const online = useSyncExternalStore(
+    (notify) => {
+      window.addEventListener('online', notify)
+      window.addEventListener('offline', notify)
+      return () => {
+        window.removeEventListener('online', notify)
+        window.removeEventListener('offline', notify)
+      }
+    },
+    () => navigator.onLine,
+  )
+  if (online) {
+    return <LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-label="Chargement" />
+  }
+  return (
+    <>
+      <WifiOff className="size-6 text-muted-foreground" aria-hidden />
+      <p className="mt-3 max-w-xs text-sm text-muted-foreground">
+        Pas de connexion. Budgette a besoin du réseau pour charger vos données ; elles
+        s'afficheront dès son retour.
+      </p>
+    </>
   )
 }
 

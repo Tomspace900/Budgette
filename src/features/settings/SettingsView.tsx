@@ -18,9 +18,11 @@ import {
 } from '@/domain/settings'
 import { PasskeySection } from '@/features/auth/PasskeySection'
 import { isDemo } from '@/lib/convex'
+import { hapticsSupported } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
 import { useSettings } from '@/store/settings'
+import { useUi } from '@/store/ui'
 
 const TABS = [
   { id: 'budget', label: 'Budget' },
@@ -523,9 +525,41 @@ function AddRule() {
 function AccountTab() {
   const settings = useSettings()
   const manualCount = Object.keys(settings.assignments).length
+  const ui = useUi()
   return (
     <div className="space-y-8">
       {!isDemo && <PasskeySection />}
+      <Section title="Cet appareil" hint="Préférences propres à ce téléphone ou cet ordinateur, non synchronisées.">
+        <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <span>
+            Retours haptiques
+            <span className="block text-xs text-muted-foreground">
+              {hapticsSupported
+                ? 'Une vibration brève à chaque appui, plus marquée pour un import réussi ou une erreur.'
+                : 'Indisponibles ici : ce navigateur ne permet pas aux sites de faire vibrer l’appareil.'}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            disabled={!hapticsSupported}
+            checked={hapticsSupported && ui.haptics}
+            onChange={(e) => ui.setHaptics(e.target.checked)}
+            className="size-4 accent-foreground"
+          />
+        </label>
+        <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <span>
+            Mode discret
+            <span className="block text-xs text-muted-foreground">Floute tous les montants à l'écran.</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={ui.discreet}
+            onChange={ui.toggleDiscreet}
+            className="size-4 accent-foreground"
+          />
+        </label>
+      </Section>
       <Section
         title="Données enregistrées"
         hint="Classements, catégories et règles sont conservés à part des relevés : effacer puis réimporter un relevé les retrouve intacts."

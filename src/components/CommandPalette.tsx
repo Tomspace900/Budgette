@@ -1,6 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import type { LucideIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useBackToClose } from '@/lib/useBackToClose'
 import { cn } from '@/lib/utils'
 
 export interface Command {
@@ -33,6 +34,7 @@ export function CommandPalette({
   search?: (query: string) => Command[]
 }) {
   const [query, setQuery] = useState('')
+  useBackToClose(open, () => onOpenChange(false))
   const [active, setActive] = useState(0)
 
   const results = useMemo(() => {

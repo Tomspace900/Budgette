@@ -11,6 +11,7 @@ import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
 import { resolveCategory } from '@/domain/settings'
 import { convexSiteUrl, isDemo } from '@/lib/convex'
+import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
@@ -177,6 +178,7 @@ function Classifier({ month }: { month: string }) {
       useSettings.getState().assign(s.transactionId, categoryId, { fromAi: true })
     }
     ai.setSuggestions([])
+    haptic('success')
     setNote({
       error: false,
       text: `${changing.length} opération${changing.length > 1 ? 's reclassées' : ' reclassée'}.`,

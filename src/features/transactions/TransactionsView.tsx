@@ -114,7 +114,7 @@ export function TransactionsView({ month, query, onQuery }: TransactionsViewProp
 
       {days.map(([date, list]) => (
         <section key={date}>
-          <h3 className="sticky top-14 z-10 bg-background/90 py-2 text-xs font-medium text-muted-foreground backdrop-blur md:top-0">
+          <h3 className="sticky top-[calc(3.5rem+var(--safe-top))] z-10 bg-background/90 py-2 text-xs font-medium text-muted-foreground backdrop-blur md:top-0">
             {formatDay(date, searching)}
           </h3>
           <ul className="divide-y rounded-xl border bg-card">

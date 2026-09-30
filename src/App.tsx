@@ -31,12 +31,12 @@ import { SavingsView } from '@/features/savings/SavingsView'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { TransactionsView } from '@/features/transactions/TransactionsView'
 import { exportTransactionsCsv, saveBackup } from '@/lib/dataActions'
+import { haptic } from '@/lib/haptics'
+import { navigation, type View } from '@/lib/useBackToClose'
 import { cn } from '@/lib/utils'
 import { type ImportFailure, useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { useUi } from '@/store/ui'
-
-type View = 'overview' | 'transactions' | 'savings' | 'copilot' | 'settings' | 'import'
 
 const NAV: { view: View; label: string; icon: LucideIcon }[] = [
   { view: 'overview', label: 'Aperçu', icon: LayoutDashboard },
@@ -50,7 +50,10 @@ const NAV: { view: View; label: string; icon: LucideIcon }[] = [
 export default function App() {
   const transactions = useLedger((s) => s.transactions)
   const importFiles = useLedger((s) => s.importFiles)
-  const [view, setView] = useState<View>('overview')
+  const [view, setViewState] = useState<View>(() => navigation.current())
+  // Les changements d'écran passent par l'historique : le geste retour du téléphone les suit.
+  const setView = navigation.go
+  useEffect(() => navigation.onChange(setViewState), [])
   const [selectedMonth, setSelectedMonth] = useState<string>()
   const [failures, setFailures] = useState<ImportFailure[]>([])
   const [dragging, setDragging] = useState(false)
@@ -71,6 +74,7 @@ export default function App() {
     if (files.length === 0) return
     const result = await importFiles(files)
     setFailures(result.failures)
+    haptic(result.failures.length > 0 ? 'error' : 'success')
     setView(result.failures.length > 0 ? 'import' : 'overview')
   }
 
@@ -202,7 +206,7 @@ export default function App() {
       </nav>
 
       <div className="min-w-0 flex-1 pb-20 md:pb-0">
-        <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur md:static md:border-b-0 md:px-8 md:pt-4">
+        <header className="sticky top-0 z-10 flex h-[calc(3.5rem+var(--safe-top))] items-center justify-between border-b bg-background/90 px-4 pt-[var(--safe-top)] backdrop-blur md:h-14 md:pt-0 md:static md:border-b-0 md:px-8 md:pt-4">
           <h1 className="text-base font-semibold tracking-tight">
             {NAV.find((n) => n.view === current)?.label}
           </h1>

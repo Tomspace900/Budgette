@@ -5,10 +5,24 @@ import './index.css'
 import App from './App.tsx'
 import { AuthGate } from './features/auth/AuthGate.tsx'
 import { ConvexSync } from './features/auth/ConvexSync.tsx'
+import { registerSW } from 'virtual:pwa-register'
 import { convex, isDemo } from './lib/convex.ts'
+import { installHaptics } from './lib/haptics.ts'
 
 // Avant Convex, les données vivaient dans IndexedDB : on efface ce reliquat devenu inutile.
 indexedDB.deleteDatabase('keyval-store')
+
+installHaptics()
+
+// Une nouvelle version est installée en arrière-plan puis appliquée d'elle-même ;
+// on vérifie aussi à chaque retour sur l'app, qui peut rester ouverte des jours.
+const updateServiceWorker = registerSW({ immediate: true })
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    void navigator.serviceWorker?.getRegistration().then((registration) => registration?.update())
+  }
+})
+void updateServiceWorker
 
 const root = createRoot(document.getElementById('root')!)
 

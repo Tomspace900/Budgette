@@ -13,12 +13,16 @@ export default defineConfig({
     // Application installable et utilisable hors ligne : tout le code est mis en cache.
     VitePWA({
       registerType: 'autoUpdate',
+      // L'enregistrement se fait dans `main.tsx`, qui recharge l'app quand une version arrive.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] },
       manifest: {
         name: 'Budgette',
         short_name: 'Budgette',
-        description: 'Pilotage budgétaire personnel à trois comptes, 100 % local.',
+        id: '/',
+        description: 'Pilotage budgétaire personnel à trois comptes.',
+        categories: ['finance'],
         lang: 'fr',
         display: 'standalone',
         start_url: '/',
@@ -27,7 +31,9 @@ export default defineConfig({
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
           { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icon-monochrome-512.png', sizes: '512x512', type: 'image/png', purpose: 'monochrome' },
         ],
       },
     }),

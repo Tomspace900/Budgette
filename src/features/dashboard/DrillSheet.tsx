@@ -2,6 +2,7 @@ import { Amount } from '@/components/Amount'
 import { TransactionRow } from '@/components/TransactionRow'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import type { Transaction } from '@/domain/types'
+import { useBackToClose } from '@/lib/useBackToClose'
 
 export interface Drill {
   title: string
@@ -23,6 +24,7 @@ export function DrillSheet({
     (a, b) => b.date.localeCompare(a.date) || a.amount - b.amount,
   )
   const total = list.reduce((s, t) => s + t.amount, 0)
+  useBackToClose(open, onClose)
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent className="w-full gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">
