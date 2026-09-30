@@ -8,6 +8,8 @@ export interface Command {
   label: string
   /** Mots supplémentaires reconnus par la recherche. */
   keywords?: string
+  /** Précision affichée à droite (date, montant…). */
+  detail?: string
   /** Raccourci affiché à droite. */
   shortcut?: string
   icon: LucideIcon
@@ -22,21 +24,25 @@ export function CommandPalette({
   open,
   onOpenChange,
   commands,
+  search,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   commands: Command[]
+  /** Résultats propres au texte saisi (opérations trouvées…), ajoutés après les commandes. */
+  search?: (query: string) => Command[]
 }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
 
   const results = useMemo(() => {
     const words = normalize(query).split(/\s+/).filter(Boolean)
-    return commands.filter((c) => {
+    const matching = commands.filter((c) => {
       const text = normalize(`${c.label} ${c.keywords ?? ''}`)
       return words.every((w) => text.includes(w))
     })
-  }, [commands, query])
+    return words.length > 0 && search ? [...matching, ...search(query)] : matching
+  }, [commands, query, search])
   const index = Math.min(active, results.length - 1)
 
   const run = (command: Command | undefined) => {
@@ -68,8 +74,8 @@ export function CommandPalette({
             aria-expanded
             aria-controls="command-list"
             aria-activedescendant={results[index] ? `command-${results[index].id}` : undefined}
-            aria-label="Rechercher une commande"
-            placeholder="Rechercher une commande…"
+            aria-label="Rechercher une commande ou une opération"
+            placeholder="Commande, ou opération à retrouver…"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -91,7 +97,7 @@ export function CommandPalette({
           />
           <ul id="command-list" role="listbox" className="overflow-y-auto p-1.5">
             {results.length === 0 && (
-              <li className="px-3 py-6 text-center text-sm text-muted-foreground">Aucune commande</li>
+              <li className="px-3 py-6 text-center text-sm text-muted-foreground">Aucun résultat</li>
             )}
             {results.map((command, i) => (
               <li
@@ -111,6 +117,9 @@ export function CommandPalette({
               >
                 <command.icon className="size-4 shrink-0" aria-hidden />
                 <span className="flex-1 truncate">{command.label}</span>
+                {command.detail && (
+                  <span className="num shrink-0 text-xs text-muted-foreground">{command.detail}</span>
+                )}
                 {command.shortcut && (
                   <kbd className="num rounded border px-1.5 text-[10px] text-muted-foreground">
                     {command.shortcut}

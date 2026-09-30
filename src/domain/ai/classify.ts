@@ -1,9 +1,13 @@
-import { isClassifiable, resolveCategory, type Settings } from '../settings'
+import { FALLBACK, isClassifiable, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 
+/**
+ * Avis de Gemini sur une opération analysée. Il y en a un par opération envoyée, y compris
+ * quand il ne propose rien de mieux que la catégorie en place.
+ */
 export interface Suggestion {
   transactionId: string
-  /** Catégorie existante proposée, ou null si l'IA propose d'en créer une. */
+  /** Catégorie proposée (celle en place s'il n'a rien trouvé), ou null s'il propose d'en créer une. */
   categoryId: string | null
   /** Nom de catégorie à créer quand aucune ne convient. */
   newCategory?: string
@@ -45,12 +49,12 @@ ${
     : 'Ne propose jamais de nouvelle catégorie.'
 }
 Si aucune catégorie ne convient ou si tu ne reconnais pas le marchand, renvoie "${NONE}". Ne devine pas.
-"reason" : une phrase courte en français qui identifie le marchand.`
+"reason" : une phrase précise en français. Nomme le marchand tel que tu le reconnais et ce qu'il vend (« Arkose : salle d'escalade », « SumUp : terminal de paiement d'un petit commerce, ici un café »). Si tu réponds "${NONE}", dis ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
 }
 
 /**
  * Opérations du mois que ni une règle ni un choix manuel n'ont classées.
- * `skipIds` : exceptionnelles et opérations déjà analysées.
+ * `skipIds` : opérations déjà analysées.
  */
 export function classificationCandidates(
   transactions: Transaction[],
@@ -84,55 +88,55 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
   ].join('\n')
 }
 
-/** Ne garde que les réponses exploitables : référence connue, catégorie existante et différente de l'actuelle. */
+/**
+ * Lit la réponse de Gemini et rend un avis par opération envoyée, dans le même ordre.
+ * Une réponse inexploitable (référence inconnue, catégorie inexistante, création non autorisée)
+ * laisse l'opération dans sa catégorie actuelle.
+ */
 export function parseClassification(
   raw: unknown,
   candidates: Transaction[],
   settings: Settings,
   allowNew: boolean,
 ): Suggestion[] {
-  if (!Array.isArray(raw)) return []
-  const suggestions: Suggestion[] = []
-  const seen = new Set<string>()
-  for (const item of raw as RawItem[]) {
+  const answers = new Map<number, RawItem>()
+  for (const item of Array.isArray(raw) ? (raw as RawItem[]) : []) {
     const index = /^t(\d+)$/.exec(item?.ref ?? '')?.[1]
-    const t = index === undefined ? undefined : candidates[Number(index)]
-    if (!t || seen.has(t.id) || !isClassifiable(t)) continue
+    // La première réponse pour une référence fait foi.
+    if (index !== undefined && !answers.has(Number(index))) answers.set(Number(index), item)
+  }
+
+  return candidates.filter(isClassifiable).map((t): Suggestion => {
     const current = resolveCategory(t, settings)!.categoryId
+    const item = answers.get(candidates.indexOf(t))
+    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, reason })
+    if (!item) return kept("Gemini n'a pas répondu pour cette opération.")
     const reason = String(item.reason ?? '').trim()
 
-    let categoryId: string | null = item.category
-    let newCategory: string | undefined
     if (item.category === NEW) {
-      if (!allowNew) continue
       const name = String(item.newCategory ?? '').trim().slice(0, 40)
-      if (!name) continue
+      if (!allowNew || !name) return kept(reason)
       // Un nom déjà pris n'est pas une nouvelle catégorie.
       const existing = settings.categories.find((c) => c.name.toLowerCase() === name.toLowerCase())
-      categoryId = existing?.id ?? null
-      newCategory = existing ? undefined : name
-    } else if (!settings.categories.some((c) => c.id === item.category)) {
-      continue
+      return existing
+        ? { transactionId: t.id, categoryId: existing.id, reason }
+        : { transactionId: t.id, categoryId: null, newCategory: name, reason }
     }
-    // Proposer la catégorie déjà en place n'apporte rien.
-    if (categoryId === current) continue
-    seen.add(t.id)
-    suggestions.push({
-      transactionId: t.id,
-      categoryId,
-      ...(newCategory ? { newCategory } : {}),
-      reason,
-    })
-  }
-  return suggestions
+    const known = settings.categories.some((c) => c.id === item.category)
+    return known ? { transactionId: t.id, categoryId: item.category, reason } : kept(reason)
+  })
 }
 
-/** Une nouvelle catégorie ne vaut la peine que si elle regroupe au moins deux opérations. */
+/** Une nouvelle catégorie ne vaut la peine que si elle regroupe au moins deux opérations ; sinon l'opération reste en « Divers ». */
 export function dropRareNewCategories(suggestions: Suggestion[]): Suggestion[] {
   const key = (s: Suggestion) => s.newCategory?.toLowerCase() ?? ''
   const counts = new Map<string, number>()
   for (const s of suggestions) {
     if (s.categoryId === null) counts.set(key(s), (counts.get(key(s)) ?? 0) + 1)
   }
-  return suggestions.filter((s) => s.categoryId !== null || counts.get(key(s))! >= 2)
+  return suggestions.map((s) =>
+    s.categoryId !== null || counts.get(key(s))! >= 2
+      ? s
+      : { transactionId: s.transactionId, categoryId: FALLBACK, reason: s.reason },
+  )
 }

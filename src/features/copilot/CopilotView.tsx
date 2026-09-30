@@ -5,10 +5,12 @@ import { ArrowUp, Check, LoaderCircle, Sparkles, Square, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
+import { CategoryIcon } from '@/components/CategoryIcon'
 import { classificationCandidates, type Suggestion } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
-import { convexSiteUrl } from '@/lib/convex'
+import { resolveCategory } from '@/domain/settings'
+import { convexSiteUrl, isDemo } from '@/lib/convex'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
@@ -16,6 +18,9 @@ import { useSettings } from '@/store/settings'
 import { api } from '../../../convex/_generated/api'
 
 const CHAT_URL = `${convexSiteUrl}/api/chat`
+
+/** Préfixe de valeur du sélecteur pour une catégorie que Gemini propose de créer. */
+const NEW_PREFIX = 'new:'
 
 const STARTERS = [
   'Audite mes dépenses du mois.',
@@ -27,7 +32,15 @@ const message = (e: unknown) =>
   e instanceof ConvexError && typeof e.data === 'string' ? e.data : e instanceof Error ? e.message : String(e)
 
 export function CopilotView({ month }: { month: string }) {
-  const status = useQuery(api.ai.status)
+  const status = useQuery(api.ai.status, isDemo ? 'skip' : {})
+  // En démonstration, seule la revue des propositions est visible : il n'y a pas de serveur.
+  if (isDemo) {
+    return (
+      <div className="space-y-8">
+        <Classifier month={month} />
+      </div>
+    )
+  }
   return (
     <div className="space-y-8">
       <Connection />
@@ -102,7 +115,6 @@ function Connection() {
 
 function Classifier({ month }: { month: string }) {
   const transactions = useLedger((s) => s.transactions)
-  const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const settings = useSettings()
   const ai = useAi()
   const classify = useAction(api.ai.classify)
@@ -110,8 +122,8 @@ function Classifier({ month }: { month: string }) {
   const [note, setNote] = useState<{ error: boolean; text: string } | null>(null)
 
   const inMonth = useMemo(
-    () => classificationCandidates(transactions, month, settings, new Set(exceptionalIds)),
-    [transactions, month, settings, exceptionalIds],
+    () => classificationCandidates(transactions, month, settings, new Set()),
+    [transactions, month, settings],
   )
   // Une opération déjà analysée n'est pas renvoyée à chaque clic.
   const pending = inMonth.filter((t) => !ai.reviewedIds.includes(t.id)).length
@@ -119,22 +131,20 @@ function Classifier({ month }: { month: string }) {
   const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions])
   const suggestions = ai.suggestions.filter((s) => byId.has(s.transactionId))
 
+  const currentOf = (s: Suggestion) => resolveCategory(byId.get(s.transactionId)!, settings)!.categoryId
+  // Une ligne change quelque chose si la catégorie retenue diffère de celle en place.
+  const changes = (s: Suggestion) => s.categoryId === null || s.categoryId !== currentOf(s)
+  const changing = suggestions.filter(changes)
+
   const run = async () => {
     setBusy(true)
     setNote(null)
     try {
       const result = await classify({ month, allowNewCategories: ai.allowNewCategories })
       ai.setSuggestions([...suggestions, ...result.suggestions])
-      const found = result.suggestions.length
-      const untouched = result.analysed - found
       setNote({
         error: false,
-        text:
-          `${result.analysed} analysée${result.analysed > 1 ? 's' : ''} : ` +
-          `${found} suggestion${found > 1 ? 's' : ''}` +
-          (untouched > 0
-            ? `, ${untouched} laissée${untouched > 1 ? 's' : ''} en Divers, faute de marchand reconnu.`
-            : '.'),
+        text: `${result.analysed} opération${result.analysed > 1 ? 's analysées' : ' analysée'}. Relisez les propositions, corrigez si besoin, puis validez.`,
       })
     } catch (e) {
       setNote({ error: true, text: message(e) })
@@ -143,11 +153,21 @@ function Classifier({ month }: { month: string }) {
     }
   }
 
-  const accept = (list: Suggestion[]) => {
-    for (const s of list) {
+  const choose = (transactionId: string, value: string) =>
+    ai.setSuggestions(
+      ai.suggestions.map((s) =>
+        s.transactionId === transactionId
+          ? { ...s, categoryId: value.startsWith(NEW_PREFIX) ? null : value }
+          : s,
+      ),
+    )
+
+  /** Applique d'un coup tout ce qui a été relu ; les lignes laissées telles quelles ne changent rien. */
+  const validate = () => {
+    for (const s of changing) {
       let categoryId = s.categoryId
       if (!categoryId) {
-        // Plusieurs suggestions peuvent partager la même nouvelle catégorie : on ne la crée qu'une fois.
+        // Plusieurs lignes peuvent partager la même nouvelle catégorie : on ne la crée qu'une fois.
         const state = useSettings.getState()
         const name = s.newCategory!
         categoryId =
@@ -156,11 +176,12 @@ function Classifier({ month }: { month: string }) {
       }
       useSettings.getState().assign(s.transactionId, categoryId, { fromAi: true })
     }
-    ai.dismiss(list.map((s) => s.transactionId))
+    ai.setSuggestions([])
+    setNote({
+      error: false,
+      text: `${changing.length} opération${changing.length > 1 ? 's reclassées' : ' reclassée'}.`,
+    })
   }
-
-  const categoryName = (s: Suggestion) =>
-    s.categoryId ? settings.categories.find((c) => c.id === s.categoryId)?.name : s.newCategory
 
   return (
     <section className="space-y-3">
@@ -215,48 +236,64 @@ function Classifier({ month }: { month: string }) {
           <ul className="divide-y rounded-xl border bg-card">
             {suggestions.map((s) => {
               const t = byId.get(s.transactionId)!
+              const value = s.categoryId ?? `${NEW_PREFIX}${s.newCategory}`
               return (
-                <li key={s.transactionId} className="flex items-center gap-3 py-2.5 pr-2 pl-4">
-                  <div className="min-w-0 flex-1">
+                <li key={s.transactionId} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 pr-2 pl-4">
+                  <div className="min-w-0 flex-1 basis-56">
                     <p className="flex items-baseline gap-2 text-sm">
-                      <span className="truncate">{t.label}</span>
+                      <span className={cn('truncate', !changes(s) && 'text-muted-foreground')}>{t.label}</span>
                       <Amount cents={t.amount} className="text-xs text-muted-foreground" />
                     </p>
-                    <p className="mt-0.5 text-xs">
-                      <span className="text-ai">
-                        {s.categoryId ? categoryName(s) : `Nouvelle catégorie : ${categoryName(s)}`}
-                      </span>
-                      {s.reason && <span className="text-muted-foreground"> · {s.reason}</span>}
-                    </p>
+                    {s.reason && <p className="mt-0.5 text-xs text-muted-foreground">{s.reason}</p>}
                   </div>
-                  <Button variant="ghost" size="icon" aria-label={`Accepter pour ${t.label}`} onClick={() => accept([s])}>
-                    <Check />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Ignorer pour ${t.label}`}
-                    className="text-muted-foreground"
-                    onClick={() => ai.dismiss([s.transactionId])}
-                  >
-                    <X />
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <CategoryIcon category={settings.categories.find((c) => c.id === s.categoryId)} />
+                    <select
+                      aria-label={`Catégorie proposée pour ${t.label}`}
+                      value={value}
+                      onChange={(e) => choose(s.transactionId, e.target.value)}
+                      className={cn(
+                        'h-8 w-48 cursor-pointer rounded-lg border bg-transparent px-2 text-xs transition-colors hover:bg-accent',
+                        changes(s) ? 'border-ai/40 text-foreground' : 'text-muted-foreground',
+                      )}
+                    >
+                      {settings.categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                      {s.newCategory && (
+                        <option value={`${NEW_PREFIX}${s.newCategory}`}>Nouvelle : {s.newCategory}</option>
+                      )}
+                    </select>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Retirer ${t.label} de la revue`}
+                      className="text-muted-foreground"
+                      onClick={() => ai.dismiss([s.transactionId])}
+                    >
+                      <X />
+                    </Button>
+                  </div>
                 </li>
               )
             })}
           </ul>
-          <div className="flex gap-2">
-            <Button variant="secondary" size="sm" onClick={() => accept(suggestions)}>
-              Tout accepter
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={validate} className="bg-ai text-black hover:bg-ai/85">
+              <Check />
+              {changing.length > 0
+                ? `Valider ${changing.length} reclassement${changing.length > 1 ? 's' : ''}`
+                : 'Tout laisser en place'}
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              onClick={() => ai.dismiss(suggestions.map((s) => s.transactionId))}
-            >
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => ai.setSuggestions([])}>
               Tout ignorer
             </Button>
+            <p className="text-xs text-muted-foreground">
+              <span className="num">{suggestions.length - changing.length}</span> resteront dans leur
+              catégorie actuelle.
+            </p>
           </div>
         </>
       )}

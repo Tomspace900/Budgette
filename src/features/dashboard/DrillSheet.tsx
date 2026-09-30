@@ -8,7 +8,7 @@ export interface Drill {
   transactions: Transaction[]
 }
 
-/** Volet latéral listant les opérations derrière un poste du budget. */
+/** Volet latéral listant les opérations derrière une ligne du budget. */
 export function DrillSheet({
   drill,
   open,

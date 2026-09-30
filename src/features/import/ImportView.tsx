@@ -161,15 +161,29 @@ function ImportRow({ record }: { record: ImportRecord }) {
           </span>
         )}
         {check && check.mismatches.length === 0 && (
-          <span className="flex items-center gap-1 text-gain">
-            <CircleCheck className="size-3.5" aria-hidden /> Soldes vérifiés sur{' '}
-            <span className="num">{check.checkedDays}</span> jours
+          <span
+            className="flex items-center gap-1 text-gain"
+            title="Ce relevé indique le solde du compte : jour après jour, il suit bien la somme des montants lus."
+          >
+            <CircleCheck className="size-3.5" aria-hidden /> Montants cohérents avec le solde du
+            relevé, sur <span className="num">{check.checkedDays}</span> jours
           </span>
         )}
         {check && check.mismatches.length > 0 && (
-          <span className="flex items-center gap-1 text-warn">
-            <CircleAlert className="size-3.5" aria-hidden /> Écart de solde le{' '}
-            {check.mismatches.map(shortDate).join(', ')}
+          <span
+            className="flex items-center gap-1 text-warn"
+            title="Le solde indiqué par le relevé ne suit pas la somme des montants lus : une opération a pu être mal lue."
+          >
+            <CircleAlert className="size-3.5" aria-hidden /> Montants et solde du relevé ne
+            concordent pas le {check.mismatches.map(shortDate).join(', ')}
+          </span>
+        )}
+        {!check && (
+          <span
+            className="text-muted-foreground"
+            title="Les exports Trade Republic ne contiennent pas le solde du compte : ce contrôle ne peut pas être fait."
+          >
+            Pas de solde dans cet export, contrôle de cohérence impossible
           </span>
         )}
       </p>

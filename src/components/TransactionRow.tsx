@@ -1,5 +1,6 @@
 import { ArrowLeftRight, Flag, Plus, Sparkles } from 'lucide-react'
 import { Amount } from '@/components/Amount'
+import { CategoryIcon } from '@/components/CategoryIcon'
 import { ACCOUNTS } from '@/domain/accounts'
 import { FALLBACK, resolveCategory } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
@@ -26,7 +27,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
   // Seules les opérations réelles du compte courant pèsent sur le coussin.
   const canFlag = t.account === 'bourso' && !internal
   const settings = useSettings()
-  const resolution = exceptional ? null : resolveCategory(t, settings)
+  const resolution = resolveCategory(t, settings)
   const AUTO = '__auto'
   const fromAi = useAi((s) => s.acceptedIds.includes(t.id)) && resolution?.source === 'manual'
   return (
@@ -65,35 +66,39 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
         </p>
         {resolution && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <select
-              aria-label={`Catégorie de ${t.label}`}
-              value={resolution.lineId ?? resolution.categoryId}
-              onChange={(e) => settings.assign(t.id, e.target.value === AUTO ? null : e.target.value)}
-              className={cn(
-                'h-6 max-w-44 cursor-pointer truncate rounded-md border bg-transparent px-1.5 text-xs transition-colors hover:bg-accent',
-                resolution.categoryId === FALLBACK && !resolution.lineId
-                  ? 'text-muted-foreground'
-                  : 'text-foreground',
-              )}
-            >
-              <optgroup label="Catégories">
-                {settings.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </optgroup>
-              {t.account === 'bourso' && (
-                <optgroup label="Postes planifiés">
-                  {settings.lines.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
+            {/* Icône et sélecteur restent sur la même ligne, même quand le reste passe dessous. */}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <CategoryIcon category={settings.categories.find((c) => c.id === resolution.categoryId)} />
+              <select
+                aria-label={`Catégorie de ${t.label}`}
+                value={resolution.lineId ?? resolution.categoryId}
+                onChange={(e) => settings.assign(t.id, e.target.value === AUTO ? null : e.target.value)}
+                className={cn(
+                  'h-6 max-w-44 cursor-pointer truncate rounded-md border bg-transparent px-1.5 text-xs transition-colors hover:bg-accent',
+                  resolution.categoryId === FALLBACK && !resolution.lineId
+                    ? 'text-muted-foreground'
+                    : 'text-foreground',
+                )}
+              >
+                <optgroup label="Catégories">
+                  {settings.categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
                     </option>
                   ))}
                 </optgroup>
-              )}
-              {resolution.source === 'manual' && <option value={AUTO}>Revenir aux règles</option>}
-            </select>
+                {t.account === 'bourso' && (
+                  <optgroup label="Dépenses prévues">
+                    {settings.lines.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {resolution.source === 'manual' && <option value={AUTO}>Revenir aux règles</option>}
+              </select>
+            </span>
             {fromAi && <Sparkles className="size-3 shrink-0 text-ai" aria-label="Classée par Gemini" />}
             {resolution.source === 'manual' && (
               <button

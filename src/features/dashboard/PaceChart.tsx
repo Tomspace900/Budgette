@@ -5,7 +5,7 @@ import type { Pace } from '@/domain/pace'
 const HEIGHT = 200
 const PAD = { top: 16, right: 12, bottom: 22, left: 12 }
 
-/** Dépense cumulée de l'enveloppe face au rythme idéal (droite de 0 à la cible). */
+/** Dépense cumulée en courses et sorties face au rythme idéal (droite de 0 au budget). */
 export function PaceChart({ pace, month }: { pace: Pace; month: string }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -60,7 +60,7 @@ export function PaceChart({ pace, month }: { pace: Pace; month: string }) {
             width={width}
             height={HEIGHT}
             role="img"
-            aria-label={`Dépense cumulée de l'enveloppe : ${formatEur(pace.spent)} sur ${formatEur(target)}`}
+            aria-label={`Dépense cumulée en courses et sorties : ${formatEur(pace.spent)} sur ${formatEur(target)}`}
             className="block touch-none"
             onPointerMove={onMove}
             onPointerDown={onMove}
@@ -69,7 +69,7 @@ export function PaceChart({ pace, month }: { pace: Pace; month: string }) {
             <line x1={PAD.left} x2={width - PAD.right} y1={y(0)} y2={y(0)} className="stroke-border" />
             <line x1={PAD.left} x2={width - PAD.right} y1={y(target)} y2={y(target)} className="stroke-border" />
             <text x={PAD.left} y={y(target) - 5} className="num amount fill-muted-foreground text-[10px]">
-              Cible {formatEur(target)}
+              Budget {formatEur(target)}
             </text>
             <line
               x1={x(0)} y1={y(0)} x2={x(daysInMonth)} y2={y(target)}

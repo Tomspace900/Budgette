@@ -1,6 +1,7 @@
 import { Check, ChevronRight, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
+import { CategoryIcon } from '@/components/CategoryIcon'
 import { computeMonth, type LineResult } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
@@ -53,7 +54,7 @@ export function OverviewView({ month }: { month: string }) {
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div>
             <h2 className="text-sm font-medium">
-              {live ? "Dépensable aujourd'hui" : "Reste de l'enveloppe carte"}
+              {live ? "Dépensable aujourd'hui" : "Reste pour courses et sorties"}
             </h2>
             <Amount
               cents={live ? pace.perDay! : pace.left}
@@ -61,15 +62,15 @@ export function OverviewView({ month }: { month: string }) {
             />
             <p className="mt-1 text-xs text-muted-foreground">
               {live
-                ? `Carte Trade Republic · ${pace.daysLeft} jour${pace.daysLeft > 1 ? 's' : ''} restant${pace.daysLeft > 1 ? 's' : ''}, aujourd'hui compris`
-                : 'Carte Trade Republic · mois clos'}
+                ? `Courses et sorties · ${pace.daysLeft} jour${pace.daysLeft > 1 ? 's' : ''} restant${pace.daysLeft > 1 ? 's' : ''}, aujourd'hui compris`
+                : 'Courses et sorties · mois clos'}
             </p>
           </div>
           <dl className="grid grid-cols-3 gap-x-6 text-right">
             <Figure label="Dépensé">
               <Amount cents={pace.spent} />
             </Figure>
-            <Figure label={live ? 'Reste par semaine' : 'Cible'}>
+            <Figure label={live ? 'Reste par semaine' : 'Budget'}>
               <Amount cents={live ? pace.perWeek! : pace.target} />
             </Figure>
             <Figure label={live ? 'Atterrissage' : 'Consommé'}>
@@ -97,7 +98,7 @@ export function OverviewView({ month }: { month: string }) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardTitle title="Coussin BoursoBank" caption={`Reste du mois, cible ${formatEur(b.cushion.target)}`} />
+          <CardTitle title="Coussin BoursoBank" caption={`Reste du mois, prévu ${formatEur(b.cushion.target)}`} />
           <Amount
             cents={b.cushion.left}
             className={cn('block text-3xl font-medium', b.cushion.left < 0 && 'text-loss')}
@@ -144,7 +145,7 @@ export function OverviewView({ month }: { month: string }) {
         </Card>
 
         <Card>
-          <CardTitle title="Bourse et épargne" caption={`DCA exécuté sur le PEA, cible ${formatEur(dca.target)}`} />
+          <CardTitle title="Bourse et épargne" caption={`Investi sur le PEA ce mois, prévu ${formatEur(dca.target)}`} />
           <Amount cents={dca.actual} className="block text-3xl font-medium" />
           <Bar value={dca.actual} max={dca.target} />
           <Stat label="Saveback cumulé du mois">
@@ -197,9 +198,10 @@ export function OverviewView({ month }: { month: string }) {
                 onClick={() => openDrill(c.name, c.transactions)}
                 className="grid w-full grid-cols-[minmax(0,13rem)_1fr_auto] items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent"
               >
-                <span className="truncate">
-                  {c.name}
-                  <span className="num ml-2 text-xs text-muted-foreground">{c.transactions.length}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <CategoryIcon category={settings.categories.find((x) => x.id === c.id)} />
+                  <span className="truncate">{c.name}</span>
+                  <span className="num text-xs text-muted-foreground">{c.transactions.length}</span>
                 </span>
                 <span className="h-1 overflow-hidden rounded-full bg-secondary">
                   <span
@@ -207,7 +209,14 @@ export function OverviewView({ month }: { month: string }) {
                     style={{ width: `${Math.max(c.actual / topCategory, 0) * 100}%` }}
                   />
                 </span>
-                <Amount cents={c.actual} className="w-24 text-right" />
+                <span className="w-28 text-right">
+                  <Amount cents={c.actual} />
+                  {c.exceptional ? (
+                    <span className="block text-[11px] text-warn">
+                      dont <Amount cents={c.exceptional} /> except.
+                    </span>
+                  ) : null}
+                </span>
               </button>
             </li>
           ))}
@@ -215,14 +224,14 @@ export function OverviewView({ month }: { month: string }) {
       </section>
 
       <section>
-        <h2 className="mb-2 text-sm font-medium">Réel et cible</h2>
+        <h2 className="mb-2 text-sm font-medium">Réel et prévu</h2>
         <div className="overflow-x-auto rounded-xl border bg-card">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-xs text-muted-foreground">
-                <th className="px-4 py-2.5 text-left font-normal">Poste</th>
+                <th className="px-4 py-2.5 text-left font-normal">Ligne du budget</th>
                 <th className="px-4 py-2.5 text-right font-normal">Réel</th>
-                <th className="px-4 py-2.5 text-right font-normal">Cible</th>
+                <th className="px-4 py-2.5 text-right font-normal">Prévu</th>
                 <th className="px-4 py-2.5 text-right font-normal">Écart</th>
               </tr>
             </thead>
@@ -322,7 +331,8 @@ function SplitButton({
 }
 
 function Bar({ value, max, bare }: { value: number; max: number; bare?: boolean }) {
-  const ratio = max > 0 ? value / max : 0
+  // Un reste supérieur au budget (rien de consommé, ou un remboursement) s'affiche à 0 %.
+  const ratio = max > 0 ? Math.max(value / max, 0) : 0
   return (
     <span className="flex items-center gap-2">
       <span className="h-1 flex-1 overflow-hidden rounded-full bg-secondary">

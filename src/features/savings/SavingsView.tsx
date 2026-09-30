@@ -20,7 +20,7 @@ interface Simulation {
   envelope?: number
   dca?: number
   provision?: number
-  /** Charge fixe hypothétique en plus des postes planifiés. */
+  /** Charge fixe hypothétique en plus des dépenses prévues. */
   extra: number
 }
 
@@ -208,7 +208,7 @@ export function SavingsView({ month }: { month: string }) {
           </tbody>
         </table>
         <p className="text-xs text-muted-foreground">
-          Calcul à rendement constant, capitalisé chaque mois, avec {formatEur(dca)} de DCA mensuel
+          Calcul à rendement constant, capitalisé chaque mois, avec {formatEur(dca)} d'investissement mensuel
           {pending.length > 0 &&
             ` et ${pending.length} tranche${pending.length > 1 ? 's' : ''} de ${formatEur(settings.tranches.amount)}`}
           . C'est une hypothèse de travail, pas une prévision : les marchés ne progressent pas en
@@ -222,19 +222,19 @@ export function SavingsView({ month }: { month: string }) {
           caption="Ajustez les montants ; rien n'est enregistré tant que vous n'appliquez pas"
         >
           <SimRow
-            label="Enveloppe carte"
+            label="Courses et sorties"
             value={envelope}
             base={targets.envelope}
             onChange={(v) => setSim((s) => ({ ...s, envelope: v }))}
           />
           <SimRow
-            label="DCA PEA"
+            label="Investissement (PEA)"
             value={dca}
             base={targets.dca}
             onChange={(v) => setSim((s) => ({ ...s, dca: v }))}
           />
           <SimRow
-            label="Provision Livret A"
+            label="Épargne Livret A"
             value={provision}
             base={targets.livretProvision}
             onChange={(v) => setSim((s) => ({ ...s, provision: v }))}
@@ -286,7 +286,7 @@ export function SavingsView({ month }: { month: string }) {
           </div>
           {sim.extra !== 0 && (
             <p className="text-xs text-muted-foreground">
-              Une nouvelle charge fixe se crée comme poste planifié dans Réglages ; remettez-la à zéro
+              Une nouvelle charge fixe se crée comme dépense prévue dans Réglages ; remettez-la à zéro
               ici pour appliquer le reste.
             </p>
           )}

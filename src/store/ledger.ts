@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { LedgerData } from '@/domain/backup'
 import { decodeCsv, parseBankCsv } from '@/domain/parsers'
 import type { AccountId, BalanceCheck, ParsedFile, Transaction } from '@/domain/types'
-import { convex, reportSyncError } from '@/lib/convex'
+import { mutate, reportSyncError } from '@/lib/convex'
 import { api } from '../../convex/_generated/api'
 
 export interface ImportRecord {
@@ -59,7 +59,7 @@ export const useLedger = create<LedgerState>()((set, get) => ({
     set(({ exceptionalIds }) => ({
       exceptionalIds: exceptional ? [...exceptionalIds, id] : exceptionalIds.filter((x) => x !== id),
     }))
-    convex.mutation(api.annotations.setExceptional, { txId: id, exceptional }).catch(reportSyncError)
+    mutate(api.annotations.setExceptional, { txId: id, exceptional }).catch(reportSyncError)
   },
 
   importFiles: async (files) => {
@@ -76,7 +76,7 @@ export const useLedger = create<LedgerState>()((set, get) => ({
           to: parsed.to,
           balanceCheck: parsed.balanceCheck,
         }
-        const result = await convex.mutation(api.ledger.importFile, {
+        const result = await mutate(api.ledger.importFile, {
           ...meta,
           transactions: parsed.transactions,
           closingBalances: Object.entries(parsed.closingBalances).map(([account, amount]) => ({
@@ -94,7 +94,7 @@ export const useLedger = create<LedgerState>()((set, get) => ({
   },
 
   restore: async (data, assignments) => {
-    await convex.mutation(api.ledger.restore, {
+    await mutate(api.ledger.restore, {
       transactions: data.transactions,
       closingBalances: balancesOf(data.closingBalances),
       exceptionalIds: data.exceptionalIds,
@@ -104,6 +104,6 @@ export const useLedger = create<LedgerState>()((set, get) => ({
 
   clear: () => {
     set({ transactions: [], imports: [], closingBalances: {} })
-    convex.mutation(api.ledger.clear, {}).catch(reportSyncError)
+    mutate(api.ledger.clear, {}).catch(reportSyncError)
   },
 }))

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import {
+  type Category,
   DEFAULT_SETTINGS,
   FALLBACK,
   type Line,
@@ -8,7 +9,7 @@ import {
   type Targets,
   targetsFor,
 } from '@/domain/settings'
-import { convex, reportSyncError } from '@/lib/convex'
+import { mutate, reportSyncError } from '@/lib/convex'
 import { api } from '../../convex/_generated/api'
 
 interface SettingsState extends Settings {
@@ -20,7 +21,7 @@ interface SettingsState extends Settings {
   removeRule: (id: string) => void
   /** Renvoie l'identifiant de la catégorie créée. */
   addCategory: (name: string) => string
-  renameCategory: (id: string, name: string) => void
+  updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color'>>) => void
   removeCategory: (id: string) => void
   addLine: (name: string, categoryId: string) => void
   updateLine: (id: string, patch: Partial<Omit<Line, 'id'>>) => void
@@ -44,13 +45,12 @@ export const useSettings = create<SettingsState>()((set) => ({
           const { [transactionId]: _, ...rest } = assignments
           return { assignments: targetId === null ? rest : { ...rest, [transactionId]: targetId } }
         })
-        convex
-          .mutation(api.annotations.assign, { txId: transactionId, targetId, fromAi: options?.fromAi })
+        mutate(api.annotations.assign, { txId: transactionId, targetId, fromAi: options?.fromAi })
           .catch(reportSyncError)
       },
       clearAssignments: () => {
         set({ assignments: {} })
-        convex.mutation(api.annotations.clearAssignments, { forgetReviews: true }).catch(reportSyncError)
+        mutate(api.annotations.clearAssignments, { forgetReviews: true }).catch(reportSyncError)
       },
 
       // Une règle créée par l'utilisateur passe devant les règles existantes.
@@ -71,12 +71,12 @@ export const useSettings = create<SettingsState>()((set) => ({
         }))
         return id
       },
-      renameCategory: (id, name) =>
+      updateCategory: (id, patch) =>
         set(({ categories }) => ({
-          categories: categories.map((c) => (c.id === id ? { ...c, name } : c)),
+          categories: categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
         })),
       removeCategory: (id) => {
-        convex.mutation(api.annotations.clearAssignments, { targetId: id }).catch(reportSyncError)
+        mutate(api.annotations.clearAssignments, { targetId: id }).catch(reportSyncError)
         set(({ categories, lines, rules, assignments }) => ({
           categories: categories.filter((c) => c.id !== id || c.builtin),
           // Les postes de la catégorie supprimée retombent dans « Divers ».
@@ -91,7 +91,7 @@ export const useSettings = create<SettingsState>()((set) => ({
       updateLine: (id, patch) =>
         set(({ lines }) => ({ lines: lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) })),
       removeLine: (id) => {
-        convex.mutation(api.annotations.clearAssignments, { targetId: id }).catch(reportSyncError)
+        mutate(api.annotations.clearAssignments, { targetId: id }).catch(reportSyncError)
         set(({ lines, rules, assignments }) => ({
           lines: lines.filter((l) => l.id !== id),
           rules: rules.filter((r) => r.lineId !== id),
@@ -111,7 +111,7 @@ export const useSettings = create<SettingsState>()((set) => ({
       setProjection: (patch) => set(({ projection }) => ({ projection: { ...projection, ...patch } })),
 
       reset: () => {
-        convex.mutation(api.annotations.clearAssignments, { forgetReviews: true }).catch(reportSyncError)
+        mutate(api.annotations.clearAssignments, { forgetReviews: true }).catch(reportSyncError)
         set(DEFAULT_SETTINGS)
       },
 }))
@@ -133,9 +133,23 @@ let pushTimer: ReturnType<typeof setTimeout> | undefined
 let pushing = false
 let latestRemote: SyncedSettings | null = null
 
+/** D'anciens réglages peuvent contenir deux règles de même identifiant : on les distingue. */
+function withUniqueRuleIds(settings: SyncedSettings): SyncedSettings {
+  const seen = new Map<string, number>()
+  let changed = false
+  const rules = settings.rules.map((rule) => {
+    const count = seen.get(rule.id) ?? 0
+    seen.set(rule.id, count + 1)
+    if (count === 0) return rule
+    changed = true
+    return { ...rule, id: `${rule.id}-${count + 1}` }
+  })
+  return changed ? { ...settings, rules } : settings
+}
+
 function applyLatestRemote(): void {
   applyingRemote = true
-  useSettings.setState(latestRemote ?? syncedPart(DEFAULT_SETTINGS))
+  useSettings.setState(withUniqueRuleIds(latestRemote ?? syncedPart(DEFAULT_SETTINGS)))
   applyingRemote = false
 }
 
@@ -151,7 +165,7 @@ async function push(): Promise<void> {
   try {
     // L'aller-retour JSON retire les champs `undefined`, que Convex n'accepte pas dans un tableau.
     const settings = JSON.parse(JSON.stringify(syncedPart(useSettings.getState()))) as SyncedSettings
-    await convex.mutation(api.settings.save, { settings })
+    await mutate(api.settings.save, { settings })
     // Le serveur contient désormais exactement ceci, même si la requête ne l'a pas encore renvoyé.
     latestRemote = settings
   } catch (error) {

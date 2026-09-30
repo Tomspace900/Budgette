@@ -82,7 +82,7 @@ export const classifyInput = internalQuery({
   handler: async (ctx, { month }) => {
     const data = await snapshot(ctx)
     if (!data) return null
-    const skip = new Set([...data.exceptionalIds, ...data.reviewedIds])
+    const skip = new Set(data.reviewedIds)
     return {
       settings: data.settings,
       candidates: classificationCandidates(data.transactions, month, data.settings, skip),
@@ -101,8 +101,8 @@ export const chatContext = internalQuery({
 })
 
 /**
- * Soumet à Gemini les opérations du mois restées en « Divers » et renvoie ses suggestions.
- * Les opérations envoyées sont marquées comme analysées.
+ * Soumet à Gemini les opérations du mois restées en « Divers » et renvoie un avis par
+ * opération, y compris celles qu'il laisse en place. Toutes sont marquées comme analysées.
  */
 export const classify = action({
   args: { month: v.string(), allowNewCategories: v.boolean() },

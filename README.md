@@ -14,6 +14,10 @@ pnpm test
 
 Le projet utilise `pnpm` ; `npm install` ne fonctionne pas sur ce dépôt.
 
+Pour parcourir l'interface sans se connecter, ouvrir `http://localhost:5173/?demo` : l'app
+tourne alors sur des relevés fictifs gardés en mémoire, sans rien écrire sur Convex. Ce mode
+n'existe que sur le serveur de développement.
+
 ## Organisation
 
 - `src/domain` : logique pure et testée (lecture des CSV, rapprochement entre comptes, moteur

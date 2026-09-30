@@ -2,7 +2,7 @@ import { ACCOUNTS } from './accounts'
 import { resolveCategory, type Settings } from './settings'
 import type { Transaction } from './types'
 
-const HEADER = ['Date', 'Mois budgétaire', 'Compte', 'Libellé', 'Montant', 'Catégorie', 'Poste planifié', 'Flux', 'Exceptionnelle']
+const HEADER = ['Date', 'Mois budgétaire', 'Compte', 'Libellé', 'Montant', 'Catégorie', 'Dépense prévue', 'Flux', 'Exceptionnelle']
 const FLOW = { internal: 'Interne', self: 'À mon nom', external: 'Externe' }
 
 /** CSV des opérations classées, lisible par un tableur français (séparateur « ; », virgule décimale). */

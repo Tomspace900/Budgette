@@ -31,7 +31,7 @@ describe('export CSV', () => {
   const lines = buildTransactionsCsv(transactions, DEFAULT_SETTINGS, new Set(['a'])).split('\r\n')
 
   it('trie par date, avec virgule décimale et catégorie', () => {
-    expect(lines[0]).toBe('﻿Date;Mois budgétaire;Compte;Libellé;Montant;Catégorie;Poste planifié;Flux;Exceptionnelle')
+    expect(lines[0]).toBe('﻿Date;Mois budgétaire;Compte;Libellé;Montant;Catégorie;Dépense prévue;Flux;Exceptionnelle')
     expect(lines[1]).toBe('2026-09-01;2026-09;BoursoBank;EMPLOYEUR;2500,00;Salaire;;Externe;')
     expect(lines[2]).toBe('2026-09-10;2026-09;BoursoBank;IKEA;-76,08;Logement;;Externe;Oui')
   })

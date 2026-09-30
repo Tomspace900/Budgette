@@ -55,7 +55,13 @@ export const settingsFields = {
   livretFloor: v.number(),
   tranches: v.object({ amount: v.number(), months: v.array(v.string()) }),
   categories: v.array(
-    v.object({ id: v.string(), name: v.string(), builtin: v.optional(v.boolean()) }),
+    v.object({
+      id: v.string(),
+      name: v.string(),
+      builtin: v.optional(v.boolean()),
+      icon: v.optional(v.string()),
+      color: v.optional(v.string()),
+    }),
   ),
   lines: v.array(v.object({ id: v.string(), name: v.string(), categoryId: v.string() })),
   rules: v.array(

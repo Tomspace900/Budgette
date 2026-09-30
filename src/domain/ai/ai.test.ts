@@ -45,6 +45,11 @@ describe('classification', () => {
     expect(classificationCandidates(all, '2026-09', DEFAULT_SETTINGS, new Set(['cafe'])).map((t) => t.id)).toEqual(['bar'])
   })
 
+  it('une dépense exceptionnelle garde sa catégorie dans le contexte du copilote', () => {
+    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(['bouygues']), '2026-09-30')
+    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (exceptionnel, hors budget)')
+  })
+
   it("le prompt n'expose que des références courtes", () => {
     const prompt = buildClassifyPrompt(candidates, DEFAULT_SETTINGS)
     expect(prompt).toContain('"ref":"t0"')
@@ -54,54 +59,57 @@ describe('classification', () => {
     expect(prompt).not.toContain('"id"')
   })
 
-  it('filtre les réponses invalides', () => {
+  it('rend un avis par opération envoyée, et laisse en place ce qui est inexploitable', () => {
     const raw = [
-      { ref: 't0', category: 'outings', reason: 'Restaurant' },
-      { ref: 't0', category: 'shopping', reason: 'doublon' },
-      { ref: 't1', category: 'rent', reason: 'un poste planifié n\'est pas une catégorie' },
+      { ref: 't0', category: 'outings', reason: 'Café de quartier' },
+      { ref: 't0', category: 'shopping', reason: 'doublon ignoré' },
+      { ref: 't1', category: 'rent', reason: "une dépense prévue n'est pas une catégorie" },
       { ref: 't9', category: 'outings', reason: 'référence inconnue' },
       { ref: 'x', category: 'outings', reason: 'référence mal formée' },
     ]
     expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, true)).toEqual([
-      { transactionId: 'cafe', categoryId: 'outings', reason: 'Restaurant' },
+      { transactionId: 'cafe', categoryId: 'outings', reason: 'Café de quartier' },
+      { transactionId: 'bar', categoryId: 'misc', reason: "une dépense prévue n'est pas une catégorie" },
     ])
-    expect(parseClassification({ oops: true }, candidates, DEFAULT_SETTINGS, true)).toEqual([])
   })
 
-  it('accepte une nouvelle catégorie, ignore « none » et la catégorie déjà en place', () => {
-    const raw = [
-      { ref: 't0', category: 'none', reason: 'inconnu' },
-      { ref: 't1', category: 'new', newCategory: 'Concerts', reason: 'Bar' },
-    ]
+  it('garde la justification quand Gemini ne tranche pas, et signale une absence de réponse', () => {
+    const raw = [{ ref: 't0', category: 'none', reason: 'Libellé tronqué' }]
     expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, true)).toEqual([
-      { transactionId: 'bar', categoryId: null, newCategory: 'Concerts', reason: 'Bar' },
+      { transactionId: 'cafe', categoryId: 'misc', reason: 'Libellé tronqué' },
+      { transactionId: 'bar', categoryId: 'misc', reason: "Gemini n'a pas répondu pour cette opération." },
     ])
-    const same = [
-      { ref: 't1', category: 'misc', reason: 'déjà là' },
-      { ref: 't0', category: 'new', newCategory: 'divers', reason: 'déjà là' },
-    ]
-    expect(parseClassification(same, candidates, DEFAULT_SETTINGS, true)).toEqual([])
-    const named = [{ ref: 't0', category: 'new', newCategory: 'restos et sorties', reason: 'nom existant' }]
-    expect(parseClassification(named, candidates, DEFAULT_SETTINGS, true)).toEqual([
-      { transactionId: 'cafe', categoryId: 'outings', reason: 'nom existant' },
-    ])
+    expect(parseClassification({ oops: true }, candidates, DEFAULT_SETTINGS, true).map((s) => s.categoryId)).toEqual(['misc', 'misc'])
   })
 })
 
 describe('nouvelles catégories', () => {
   const candidates = classificationCandidates(all, '2026-09', DEFAULT_SETTINGS, new Set())
-  const raw = [{ ref: 't1', category: 'new', newCategory: 'Concerts', reason: 'Bar' }]
+  const raw = [
+    { ref: 't0', category: 'new', newCategory: 'restos et sorties', reason: 'nom déjà pris' },
+    { ref: 't1', category: 'new', newCategory: 'Concerts', reason: 'Bar à concerts' },
+  ]
 
-  it('sont refusées quand l\'option est désactivée', () => {
-    expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, false)).toEqual([])
+  it('sont proposées si elles sont autorisées ; un nom existant renvoie à la catégorie', () => {
+    expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, true)).toEqual([
+      { transactionId: 'cafe', categoryId: 'outings', reason: 'nom déjà pris' },
+      { transactionId: 'bar', categoryId: null, newCategory: 'Concerts', reason: 'Bar à concerts' },
+    ])
+  })
+
+  it("laissent l'opération en place quand l'option est désactivée", () => {
+    expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, false).map((s) => s.categoryId)).toEqual(['misc', 'misc'])
     expect(classifySystem(false)).toContain('Ne propose jamais de nouvelle catégorie.')
     expect(classifySystem(true)).toContain('au moins deux opérations')
   })
 
-  it('sont écartées si elles ne regroupent qu\'une opération', () => {
-    const one = { transactionId: 'a', categoryId: null, newCategory: 'Concerts', reason: '' }
+  it("retombent en Divers si elles ne regroupent qu'une opération", () => {
+    const one = { transactionId: 'a', categoryId: null, newCategory: 'Concerts', reason: 'r' }
     const existing = { transactionId: 'c', categoryId: 'daily', reason: '' }
-    expect(dropRareNewCategories([one, existing])).toEqual([existing])
+    expect(dropRareNewCategories([one, existing])).toEqual([
+      { transactionId: 'a', categoryId: 'misc', reason: 'r' },
+      existing,
+    ])
     const two = [one, { ...one, transactionId: 'b', newCategory: 'concerts' }, existing]
     expect(dropRareNewCategories(two)).toEqual(two)
   })
@@ -112,7 +120,7 @@ describe('contexte du copilote', () => {
     const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30')
     expect(context).toContain('Mois analysé : Septembre 2026.')
     expect(context).toContain('2026-09-10 | BoursoBank | Café Dupont | -46.89 | Divers (imprévu)')
-    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (poste planifié : Box et mobile)')
+    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (dépense prévue : Box et mobile)')
     expect(context).toContain('- Divers : 56.89')
     expect(context).toContain('| flux interne')
     expect(context).toContain('- Salaire : 2500.00 / 0.00')

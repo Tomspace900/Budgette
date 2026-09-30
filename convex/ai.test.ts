@@ -96,8 +96,11 @@ describe('classification', () => {
     )
     const result = await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })
     expect(result.analysed).toBe(2)
-    expect(result.suggestions).toHaveLength(1)
-    expect(result.suggestions[0]).toMatchObject({ categoryId: 'outings', reason: 'Restaurant' })
+    // Un avis par opération analysée, y compris celle que Gemini laisse en Divers.
+    expect(result.suggestions).toEqual([
+      { transactionId: 'cafe', categoryId: 'outings', reason: 'Restaurant' },
+      { transactionId: 'kiosque', categoryId: 'misc', reason: 'inconnu' },
+    ])
 
     expect(calls).toHaveLength(1)
     expect(calls[0].key).toBe('cle-serveur')

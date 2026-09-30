@@ -9,6 +9,8 @@ export interface LineResult {
   /** Réalisé, exprimé dans le même sens que la cible (une dépense est positive). */
   actual: number
   transactions: Transaction[]
+  /** Part de `actual` marquée exceptionnelle (renseignée pour les totaux par catégorie). */
+  exceptional?: number
 }
 
 export interface Tranche {
@@ -28,7 +30,7 @@ export interface MonthBudget {
     spent: number
     left: number
     transactions: Transaction[]
-    /** Les deux parts de l'enveloppe : courses, puis tout le reste (sorties et plaisirs). */
+    /** Les deux budgets de la carte : courses, puis sorties (tout le reste). */
     parts: LineResult[]
   }
   cushion: {
@@ -40,7 +42,10 @@ export interface MonthBudget {
     /** Réserve cumulée depuis le démarrage, ou null pendant le rodage. */
     cumulative: number | null
   }
-  /** Dépenses réelles du mois par catégorie, tous comptes confondus, de la plus lourde à la plus légère. */
+  /**
+   * Dépenses réelles du mois par catégorie, tous comptes confondus, de la plus lourde à la plus
+   * légère. Les dépenses exceptionnelles y comptent, signalées à part.
+   */
   categories: LineResult[]
   exceptional: { total: number; transactions: Transaction[] }
   livret: { net: number; target: number }
@@ -101,12 +106,13 @@ function computeBase(
       // Seuls les virements vers Trade Republic sortent du coussin ; les
       // mouvements avec le Livret A sont suivis à part.
       if (t.pairedWith?.startsWith('tr:') && !isTrancheOut(t)) toTradeRepublic.push(t)
-    } else if (exceptionalIds.has(t.id)) exceptional.push(t)
-    else if (t.isSalary) salary.push(t)
+    } else if (t.isSalary) salary.push(t)
     else {
+      // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois.
       const { lineId, categoryId } = resolveCategory(t, settings)!
       byCategory.get(categoryId)!.push(t)
-      if (lineId) byLine.get(lineId)!.push(t)
+      if (exceptionalIds.has(t.id)) exceptional.push(t)
+      else if (lineId) byLine.get(lineId)!.push(t)
       else unplanned.push(t)
     }
   }
@@ -140,9 +146,9 @@ function computeBase(
   const lines: LineResult[] = [
     { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
     ...plannedLines,
-    expense('envelope', 'Carte Trade Republic', targets.envelope, card),
-    { id: 'dca', name: 'DCA PEA', group: 'savings', target: targets.dca, actual: spentOf(plan), transactions: plan },
-    { id: 'livret', name: 'Provision Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
+    expense('envelope', 'Courses et sorties', targets.envelope, card),
+    { id: 'dca', name: 'Investissement (PEA)', group: 'savings', target: targets.dca, actual: spentOf(plan), transactions: plan },
+    { id: 'livret', name: 'Épargne Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
   ]
 
   // Coussin = ce qui reste sur BoursoBank une fois tout le planifié et l'imprévu passés.
@@ -163,7 +169,7 @@ function computeBase(
       transactions: card,
       parts: [
         expense('groceries', 'Courses', targets.envelopeGroceries, groceries),
-        expense('pleasures', 'Sorties et plaisirs', targets.envelope - targets.envelopeGroceries, pleasures),
+        expense('pleasures', 'Sorties', targets.envelope - targets.envelopeGroceries, pleasures),
       ],
     },
     cushion: {
@@ -174,7 +180,10 @@ function computeBase(
       cumulative: null,
     },
     categories: settings.categories
-      .map((c) => expense(c.id, c.name, 0, byCategory.get(c.id)!))
+      .map((c): LineResult => {
+        const list = byCategory.get(c.id)!
+        return { ...expense(c.id, c.name, 0, list), exceptional: spentOf(list.filter((t) => exceptionalIds.has(t.id))) }
+      })
       .filter((c) => c.transactions.length > 0)
       .sort((a, b) => b.actual - a.actual),
     exceptional: { total: sum(exceptional), transactions: exceptional },

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Suggestion } from '@/domain/ai/classify'
-import { convex, reportSyncError } from '@/lib/convex'
+import { mutate, reportSyncError } from '@/lib/convex'
 import { api } from '../../convex/_generated/api'
 
 interface AiState {
@@ -41,7 +41,7 @@ export const useAi = create<AiState>()(
           suggestions: [],
         }))
         if (txIds.length > 0) {
-          convex.mutation(api.annotations.setReviewed, { txIds, reviewed: false }).catch(reportSyncError)
+          mutate(api.annotations.setReviewed, { txIds, reviewed: false }).catch(reportSyncError)
         }
       },
     }),

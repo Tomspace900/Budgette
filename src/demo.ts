@@ -1,0 +1,53 @@
+// Mode démonstration (serveur de développement uniquement, voir `isDemo`) : remplit les stores
+// avec des relevés et un budget fictifs. Jamais chargé en production.
+import { BOURSO, LIVRET, TR } from '@/domain/fixtures'
+import { parseBankCsv } from '@/domain/parsers'
+import { reconcile } from '@/domain/reconcile'
+import { DEFAULT_SETTINGS } from '@/domain/settings'
+import { useAi } from '@/store/ai'
+import { useLedger } from '@/store/ledger'
+import { receiveRemoteSettings, useSettings } from '@/store/settings'
+
+export function loadDemo(): void {
+  const files = [BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv))
+  const { assignments: _assignments, ...defaults } = DEFAULT_SETTINGS
+  receiveRemoteSettings({
+    ...defaults,
+    startMonth: '2026-01',
+    livretFloor: 300_000,
+    tranches: { amount: 100_000, months: ['2026-03', '2026-06', '2026-09'] },
+    rules: [{ id: 'demo-rent', lineId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...defaults.rules],
+    targetHistory: [
+      {
+        from: '2026-01',
+        targets: {
+          salary: 250_000,
+          envelope: 40_000,
+          envelopeGroceries: 25_000,
+          dca: 30_000,
+          livretProvision: 25_000,
+          lines: { rent: 80_000, telecom: 3_000, gas: 6_000 },
+        },
+      },
+    ],
+  })
+  useLedger.setState({
+    loaded: true,
+    transactions: reconcile(files.flatMap((f) => f.transactions)),
+    imports: files.map((f, i) => ({
+      id: `demo-${i}`,
+      fileName: `${f.bank}-fictif.csv`,
+      importedAt: '2026-03-08T10:00:00.000Z',
+      bank: f.bank,
+      accounts: f.accounts,
+      from: f.from,
+      to: f.to,
+      added: f.transactions.length,
+      duplicates: 0,
+      balanceCheck: f.balanceCheck,
+    })),
+    closingBalances: { bourso: { amount: 149_040, asOf: '2026-03-05' }, livretA: { amount: 525_000, asOf: '2026-03-02' } },
+  })
+  // Accès aux stores depuis la console, pour simuler par exemple une réponse de Gemini.
+  Object.assign(window, { budgetteDemo: { useAi, useLedger, useSettings } })
+}

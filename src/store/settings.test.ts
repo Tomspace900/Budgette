@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Le serveur est remplacé par un espion : on vérifie ce que le store lui envoie, et quand.
 const mutation = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/convex', () => ({ convex: { mutation }, reportSyncError: vi.fn() }))
+vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 
 import { DEFAULT_SETTINGS } from '@/domain/settings'
 import { receiveRemoteSettings, useSettings } from './settings'
@@ -67,5 +67,11 @@ describe('synchronisation des réglages', () => {
     const rule = saves()[0].rules[0]
     expect(rule).toMatchObject({ contains: 'EDF', lineId: 'gas' })
     expect('categoryId' in rule).toBe(false)
+  })
+
+  it('distingue deux règles enregistrées sous le même identifiant', () => {
+    const twin = { id: 'r-x', categoryId: 'misc', contains: 'A' }
+    receiveRemoteSettings({ ...defaults, rules: [twin, { ...twin, contains: 'B' }, { ...twin, contains: 'C' }] })
+    expect(useSettings.getState().rules.map((r) => r.id)).toEqual(['r-x', 'r-x-2', 'r-x-3'])
   })
 })

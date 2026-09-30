@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   List,
   LogOut,
+  Receipt,
   type LucideIcon,
   Save,
   Search,
@@ -20,7 +21,9 @@ import { type Command, CommandPalette } from '@/components/CommandPalette'
 import { MonthSwitcher } from '@/components/MonthSwitcher'
 import { Button } from '@/components/ui/button'
 import { formatMonth } from '@/domain/budgetMonth'
+import { formatEur } from '@/domain/money'
 import { monthsOf } from '@/domain/months'
+import { searchTransactions } from '@/domain/search'
 import { OverviewView } from '@/features/dashboard/OverviewView'
 import { CopilotView } from '@/features/copilot/CopilotView'
 import { ImportView } from '@/features/import/ImportView'
@@ -30,6 +33,7 @@ import { TransactionsView } from '@/features/transactions/TransactionsView'
 import { exportTransactionsCsv, saveBackup } from '@/lib/dataActions'
 import { cn } from '@/lib/utils'
 import { type ImportFailure, useLedger } from '@/store/ledger'
+import { useSettings } from '@/store/settings'
 import { useUi } from '@/store/ui'
 
 type View = 'overview' | 'transactions' | 'savings' | 'copilot' | 'settings' | 'import'
@@ -51,6 +55,7 @@ export default function App() {
   const [failures, setFailures] = useState<ImportFailure[]>([])
   const [dragging, setDragging] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [txQuery, setTxQuery] = useState('')
   const discreet = useUi((s) => s.discreet)
   const toggleDiscreet = useUi((s) => s.toggleDiscreet)
   const filePicker = useRef<HTMLInputElement>(null)
@@ -115,6 +120,32 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  /** Dans la palette : le texte saisi sert aussi à retrouver des opérations. */
+  const searchOperations = (query: string): Command[] => {
+    const found = searchTransactions(transactions, useSettings.getState(), query)
+    const open = (next: string) => {
+      setTxQuery(next)
+      setView('transactions')
+    }
+    return [
+      {
+        id: 'search-all',
+        label: `Rechercher « ${query.trim()} » dans les opérations`,
+        detail: `${found.length} résultat${found.length > 1 ? 's' : ''}`,
+        icon: Search,
+        run: () => open(query.trim()),
+      },
+      ...found.slice(0, 6).map((t) => ({
+        id: `tx-${t.id}`,
+        label: t.label,
+        detail: `${t.date.slice(8, 10)}/${t.date.slice(5, 7)} · ${formatEur(t.amount)}`,
+        icon: Receipt,
+        // Le libellé et le montant exact suffisent à isoler l'opération dans la liste.
+        run: () => open(`${t.label} ${formatEur(Math.abs(t.amount)).replace(/[^\d,]/g, '')}`),
+      })),
+    ]
+  }
 
   const commands: Command[] = [
     ...NAV.filter((n) => !empty || n.view === 'import').map((n) => ({
@@ -203,7 +234,9 @@ export default function App() {
         <main className="mx-auto max-w-4xl px-4 py-4 md:px-8">
           {current === 'import' && <ImportView failures={failures} onFiles={handleFiles} />}
           {current === 'overview' && month && <OverviewView month={month} />}
-          {current === 'transactions' && month && <TransactionsView month={month} />}
+          {current === 'transactions' && month && (
+            <TransactionsView month={month} query={txQuery} onQuery={setTxQuery} />
+          )}
           {current === 'savings' && month && <SavingsView month={month} />}
           {current === 'copilot' && month && <CopilotView month={month} />}
           {current === 'settings' && month && <SettingsView month={month} />}
@@ -221,7 +254,12 @@ export default function App() {
           e.target.value = ''
         }}
       />
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        commands={commands}
+        search={empty ? undefined : searchOperations}
+      />
 
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm">

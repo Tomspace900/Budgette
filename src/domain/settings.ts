@@ -6,6 +6,9 @@ export interface Category {
   name: string
   /** Catégorie dont l'application a besoin, non supprimable. */
   builtin?: boolean
+  /** Icône et couleur choisies ; absentes, `categoryStyle` fournit celles par défaut. */
+  icon?: string
+  color?: string
 }
 
 /**
@@ -86,7 +89,8 @@ const merchants = (categoryId: string, mcc: string[]): Rule => ({
   mcc,
 })
 function slug(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, '')
+  // Le point est conservé : « MAIF » et « M.A.I.F » doivent donner deux identifiants distincts.
+  return text.toLowerCase().replace(/[^a-z0-9.]+/g, '')
 }
 
 /**
