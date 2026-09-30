@@ -526,6 +526,17 @@ function AccountTab() {
   const settings = useSettings()
   const manualCount = Object.keys(settings.assignments).length
   const ui = useUi()
+  const [updating, setUpdating] = useState(false)
+  // Récupère la dernière version publiée et recharge l'app dessus.
+  const checkForUpdate = async () => {
+    setUpdating(true)
+    try {
+      const registration = await navigator.serviceWorker?.getRegistration()
+      await registration?.update()
+    } finally {
+      window.location.reload()
+    }
+  }
   return (
     <div className="space-y-8">
       {!isDemo && <PasskeySection />}
@@ -559,6 +570,17 @@ function AccountTab() {
             className="size-4 accent-foreground"
           />
         </label>
+        <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <span>
+            Version
+            <span className="num block text-xs text-muted-foreground">
+              {__BUILD__.commit} · {new Date(__BUILD__.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
+            </span>
+          </span>
+          <Button variant="ghost" size="sm" disabled={updating} onClick={checkForUpdate}>
+            {updating ? 'Vérification…' : 'Mettre à jour'}
+          </Button>
+        </div>
       </Section>
       <Section
         title="Données enregistrées"

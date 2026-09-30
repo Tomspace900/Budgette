@@ -7,6 +7,13 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Version affichée dans Réglages : permet de vérifier qu'un téléphone a bien la dernière.
+  define: {
+    __BUILD__: JSON.stringify({
+      commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local',
+      date: new Date().toISOString(),
+    }),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -16,7 +23,13 @@ export default defineConfig({
       // L'enregistrement se fait dans `main.tsx`, qui recharge l'app quand une version arrive.
       injectRegister: false,
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // La nouvelle version prend la main tout de suite, y compris sur l'app déjà ouverte.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
+      },
       manifest: {
         name: 'Budgette',
         short_name: 'Budgette',
