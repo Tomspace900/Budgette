@@ -67,10 +67,8 @@ describe('sauvegarde', () => {
     expect(() => parseBackup(JSON.stringify({ ...buildBackup(ledger, settings, new Date()), version: 2 }))).toThrow('plus récente')
   })
 
-  it('met à niveau des réglages d\'un ancien format', () => {
+  it('refuse un ancien format plutôt que de remettre les réglages à zéro', () => {
     const old = { ...buildBackup(ledger, settings, new Date()), settingsVersion: 2, settings: { startMonth: '2026-11', targetHistory: [] } }
-    const restored = parseBackup(JSON.stringify(old))
-    expect(restored.settings.startMonth).toBe('2026-11')
-    expect(restored.settings.categories).toEqual(DEFAULT_SETTINGS.categories)
+    expect(() => parseBackup(JSON.stringify(old))).toThrow('trop ancien')
   })
 })

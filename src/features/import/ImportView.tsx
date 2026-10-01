@@ -1,4 +1,4 @@
-import { CircleAlert, Download, FileUp, Save, Trash2, Upload } from 'lucide-react'
+import { CircleAlert, Download, FileUp, Save, Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { ACCOUNTS } from '@/domain/accounts'
@@ -62,35 +62,16 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
   )
 }
 
-/** Relevés importés, du plus récent au plus ancien, avec de quoi tout effacer. */
+/** Relevés importés, du plus récent au plus ancien. */
 export function ImportHistory() {
   const imports = useLedger((s) => s.imports)
   const count = useLedger((s) => s.transactions.length)
-  const clear = useLedger((s) => s.clear)
   if (imports.length === 0) return null
   return (
     <section className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium">
-          Imports <span className="num text-muted-foreground">· {count} opérations</span>
-        </h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-muted-foreground"
-          onClick={async () => {
-            const confirmed = await confirm({
-              title: 'Effacer tous les relevés importés ?',
-              description:
-                'Les opérations disparaissent sur tous vos appareils. Vos catégories, règles et classements sont conservés : réimporter les relevés les retrouve.',
-              confirmLabel: 'Tout effacer',
-            })
-            if (confirmed) clear()
-          }}
-        >
-          <Trash2 /> Tout effacer
-        </Button>
-      </div>
+      <h2 className="text-sm font-medium">
+        Imports <span className="num text-muted-foreground">· {count} opérations</span>
+      </h2>
       <ul className="divide-y rounded-xl border bg-card">
         {imports.map((record) => (
           <ImportRow key={record.id} record={record} />

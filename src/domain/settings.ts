@@ -233,38 +233,3 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
 
 /** Version du format des réglages enregistrés. */
 export const SETTINGS_VERSION = 3
-
-/**
- * Reprend des réglages enregistrés dans un ancien format. La version 3 sépare catégories
- * (thèmes communs à tous les comptes) et postes planifiés : catégories, règles et classements
- * repartent des valeurs par défaut, les cibles chiffrées sont conservées.
- */
-export function upgradeSettings(saved: unknown, fromVersion: number): Settings {
-  if (fromVersion >= SETTINGS_VERSION) return saved as Settings
-  const old = saved as {
-    startMonth?: string
-    targetHistory?: { from: string; targets: Partial<Targets> & { categories?: Record<string, number> } }[]
-  }
-  const defaults = DEFAULT_SETTINGS.targetHistory[0].targets
-  const history = (old.targetHistory ?? []).map(({ from, targets }) => {
-    const previous = targets.categories ?? {}
-    // L'ancien poste « transport » s'appelle désormais « commute ».
-    const amount = (id: string) => previous[id === 'commute' ? 'transport' : id] ?? defaults.lines[id] ?? 0
-    return {
-      from,
-      targets: {
-        salary: targets.salary ?? defaults.salary,
-        envelope: targets.envelope ?? defaults.envelope,
-        envelopeGroceries: previous.groceries ?? defaults.envelopeGroceries,
-        dca: targets.dca ?? defaults.dca,
-        livretProvision: targets.livretProvision ?? defaults.livretProvision,
-        lines: Object.fromEntries(DEFAULT_SETTINGS.lines.map((l) => [l.id, amount(l.id)])),
-      },
-    }
-  })
-  return {
-    ...DEFAULT_SETTINGS,
-    startMonth: old.startMonth ?? DEFAULT_SETTINGS.startMonth,
-    targetHistory: history.length > 0 ? history : DEFAULT_SETTINGS.targetHistory,
-  }
-}
