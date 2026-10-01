@@ -27,11 +27,9 @@ const NEW_PREFIX = 'new:'
  * puis revue avant validation. Un reclassement validé est mémorisé pour le marchand.
  */
 export function Classifier({
-  month,
   available,
   autoRun,
 }: {
-  month: string
   available: boolean
   /** Analyse lancée d'office (après un import), sur ces mois ; l'identifiant évite de la rejouer. */
   autoRun?: { id: number; months: string[] } | null
@@ -43,10 +41,8 @@ export function Classifier({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const inMonth = useMemo(
-    () => classificationCandidates(transactions, month, settings),
-    [transactions, month, settings],
-  )
+  // Tout l'historique : la liste des opérations n'est plus découpée par mois.
+  const pending = useMemo(() => classificationCandidates(transactions, undefined, settings), [transactions, settings])
   const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions])
   const suggestions = ai.suggestions.filter((s) => byId.has(s.transactionId))
 
@@ -57,10 +53,11 @@ export function Classifier({
   const kept = suggestions.filter((s) => !changes(s))
 
   /**
-   * Analyse les mois donnés, les uns après les autres : tout ce qui y reste à classer, même déjà
-   * vu lors d'une revue abandonnée. Les propositions s'ajoutent à la revue.
+   * Analyse les mois donnés, les uns après les autres (par défaut, ceux où il reste à classer,
+   * du plus récent au plus ancien) : tout ce qui y reste, même déjà vu lors d'une revue
+   * abandonnée. Les propositions s'ajoutent à la revue.
    */
-  const run = async (months: string[] = [month]) => {
+  const run = async (months: string[] = [...new Set(pending.map((t) => t.budgetMonth))].sort().reverse()) => {
     setBusy(true)
     setError(null)
     try {
@@ -176,12 +173,12 @@ export function Classifier({
             <AiLoader label="Budgette classe tes opérations…" />
           ) : (
             <p className="text-sm">
-              <span className="num">{inMonth.length}</span> opération{inMonth.length > 1 ? 's' : ''} à classer
+              <span className="num">{pending.length}</span> opération{pending.length > 1 ? 's' : ''} à classer
             </p>
           )}
           {available ? (
             !busy && (
-              <Button size="sm" disabled={inMonth.length === 0} onClick={() => void run()} className="bg-ai text-ai-foreground hover:bg-ai/85">
+              <Button size="sm" disabled={pending.length === 0} onClick={() => void run()} className="bg-ai text-ai-foreground hover:bg-ai/85">
                 <Sparkles />
                 Classer avec Gemini
               </Button>

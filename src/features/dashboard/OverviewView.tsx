@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Sparkles, TriangleAlert } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { Hint } from '@/components/Hint'
@@ -10,6 +10,9 @@ import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
 import { categoryAverages, monthlySpending } from '@/domain/trends'
 import type { Transaction } from '@/domain/types'
+import { haptic } from '@/lib/haptics'
+import { animateEnter, type Step, useSwipeTabs } from '@/lib/swipeTabs'
+import { useIsDesktop } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
@@ -53,6 +56,33 @@ export function OverviewView({
     setDrillOpen(true)
   }
 
+  // Sur téléphone, les mois se balaient comme des onglets : le plus récent tout à droite, les
+  // plus anciens à sa gauche. Depuis le plus récent, le geste vers la gauche passe à l'onglet
+  // suivant (Opérations).
+  const isDesktop = useIsDesktop()
+  const root = useRef<HTMLDivElement>(null)
+  const index = months.indexOf(month)
+  useSwipeTabs({
+    area: root,
+    content: root,
+    root,
+    nested: true,
+    enabled: !isDesktop && months.length > 1,
+    canGo: (step) => index >= 0 && months[index + step] !== undefined,
+    go: (step) => {
+      haptic('tap')
+      onSelectMonth(months[index + step])
+    },
+  })
+  // Le mois qui arrive glisse depuis son côté, au doigt comme aux flèches de l'en-tête.
+  const shown = useRef(index)
+  useLayoutEffect(() => {
+    const from = shown.current
+    shown.current = index
+    if (from === index || from < 0 || index < 0 || !root.current) return
+    animateEnter(root.current, Math.sign(index - from) as Step)
+  }, [index])
+
   const exceptionalSet = useMemo(() => new Set(exceptionalIds), [exceptionalIds])
   const b = useMemo(
     () => computeMonth(transactions, month, settings, exceptionalSet),
@@ -95,7 +125,7 @@ export function OverviewView({
   const stale = lastStatement !== '' && daysBetween(lastStatement, todayIso()) > STALE_DAYS
 
   return (
-    <div className="space-y-4">
+    <div ref={root} className="space-y-4">
       {(stale || toClassify > 0) && (
         <div className="flex flex-wrap gap-2">
           {stale && (

@@ -36,7 +36,12 @@ export function MonthSwitcher({ months, month, onChange }: MonthSwitcherProps) {
       >
         <ChevronLeft />
       </Button>
-      <span className="min-w-24 sm:min-w-36 text-center text-sm font-medium">{formatMonth(month)}</span>
+      <span
+        key={month}
+        className="min-w-24 animate-in text-center text-sm font-medium duration-300 fade-in sm:min-w-36"
+      >
+        {formatMonth(month)}
+      </span>
       <Button
         variant="ghost"
         size="icon"
