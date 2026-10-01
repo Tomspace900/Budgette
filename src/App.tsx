@@ -21,6 +21,7 @@ import { type Command, CommandPalette } from '@/components/CommandPalette'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { MonthSwitcher } from '@/components/MonthSwitcher'
 import { Toaster } from '@/components/Toaster'
+import { TransactionSheet } from '@/components/TransactionSheet'
 import { Button } from '@/components/ui/button'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
@@ -142,6 +143,9 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('discreet', discreet)
   }, [discreet])
+
+  // Un nouvel écran s'ouvre en haut, pas à la hauteur où l'on avait laissé le précédent.
+  useEffect(() => window.scrollTo(0, 0), [current])
 
   // Raccourcis globaux : ⌘K ouvre la palette, I lance un import.
   useEffect(() => {
@@ -275,7 +279,9 @@ export default function App() {
         <main className="mx-auto max-w-4xl px-4 py-4 md:px-8">
           {welcome && <MobileWelcome onPick={() => filePicker.current?.click()} />}
           {current === 'import' && !welcome && <ImportView failures={failures} onFiles={handleFiles} />}
-          {current === 'overview' && month && <OverviewView month={month} />}
+          {current === 'overview' && month && (
+            <OverviewView month={month} months={months} onSelectMonth={setSelectedMonth} />
+          )}
           {current === 'transactions' && month && (
             <TransactionsView month={month} query={txQuery} onQuery={setTxQuery} geminiAvailable={geminiAvailable} />
           )}
@@ -311,6 +317,12 @@ export default function App() {
         }
       />
 
+      <TransactionSheet
+        onSearch={(query) => {
+          setTxQuery(query)
+          setView('transactions')
+        }}
+      />
       <Toaster />
       <ConfirmDialog />
 

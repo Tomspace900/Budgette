@@ -3,6 +3,7 @@ import { TransactionRow } from '@/components/TransactionRow'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import type { Transaction } from '@/domain/types'
 import { useBackToClose } from '@/lib/useBackToClose'
+import { useIsDesktop } from '@/lib/useMediaQuery'
 
 export interface Drill {
   title: string
@@ -25,10 +26,14 @@ export function DrillSheet({
   )
   const total = list.reduce((s, t) => s + t.amount, 0)
   useBackToClose(open, onClose)
+  const isDesktop = useIsDesktop()
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent className="w-full gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">
-        <SheetHeader className="border-b">
+      <SheetContent
+        side={isDesktop ? 'right' : 'bottom'}
+        className="gap-0 data-[side=bottom]:max-h-[85dvh] data-[side=bottom]:rounded-t-2xl data-[side=bottom]:pb-[env(safe-area-inset-bottom)] data-[side=right]:w-full data-[side=right]:sm:max-w-md"
+      >
+        <SheetHeader className="border-b pr-12">
           <SheetTitle>{drill?.title}</SheetTitle>
           <SheetDescription>
             <span className="num">{list.length}</span> opération{list.length > 1 ? 's' : ''} ·{' '}

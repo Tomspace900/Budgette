@@ -9,10 +9,12 @@ import { formatEur } from '@/domain/money'
 import { todayIso } from '@/domain/pace'
 import { project } from '@/domain/projection'
 import { cushionTarget, targetsFor } from '@/domain/settings'
+import { savingsHistory } from '@/domain/trends'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { ProjectionChart } from './ProjectionChart'
+import { SavingsHistoryChart } from './SavingsHistoryChart'
 
 const HORIZONS = [5, 10, 20]
 
@@ -28,6 +30,7 @@ export function SavingsView({ month }: { month: string }) {
   const transactions = useLedger((s) => s.transactions)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const livretBalance = useLedger((s) => s.closingBalances.livretA)
+  const closingBalances = useLedger((s) => s.closingBalances)
   const settings = useSettings()
   const targets = targetsFor(settings, month)
   const { annualRate, years, peaValue } = settings.projection
@@ -62,6 +65,8 @@ export function SavingsView({ month }: { month: string }) {
     [transactions],
   )
 
+  const history = useMemo(() => savingsHistory(transactions, closingBalances), [transactions, closingBalances])
+  const latest = history.at(-1)
   const startMonth = shiftMonth(todayIso().slice(0, 7), 1)
   const pending = b.tranches.filter((t) => !t.done)
   const projection = (monthly: number, horizon: number) =>
@@ -92,12 +97,22 @@ export function SavingsView({ month }: { month: string }) {
 
   return (
     <div className="space-y-4">
+      {latest && (
+        <Card
+          title="Épargne aujourd'hui"
+          caption="D'après les relevés : solde du Livret A et sommes versées sur le PEA, hors plus-values"
+        >
+          <Amount cents={(latest.livret ?? 0) + latest.pea} className="block text-4xl font-medium sm:text-5xl" />
+          {history.length >= 2 && <SavingsHistoryChart data={history} />}
+        </Card>
+      )}
+
       <Card
         title="Projection du PEA"
         caption={`Valeur estimée en ${formatMonth(end.month).toLowerCase()}`}
       >
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-          <Amount cents={end.value} className="block text-4xl font-medium sm:text-5xl" />
+          <Amount cents={end.value} className="block text-3xl font-medium" />
           <dl className="grid grid-cols-2 gap-x-6 text-right">
             <div>
               <dt className="text-xs text-muted-foreground">Versé</dt>

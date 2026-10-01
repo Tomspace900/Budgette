@@ -1,4 +1,4 @@
-import { Check, ChevronRight, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
@@ -6,14 +6,28 @@ import { computeMonth, type LineResult } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
+import { categoryAverages, monthlySpending } from '@/domain/trends'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { type Drill, DrillSheet } from './DrillSheet'
 import { PaceChart } from './PaceChart'
+import { TrendChart } from './TrendChart'
 
-export function OverviewView({ month }: { month: string }) {
+/** Nombre de mois montrés par la tendance. */
+const TREND_MONTHS = 12
+
+export function OverviewView({
+  month,
+  months,
+  onSelectMonth,
+}: {
+  month: string
+  /** Mois couverts par les relevés, du plus ancien au plus récent. */
+  months: string[]
+  onSelectMonth: (month: string) => void
+}) {
   const transactions = useLedger((s) => s.transactions)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const livretBalance = useLedger((s) => s.closingBalances.livretA)
@@ -33,12 +47,21 @@ export function OverviewView({ month }: { month: string }) {
     () => computePace(b.envelope.transactions, b.envelope.target, month, todayIso()),
     [b, month],
   )
+  const exceptionalSet = useMemo(() => new Set(exceptionalIds), [exceptionalIds])
+  const trend = useMemo(
+    () => monthlySpending(transactions, months.slice(-TREND_MONTHS), settings, exceptionalSet),
+    [transactions, months, settings, exceptionalSet],
+  )
+  const averages = useMemo(
+    () => categoryAverages(transactions, month, months, settings, exceptionalSet),
+    [transactions, month, months, settings, exceptionalSet],
+  )
   const dca = b.lines.find((l) => l.id === 'dca')!
   const tranchesLeft = b.tranches.filter((t) => !t.done).length
   const livretExpected = settings.livretFloor + tranchesLeft * settings.tranches.amount
   const startLabel = formatMonth(settings.startMonth).toLowerCase()
   const live = pace.status === 'current'
-  const topCategory = Math.max(...b.categories.map((c) => c.actual), 1)
+  const topCategory = Math.max(...b.categories.map((c) => Math.max(c.actual, averages.get(c.id) ?? 0)), 1)
   const biggest = [...b.cushion.unplanned].filter((t) => t.amount < 0).sort((x, y) => x.amount - y.amount).slice(0, 4)
 
   return (
@@ -188,29 +211,57 @@ export function OverviewView({ month }: { month: string }) {
         </Card>
       </div>
 
+      {trend.length >= 2 && (
+        <Card>
+          <CardTitle
+            title="Dépenses mois par mois"
+            caption="Toutes catégories, hors exceptionnelles ; appuyez sur un mois pour l'afficher"
+          />
+          <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
+        </Card>
+      )}
+
       <section>
-        <h2 className="mb-2 text-sm font-medium">Dépenses par catégorie</h2>
+        <div className="mb-2 flex items-baseline justify-between gap-3">
+          <h2 className="text-sm font-medium">Dépenses par catégorie</h2>
+          {averages.size > 0 && (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="h-2.5 w-0.5 rounded-full bg-muted-foreground" aria-hidden />
+              moyenne des mois précédents
+            </p>
+          )}
+        </div>
         <ul className="divide-y rounded-xl border bg-card">
           {b.categories.map((c) => (
             <li key={c.id}>
               <button
                 type="button"
                 onClick={() => openDrill(c.name, c.transactions)}
-                className="grid w-full grid-cols-[minmax(0,13rem)_1fr_auto] items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent"
+                className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent sm:grid-cols-[minmax(0,13rem)_1fr_auto]"
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <CategoryIcon category={settings.categories.find((x) => x.id === c.id)} />
                   <span className="truncate">{c.name}</span>
                   <span className="num text-xs text-muted-foreground">{c.transactions.length}</span>
                 </span>
-                <span className="h-1 overflow-hidden rounded-full bg-secondary">
+                {/* Sur téléphone, la barre passe sous le nom, sur toute la largeur. */}
+                <span className="relative col-span-2 row-start-2 h-1 rounded-full bg-secondary sm:col-span-1 sm:row-start-1">
                   <span
                     className="block h-full rounded-full bg-foreground"
                     style={{ width: `${Math.max(c.actual / topCategory, 0) * 100}%` }}
                   />
+                  {averages.has(c.id) && (
+                    <span
+                      className="absolute -top-1 h-3 w-0.5 -translate-x-1/2 rounded-full bg-muted-foreground"
+                      style={{ left: `${Math.max(averages.get(c.id)! / topCategory, 0) * 100}%` }}
+                      aria-hidden
+                    />
+                  )}
                 </span>
                 <span className="w-28 text-right">
                   <Amount cents={c.actual} />
+                  {/* Un mois en cours n'est pas comparable à des mois complets : seul le repère reste. */}
+                  {!live && <Versus actual={c.actual - (c.exceptional ?? 0)} average={averages.get(c.id)} />}
                   {c.exceptional ? (
                     <span className="block text-[11px] text-warn">
                       dont <Amount cents={c.exceptional} /> except.
@@ -280,6 +331,26 @@ function LineRow({ line, onOpen }: { line: LineResult; onOpen: () => void }) {
         />
       </td>
     </tr>
+  )
+}
+
+/** Écart avec la moyenne des mois précédents, signalé seulement quand il est net. */
+function Versus({ actual, average }: { actual: number; average: number | undefined }) {
+  if (!average || average <= 0) return null
+  const ratio = (actual - average) / average
+  // En dessous de 20 % ou de 20 €, l'écart est du bruit : on ne le montre pas.
+  if (Math.abs(ratio) < 0.2 || Math.abs(actual - average) < 2000) return null
+  const up = ratio > 0
+  const Icon = up ? ArrowUp : ArrowDown
+  return (
+    <span
+      className={cn('flex items-center justify-end gap-0.5 text-[11px]', up ? 'text-loss' : 'text-gain')}
+      title={`Moyenne des mois précédents : ${formatEur(average)}`}
+    >
+      <Icon className="size-3" aria-hidden />
+      <span className="num">{Math.round(Math.abs(ratio) * 100)} %</span>
+      <span className="sr-only">{up ? 'de plus' : 'de moins'} que la moyenne</span>
+    </span>
   )
 }
 
