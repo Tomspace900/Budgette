@@ -183,7 +183,7 @@
 }
 
 /* Attente d'une réponse de Gemini : la courbe du logo se trace en violet de bas à gauche vers
-   le haut à droite, puis repart ; le point d'arrivée s'allume quand elle l'atteint. */
+   le haut à droite, puis repart, en pulsant légèrement. */
 @keyframes ai-curve {
     0% {
         stroke-dashoffset: 1;
@@ -195,39 +195,23 @@
         stroke-dashoffset: -1;
     }
 }
-@keyframes ai-curve-dot {
-    0%, 40% {
-        opacity: 0;
-        transform: scale(0.4);
+@keyframes ai-pulse {
+    0%, 100% {
+        opacity: 0.55;
     }
-    55% {
+    50% {
         opacity: 1;
-        transform: scale(1.15);
-    }
-    75% {
-        opacity: 1;
-        transform: scale(1);
-    }
-    100% {
-        opacity: 0;
-        transform: scale(0.6);
     }
 }
 .ai-curve {
     stroke-dasharray: 1;
-    animation: ai-curve 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-}
-.ai-curve-dot {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: ai-curve-dot 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+    animation:
+        ai-curve 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite,
+        ai-pulse 0.8s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
     .ai-curve {
-        animation: none;
         stroke-dashoffset: 0;
-    }
-    .ai-curve-dot {
-        animation-duration: 2.4s;
+        animation: ai-pulse 2.4s ease-in-out infinite;
     }
 }

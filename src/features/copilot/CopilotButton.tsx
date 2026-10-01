@@ -1,10 +1,10 @@
+import { Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { toggleCopilot, useCopilot } from '@/store/copilot'
-import { BudgetteMark } from '@/components/BudgetteMark'
 
 /**
- * Accès direct au copilote, dans l'en-tête. La courbe se trace pendant qu'une réponse s'écrit ;
+ * Accès direct au copilote, dans l'en-tête. L'étincelle pulse pendant qu'une réponse s'écrit ;
  * une pastille signale une réponse arrivée volet fermé.
  */
 export function CopilotButton() {
@@ -20,7 +20,7 @@ export function CopilotButton() {
       onClick={toggleCopilot}
       className={cn('relative text-ai hover:text-ai', open && 'bg-ai/10')}
     >
-      <BudgetteMark animated={busy} />
+      <Sparkles className={cn(busy && 'animate-pulse')} />
       {unread && (
         <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-ai ring-2 ring-background" aria-hidden />
       )}
