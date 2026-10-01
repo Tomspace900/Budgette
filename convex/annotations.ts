@@ -68,26 +68,19 @@ export const setReviewed = mutation({
   },
 })
 
-/**
- * Retire des classements manuels : ceux qui visent `targetId` (poste ou catégorie supprimés),
- * ou tous si `targetId` est absent. `forgetReviews` oublie aussi les analyses Gemini.
- */
+/** Retire les classements manuels qui visent `targetId`, un poste ou une catégorie supprimés. */
 export const clearAssignments = mutation({
-  args: { targetId: v.optional(v.string()), forgetReviews: v.optional(v.boolean()) },
+  args: { targetId: v.string() },
   returns: v.null(),
-  handler: async (ctx, { targetId, forgetReviews }) => {
+  handler: async (ctx, { targetId }) => {
     const userId = await requireOwner(ctx)
     const docs = await ctx.db
       .query('annotations')
       .withIndex('by_user_txId', (q) => q.eq('userId', userId))
       .collect()
     for (const doc of docs) {
-      const matches = doc.assignment !== undefined && (targetId === undefined || doc.assignment === targetId)
-      if (!matches && !(forgetReviews && doc.aiReviewed)) continue
-      await write(ctx, doc, {
-        ...(matches ? { assignment: undefined, aiAccepted: undefined } : {}),
-        ...(forgetReviews ? { aiReviewed: undefined } : {}),
-      })
+      if (doc.assignment !== targetId) continue
+      await write(ctx, doc, { assignment: undefined, aiAccepted: undefined })
     }
     return null
   },

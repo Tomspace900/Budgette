@@ -88,13 +88,11 @@ describe('relevés', () => {
 })
 
 describe('annotations', () => {
-  it('survivent à l\'effacement et au réimport des relevés', async () => {
+  it('survivent au réimport des relevés', async () => {
     const { owner } = await setup()
     await owner.mutation(api.ledger.importFile, file([tx('a')]))
     await owner.mutation(api.annotations.assign, { txId: 'a', targetId: 'shopping', fromAi: true })
     await owner.mutation(api.annotations.setExceptional, { txId: 'a', exceptional: true })
-    await owner.mutation(api.ledger.clear, {})
-    expect(await owner.query(api.ledger.transactions, {})).toEqual([])
     expect(await owner.query(api.annotations.list, {})).toEqual([
       { txId: 'a', assignment: 'shopping', exceptional: true, aiAccepted: true },
     ])
@@ -109,15 +107,13 @@ describe('annotations', () => {
     expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', aiReviewed: true }])
   })
 
-  it('retire les classements visant une cible supprimée, ou tous', async () => {
+  it('retire les classements visant une cible supprimée', async () => {
     const { owner } = await setup()
     await owner.mutation(api.annotations.assign, { txId: 'a', targetId: 'shopping' })
     await owner.mutation(api.annotations.assign, { txId: 'b', targetId: 'travel' })
     await owner.mutation(api.annotations.setExceptional, { txId: 'b', exceptional: true })
     await owner.mutation(api.annotations.clearAssignments, { targetId: 'shopping' })
     expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', assignment: 'travel', exceptional: true }])
-    await owner.mutation(api.annotations.clearAssignments, {})
-    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', exceptional: true }])
   })
 })
 
@@ -148,7 +144,7 @@ describe('accès', () => {
     await owner.mutation(api.ledger.importFile, file([tx('a')]))
     await expect(t.query(api.ledger.transactions, {})).rejects.toThrow('Accès refusé')
     await expect(other.query(api.ledger.transactions, {})).rejects.toThrow('Accès refusé')
-    await expect(other.mutation(api.ledger.clear, {})).rejects.toThrow('Accès refusé')
+    await expect(other.mutation(api.annotations.clearAssignments, { targetId: 'x' })).rejects.toThrow('Accès refusé')
     await expect(other.mutation(api.annotations.assign, { txId: 'a', targetId: 'x' })).rejects.toThrow('Accès refusé')
     expect(await owner.query(api.ledger.transactions, {})).toHaveLength(1)
   })

@@ -12,3 +12,6 @@
   tester en démo (`/?demo`, serveur de dev uniquement).
 - Un effet React ne renvoie jamais autre chose qu'une fonction de nettoyage : accolades autour
   des appels (`window.scrollTo` renvoie une promesse dans les navigateurs récents).
+- App perso, un seul utilisateur : aucun bouton ni mécanisme qui efface ou remet à zéro des
+  données en masse (« tout effacer », « rétablir par défaut », conversion qui réinitialise).
+  Une suppression porte sur un élément précis et se rattrape.

@@ -16,7 +16,6 @@ import { api } from '../../convex/_generated/api'
 interface SettingsState extends Settings {
   /** Classe une opération à la main (poste ou catégorie) ; `null` rend la main aux règles. */
   assign: (transactionId: string, targetId: string | null, options?: { fromAi?: boolean }) => void
-  clearAssignments: () => void
   addRule: (rule: Omit<Rule, 'id'>) => void
   updateRule: (id: string, patch: Partial<Rule>) => void
   removeRule: (id: string) => void
@@ -31,7 +30,6 @@ interface SettingsState extends Settings {
   setProjection: (patch: Partial<Settings['projection']>) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
-  reset: () => void
 }
 
 const uid = () => crypto.randomUUID().slice(0, 8)
@@ -49,10 +47,6 @@ export const useSettings = create<SettingsState>()((set) => ({
         })
         mutate(api.annotations.assign, { txId: transactionId, targetId, fromAi: options?.fromAi })
           .catch(reportSyncError)
-      },
-      clearAssignments: () => {
-        set({ assignments: {} })
-        mutate(api.annotations.clearAssignments, { forgetReviews: true }).catch(reportSyncError)
       },
 
       // Une règle créée par l'utilisateur passe devant les règles existantes.
@@ -115,10 +109,6 @@ export const useSettings = create<SettingsState>()((set) => ({
 
       setProjection: (patch) => set(({ projection }) => ({ projection: { ...projection, ...patch } })),
 
-      reset: () => {
-        mutate(api.annotations.clearAssignments, { forgetReviews: true }).catch(reportSyncError)
-        set(DEFAULT_SETTINGS)
-      },
 }))
 
 /** Les réglages synchronisés : tout sauf les classements manuels, qui ont leur propre table. */

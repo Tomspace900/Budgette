@@ -1,4 +1,4 @@
-import { type Settings, SETTINGS_VERSION, upgradeSettings } from './settings'
+import { type Settings, SETTINGS_VERSION } from './settings'
 import type { AccountId, Transaction } from './types'
 
 export interface LedgerData {
@@ -66,6 +66,11 @@ export function parseBackup(text: string): { ledger: LedgerData; settings: Setti
   if ((data.version ?? 0) > 1) {
     throw new Error('Cette sauvegarde vient d’une version plus récente de Budgette.')
   }
+  // Un format plus ancien n'est pas converti : la conversion remettait catégories, règles et
+  // classements à leur état d'origine sans prévenir.
+  if ((data.settingsVersion ?? 0) < SETTINGS_VERSION) {
+    throw new Error('Cette sauvegarde est d’un format trop ancien pour être restaurée.')
+  }
   return {
     ledger: {
       transactions: ledger.transactions,
@@ -73,6 +78,6 @@ export function parseBackup(text: string): { ledger: LedgerData; settings: Setti
       closingBalances: ledger.closingBalances ?? {},
       exceptionalIds: Array.isArray(ledger.exceptionalIds) ? ledger.exceptionalIds : [],
     },
-    settings: upgradeSettings(data.settings, data.settingsVersion ?? 0),
+    settings: data.settings as Settings,
   }
 }

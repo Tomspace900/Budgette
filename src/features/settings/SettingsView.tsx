@@ -8,9 +8,6 @@ import { BackupSection, ImportHistory } from '@/features/import/ImportView'
 import { isDemo } from '@/lib/convex'
 import { hapticsSupported } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
-import { useAi } from '@/store/ai'
-import { confirm } from '@/store/confirm'
-import { useSettings } from '@/store/settings'
 import { useUi } from '@/store/ui'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
@@ -56,60 +53,12 @@ export function SettingsView() {
   )
 }
 
-/** Relevés importés, sauvegardes et remise à zéro. */
+/** Relevés importés et sauvegardes. */
 function DataTab() {
-  const settings = useSettings()
-  const manualCount = Object.keys(settings.assignments).length
   return (
     <div className="space-y-8">
       <ImportHistory />
       <BackupSection />
-      <Section
-        title="Données enregistrées"
-        hint="Classements, catégories et règles sont conservés à part des relevés : effacer puis réimporter un relevé les retrouve intacts."
-      >
-        <div className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
-          <span>
-            Classements manuels <span className="num text-muted-foreground">· {manualCount}</span>
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={manualCount === 0}
-            onClick={async () => {
-              const confirmed = await confirm({
-                title: `Effacer les ${manualCount} classements manuels ?`,
-                description: 'Les règles restent en place. Les opérations reprennent la catégorie que leur donnent les règles.',
-                confirmLabel: 'Effacer',
-              })
-              if (!confirmed) return
-              settings.clearAssignments()
-              useAi.getState().forgetReviewed()
-            }}
-          >
-            Effacer
-          </Button>
-        </div>
-        <div className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
-          <span>Budget, dépenses prévues, catégories, règles et classements</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={async () => {
-              const confirmed = await confirm({
-                title: 'Tout rétablir par défaut ?',
-                description: 'Le budget repart de zéro, les catégories et règles reprennent leur état d’origine et les classements manuels sont perdus.',
-                confirmLabel: 'Tout rétablir',
-              })
-              if (!confirmed) return
-              settings.reset()
-              useAi.getState().forgetReviewed()
-            }}
-          >
-            Tout rétablir par défaut
-          </Button>
-        </div>
-      </Section>
     </div>
   )
 }

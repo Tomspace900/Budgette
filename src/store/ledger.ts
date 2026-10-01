@@ -35,7 +35,6 @@ interface LedgerState {
   importFiles: (files: File[]) => Promise<{ records: ImportRecord[]; failures: ImportFailure[] }>
   /** Remplace les relevés et annotations du serveur par ceux d'une sauvegarde. */
   restore: (data: LedgerData, assignments: Record<string, string>) => Promise<void>
-  clear: () => void
 }
 
 const balancesOf = (balances: LedgerData['closingBalances']) =>
@@ -100,10 +99,5 @@ export const useLedger = create<LedgerState>()((set, get) => ({
       exceptionalIds: data.exceptionalIds,
       assignments,
     })
-  },
-
-  clear: () => {
-    set({ transactions: [], imports: [], closingBalances: {} })
-    mutate(api.ledger.clear, {}).catch(reportSyncError)
   },
 }))

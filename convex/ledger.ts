@@ -89,16 +89,6 @@ export const importFile = mutation({
   },
 })
 
-/** Efface les relevés. Les classements et marqueurs posés sur les opérations sont conservés. */
-export const clear = mutation({
-  args: {},
-  returns: v.null(),
-  handler: async (ctx) => {
-    await wipe(ctx, await requireOwner(ctx))
-    return null
-  },
-})
-
 /** Remplace les relevés et les annotations par le contenu d'une sauvegarde. */
 export const restore = mutation({
   args: {
