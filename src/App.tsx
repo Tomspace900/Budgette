@@ -147,7 +147,11 @@ export default function App() {
   }, [discreet])
 
   // Un nouvel écran s'ouvre en haut, pas à la hauteur où l'on avait laissé le précédent.
-  useEffect(() => window.scrollTo(0, 0), [current])
+  // Accolades obligatoires : les navigateurs récents font renvoyer une promesse à scrollTo,
+  // et React appellerait ce retour comme fonction de nettoyage de l'effet.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [current])
 
   // Raccourcis globaux : ⌘K ouvre la palette, I lance un import.
   useEffect(() => {
