@@ -1,7 +1,7 @@
-import { ArrowLeftRight, Sparkles } from 'lucide-react'
+import { CalendarClock, Sparkles } from 'lucide-react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
-import { ACCOUNTS, KIND_LABEL } from '@/domain/accounts'
+import { ACCOUNTS } from '@/domain/accounts'
 import { FALLBACK, resolveCategory } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
@@ -19,10 +19,10 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
   const exceptional = useLedger((s) => s.exceptionalIds.includes(t.id))
   const settings = useSettings()
   const resolution = resolveCategory(t, settings)
-  const category = settings.categories.find((c) => c.id === resolution?.categoryId)
-  const line = settings.lines.find((l) => l.id === resolution?.lineId)
-  const fromAi = useAi((s) => s.acceptedIds.includes(t.id)) && resolution?.source === 'manual'
-  const unclassified = resolution?.categoryId === FALLBACK && !resolution.lineId
+  const category = settings.categories.find((c) => c.id === resolution.categoryId)
+  const planned = settings.planned.find((p) => p.id === resolution.plannedId)
+  const fromAi = useAi((s) => s.acceptedIds.includes(t.id)) && resolution.source === 'manual'
+  const unclassified = resolution.categoryId === FALLBACK
 
   return (
     <li>
@@ -32,11 +32,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
         className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent active:bg-accent"
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary" aria-hidden>
-          {internal ? (
-            <ArrowLeftRight className="size-3.5 text-muted-foreground" />
-          ) : (
-            <CategoryIcon category={resolution ? category : undefined} />
-          )}
+          <CategoryIcon category={category} />
         </span>
         <span className="min-w-0 flex-1">
           <span className={cn('block truncate text-sm', internal && 'text-muted-foreground')}>{t.label}</span>
@@ -47,14 +43,14 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
                 <span aria-hidden>·</span>
               </>
             )}
-            {internal ? (
-              <span>Virement interne</span>
-            ) : resolution ? (
-              <span className={cn('truncate', !unclassified && 'text-foreground/80')}>
-                {line?.name ?? category?.name}
+            <span className={cn('truncate', !unclassified && !internal && 'text-foreground/80')}>
+              {category?.name}
+            </span>
+            {planned && (
+              <span className="flex min-w-0 shrink-[3] items-center gap-1">
+                <CalendarClock className="size-3 shrink-0" aria-label="Dépense prévue" />
+                <span className="truncate">{planned.name}</span>
               </span>
-            ) : (
-              <span>{KIND_LABEL[t.kind]}</span>
             )}
             {fromAi && <Sparkles className="size-3 shrink-0 text-ai" aria-label="Classée par Gemini" />}
             <span aria-hidden>·</span>

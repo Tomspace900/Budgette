@@ -1,8 +1,6 @@
-import { CalendarDays, FlaskConical, Trash2 } from 'lucide-react'
+import { CalendarClock, CalendarDays, FlaskConical, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Amount } from '@/components/Amount'
-import { CategoryIcon } from '@/components/CategoryIcon'
-import { CategoryPicker } from '@/components/CategoryPicker'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
@@ -10,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import { monthsOf } from '@/domain/months'
 import { todayIso } from '@/domain/pace'
-import { cushionTarget, FALLBACK, type Line, type Targets, targetsFor } from '@/domain/settings'
+import { cushionTarget, type PlannedExpense, type Targets, targetsFor } from '@/domain/settings'
 import { usePeaProjection } from '@/features/savings/usePeaProjection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
@@ -27,7 +25,7 @@ function budgetMonths(dataMonths: string[], current: string): string[] {
   return [...all].sort().reverse()
 }
 
-type LineEdit = { line: Line } | { line: null }
+type PlannedEdit = { planned: PlannedExpense | null }
 
 /**
  * Le budget du mois, lu comme une soustraction : du salaire à ce qui reste sur le compte courant.
@@ -52,13 +50,13 @@ export function BudgetTab() {
     simulating ? setDraft(change(targets)) : settings.setTargets(month, change)
 
   const cushion = cushionTarget(settings, targets) - (simulating ? extra : 0)
-  const planned = settings.lines.reduce((s, l) => s + (targets.lines[l.id] ?? 0), 0)
+  const plannedTotal = settings.planned.reduce((s, p) => s + (targets.planned[p.id] ?? 0), 0)
   const groceries = targets.envelopeGroceries
   const outings = targets.envelope - targets.envelopeGroceries
 
-  const [edit, setEdit] = useState<LineEdit | null>(null)
+  const [edit, setEdit] = useState<PlannedEdit | null>(null)
   const [editOpen, setEditOpen] = useState(false)
-  const openEdit = (value: LineEdit) => {
+  const openEdit = (value: PlannedEdit) => {
     setEdit(value)
     setEditOpen(true)
   }
@@ -73,8 +71,8 @@ export function BudgetTab() {
     const state = useSettings.getState()
     state.setTargets(month, () => draft)
     if (extra > 0) {
-      const id = state.addLine('Nouvelle dépense prévue', FALLBACK)
-      state.setTargets(month, (t) => ({ ...t, lines: { ...t.lines, [id]: extra } }))
+      const id = state.addPlanned('Nouvelle dépense prévue')
+      state.setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: extra } }))
     }
     stopSimulation()
     toastUndo(`Budget appliqué à partir de ${formatMonth(month).toLowerCase()}`, () => restoreSettings(snapshot))
@@ -130,24 +128,24 @@ export function BudgetTab() {
 
         <div>
           <Step sign="−" label="Dépenses prévues" note="Attendues chaque mois sur le compte courant : loyer, abonnements…">
-            <Amount cents={planned} className="pr-3 text-sm" />
+            <Amount cents={plannedTotal} className="pr-3 text-sm" />
           </Step>
           <ul className="pb-1 pl-6 sm:pl-9">
-            {settings.lines.map((line) => (
-              <li key={line.id} className="flex items-center gap-2 pr-3">
+            {settings.planned.map((planned) => (
+              <li key={planned.id} className="flex items-center gap-2 pr-3">
                 <button
                   type="button"
                   disabled={simulating}
-                  onClick={() => openEdit({ line })}
+                  onClick={() => openEdit({ planned })}
                   className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-sm transition-colors enabled:hover:bg-accent"
                 >
-                  <CategoryIcon category={settings.categories.find((c) => c.id === line.categoryId)} />
-                  <span className="truncate">{line.name}</span>
+                  <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="truncate">{planned.name}</span>
                 </button>
                 <MoneyInput
-                  value={targets.lines[line.id] ?? 0}
-                  onChange={(v) => setTarget((t) => ({ ...t, lines: { ...t.lines, [line.id]: v } }))}
-                  label={`Montant prévu pour ${line.name}`}
+                  value={targets.planned[planned.id] ?? 0}
+                  onChange={(v) => setTarget((t) => ({ ...t, planned: { ...t.planned, [planned.id]: v } }))}
+                  label={`Montant prévu pour ${planned.name}`}
                 />
               </li>
             ))}
@@ -160,7 +158,7 @@ export function BudgetTab() {
               </li>
             ) : (
               <li className="-ml-1">
-                <AddRow label="Nouvelle dépense prévue" onClick={() => openEdit({ line: null })} />
+                <AddRow label="Nouvelle dépense prévue" onClick={() => openEdit({ planned: null })} />
               </li>
             )}
           </ul>
@@ -173,8 +171,8 @@ export function BudgetTab() {
             onChange={(v) => setTarget((t) => ({ ...t, envelopeGroceries: v, envelope: v + outings }))}
           />
         </Step>
-        <Step sign="−" label="Sorties" note="Restos, loisirs, shopping : tout le reste de la carte">
-          <MoneyInput label="Sorties" value={outings} onChange={(v) => setTarget((t) => ({ ...t, envelope: groceries + v }))} />
+        <Step sign="−" label="Hors courses" note="Restos, loisirs, shopping : tout le reste de la carte">
+          <MoneyInput label="Hors courses" value={outings} onChange={(v) => setTarget((t) => ({ ...t, envelope: groceries + v }))} />
         </Step>
         <Step sign="−" label="Investissement (PEA)">
           <MoneyInput label="Investissement (PEA)" value={targets.dca} onChange={(v) => setTarget((t) => ({ ...t, dca: v }))} />
@@ -191,7 +189,7 @@ export function BudgetTab() {
         </Step>
       </Section>
 
-      <LinePanel edit={edit} open={editOpen} month={month} onClose={() => setEditOpen(false)} />
+      <PlannedPanel edit={edit} open={editOpen} month={month} onClose={() => setEditOpen(false)} />
     </div>
   )
 }
@@ -266,39 +264,38 @@ function Delta({ label, before, after }: { label: string; before: number; after:
 }
 
 /** Création ou modification d'une dépense prévue. */
-function LinePanel({
+function PlannedPanel({
   edit,
   open,
   month,
   onClose,
 }: {
-  edit: LineEdit | null
+  edit: PlannedEdit | null
   open: boolean
   month: string
   onClose: () => void
 }) {
-  const line = edit?.line ?? null
+  const planned = edit?.planned ?? null
   return (
-    <Panel open={open} onClose={onClose} title={line ? line.name : 'Nouvelle dépense prévue'}>
+    <Panel open={open} onClose={onClose} title={planned ? planned.name : 'Nouvelle dépense prévue'}>
       {/* La clé remet le formulaire à zéro pour chaque dépense ouverte. */}
-      {edit && <LineForm key={line?.id ?? 'new'} line={line} month={month} onDone={onClose} />}
+      {edit && <PlannedForm key={planned?.id ?? 'new'} planned={planned} month={month} onDone={onClose} />}
     </Panel>
   )
 }
 
-function LineForm({ line, month, onDone }: { line: Line | null; month: string; onDone: () => void }) {
+function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | null; month: string; onDone: () => void }) {
   const settings = useSettings()
-  const [name, setName] = useState(line?.name ?? '')
-  const [categoryId, setCategoryId] = useState(line?.categoryId ?? FALLBACK)
+  const [name, setName] = useState(planned?.name ?? '')
   const [amount, setAmount] = useState(0)
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
-    if (line) {
-      settings.updateLine(line.id, { name: name.trim(), categoryId })
+    if (planned) {
+      settings.updatePlanned(planned.id, { name: name.trim() })
     } else {
-      const id = settings.addLine(name.trim(), categoryId)
-      if (amount > 0) settings.setTargets(month, (t) => ({ ...t, lines: { ...t.lines, [id]: amount } }))
+      const id = settings.addPlanned(name.trim())
+      if (amount > 0) settings.setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: amount } }))
     }
     onDone()
   }
@@ -310,7 +307,10 @@ function LineForm({ line, month, onDone }: { line: Line | null; month: string; o
         save()
       }}
     >
-      <Field label="Nom">
+      <Field
+        label="Nom"
+        hint="Les opérations s'y rattachent par une règle ou depuis leur détail ; elles gardent leur catégorie."
+      >
         <input
           aria-label="Nom de la dépense prévue"
           value={name}
@@ -319,25 +319,22 @@ function LineForm({ line, month, onDone }: { line: Line | null; month: string; o
           className={cn(inputClass, 'h-10 w-full')}
         />
       </Field>
-      <Field label="Catégorie" hint="Les opérations rattachées à cette dépense y sont comptées dans les dépenses par catégorie.">
-        <CategoryPicker label="Catégorie" value={categoryId} onChange={setCategoryId} className="h-10 w-full" />
-      </Field>
-      {!line && (
+      {!planned && (
         <Field label={`Montant prévu à partir de ${formatMonth(month).toLowerCase()}`}>
           <MoneyInput value={amount} onChange={setAmount} label="Montant prévu" />
         </Field>
       )}
       <div className="flex flex-wrap items-center gap-2 pt-2">
         <Button type="submit" disabled={!valid}>
-          {line ? 'Enregistrer' : 'Ajouter'}
+          {planned ? 'Enregistrer' : 'Ajouter'}
         </Button>
-        {line && (
+        {planned && (
           <Button
             type="button"
             variant="ghost"
             className="ml-auto text-loss"
             onClick={() => {
-              removeWithUndo(`« ${line.name} » supprimée`, () => settings.removeLine(line.id))
+              removeWithUndo(`« ${planned.name} » supprimée`, () => settings.removePlanned(planned.id))
               onDone()
             }}
           >
@@ -345,8 +342,10 @@ function LineForm({ line, month, onDone }: { line: Line | null; month: string; o
           </Button>
         )}
       </div>
-      {line && (
-        <p className="text-xs text-muted-foreground">Supprimer retire aussi ses règles ; « Annuler » les rétablit.</p>
+      {planned && (
+        <p className="text-xs text-muted-foreground">
+          Ses règles continuent de classer dans leur catégorie ; « Annuler » rétablit tout.
+        </p>
       )}
     </form>
   )

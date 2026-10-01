@@ -5,7 +5,7 @@ import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { classificationCandidates, type Suggestion } from '@/domain/ai/classify'
-import { resolveCategory } from '@/domain/settings'
+import { isSystemCategory, resolveCategory } from '@/domain/settings'
 import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
@@ -50,7 +50,7 @@ export function Classifier({
   const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions])
   const suggestions = ai.suggestions.filter((s) => byId.has(s.transactionId))
 
-  const currentOf = (s: Suggestion) => resolveCategory(byId.get(s.transactionId)!, settings)!.categoryId
+  const currentOf = (s: Suggestion) => resolveCategory(byId.get(s.transactionId)!, settings).categoryId
   // Une ligne change quelque chose si la catégorie retenue diffère de celle en place.
   const changes = (s: Suggestion) => s.categoryId === null || s.categoryId !== currentOf(s)
   const changing = suggestions.filter(changes)
@@ -110,7 +110,7 @@ export function Classifier({
         const state = useSettings.getState()
         const name = s.newCategory!
         categoryId =
-          state.categories.find((c) => c.name.toLowerCase() === name.toLowerCase())?.id ??
+          state.categories.find((c) => !isSystemCategory(c.id) && c.name.toLowerCase() === name.toLowerCase())?.id ??
           state.addCategory(name)
       }
       useSettings.getState().assign(s.transactionId, categoryId, { fromAi: true })

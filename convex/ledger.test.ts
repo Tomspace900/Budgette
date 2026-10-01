@@ -91,7 +91,7 @@ describe('annotations', () => {
   it('survivent au réimport des relevés', async () => {
     const { owner } = await setup()
     await owner.mutation(api.ledger.importFile, file([tx('a')]))
-    await owner.mutation(api.annotations.assign, { txId: 'a', targetId: 'shopping', fromAi: true })
+    await owner.mutation(api.annotations.assign, { txId: 'a', categoryId: 'shopping', fromAi: true })
     await owner.mutation(api.annotations.setExceptional, { txId: 'a', exceptional: true })
     expect(await owner.query(api.annotations.list, {})).toEqual([
       { txId: 'a', assignment: 'shopping', exceptional: true, aiAccepted: true },
@@ -100,20 +100,33 @@ describe('annotations', () => {
 
   it('une annotation vidée disparaît', async () => {
     const { owner } = await setup()
-    await owner.mutation(api.annotations.assign, { txId: 'a', targetId: 'shopping' })
+    await owner.mutation(api.annotations.assign, { txId: 'a', categoryId: 'shopping' })
     await owner.mutation(api.annotations.setReviewed, { txIds: ['a', 'b'], reviewed: true })
-    await owner.mutation(api.annotations.assign, { txId: 'a', targetId: null })
+    await owner.mutation(api.annotations.assign, { txId: 'a', categoryId: null })
     await owner.mutation(api.annotations.setReviewed, { txIds: ['a'], reviewed: false })
     expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', aiReviewed: true }])
   })
 
   it('retire les classements visant une cible supprimée', async () => {
     const { owner } = await setup()
-    await owner.mutation(api.annotations.assign, { txId: 'a', targetId: 'shopping' })
-    await owner.mutation(api.annotations.assign, { txId: 'b', targetId: 'travel' })
+    await owner.mutation(api.annotations.assign, { txId: 'a', categoryId: 'shopping' })
+    await owner.mutation(api.annotations.assign, { txId: 'b', categoryId: 'travel' })
     await owner.mutation(api.annotations.setExceptional, { txId: 'b', exceptional: true })
-    await owner.mutation(api.annotations.clearAssignments, { targetId: 'shopping' })
+    await owner.mutation(api.annotations.clearChoices, { field: 'category', id: 'shopping' })
     expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', assignment: 'travel', exceptional: true }])
+  })
+
+  it('une dépense prévue retirée à la main reste un choix, jusqu\'au retour aux règles', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.annotations.linkPlanned, { txId: 'a', plannedId: '' })
+    await owner.mutation(api.annotations.linkPlanned, { txId: 'b', plannedId: 'rent' })
+    expect(await owner.query(api.annotations.list, {})).toEqual([
+      { txId: 'a', planned: '' },
+      { txId: 'b', planned: 'rent' },
+    ])
+    await owner.mutation(api.annotations.clearChoices, { field: 'planned', id: 'rent' })
+    await owner.mutation(api.annotations.linkPlanned, { txId: 'a', plannedId: null })
+    expect(await owner.query(api.annotations.list, {})).toEqual([])
   })
 })
 
@@ -121,19 +134,21 @@ describe('sauvegarde', () => {
   it('la restauration remplace relevés et annotations', async () => {
     const { owner } = await setup()
     await owner.mutation(api.ledger.importFile, file([tx('old')]))
-    await owner.mutation(api.annotations.assign, { txId: 'old', targetId: 'shopping' })
+    await owner.mutation(api.annotations.assign, { txId: 'old', categoryId: 'shopping' })
     await owner.mutation(api.ledger.restore, {
       transactions: [tx('a'), tx('b')],
       closingBalances: [],
       exceptionalIds: ['a'],
       assignments: { a: 'travel', b: 'outings' },
+      plannedLinks: { a: 'rent', c: '' },
     })
     expect((await owner.query(api.ledger.transactions, {})).map((t) => t.id).sort()).toEqual(['a', 'b'])
     expect((await owner.query(api.ledger.meta, {})).imports).toEqual([])
     const annotations = await owner.query(api.annotations.list, {})
     expect(annotations.sort((x, y) => x.txId.localeCompare(y.txId))).toEqual([
-      { txId: 'a', assignment: 'travel', exceptional: true },
+      { txId: 'a', assignment: 'travel', planned: 'rent', exceptional: true },
       { txId: 'b', assignment: 'outings' },
+      { txId: 'c', planned: '' },
     ])
   })
 })
@@ -144,8 +159,8 @@ describe('accès', () => {
     await owner.mutation(api.ledger.importFile, file([tx('a')]))
     await expect(t.query(api.ledger.transactions, {})).rejects.toThrow('Accès refusé')
     await expect(other.query(api.ledger.transactions, {})).rejects.toThrow('Accès refusé')
-    await expect(other.mutation(api.annotations.clearAssignments, { targetId: 'x' })).rejects.toThrow('Accès refusé')
-    await expect(other.mutation(api.annotations.assign, { txId: 'a', targetId: 'x' })).rejects.toThrow('Accès refusé')
+    await expect(other.mutation(api.annotations.clearChoices, { field: 'category', id: 'x' })).rejects.toThrow('Accès refusé')
+    await expect(other.mutation(api.annotations.assign, { txId: 'a', categoryId: 'x' })).rejects.toThrow('Accès refusé')
     expect(await owner.query(api.ledger.transactions, {})).toHaveLength(1)
   })
 })

@@ -156,7 +156,7 @@ describe('contexte du copilote', () => {
     expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (imprévu)\n')
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (dépense prévue : Box et mobile)')
     expect(context).toContain('- Divers : 56.89')
-    expect(context).toContain('| flux interne')
+    expect(context).toContain('| Virement interne')
     expect(context).toContain('- Salaire : 2500.00 / 0.00')
   })
 

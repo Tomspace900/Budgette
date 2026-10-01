@@ -26,7 +26,7 @@ const RULES = `<consignes>
 Lire les données :
 - Les catégories de l'appli sont larges (« Restos et sorties » mêle bars, restaurants, cafés). Pour un type de dépense plus fin (bars, livraisons, taxis…), identifie toi-même les opérations concernées d'après le marchand, le code MCC (5813 bars, 5812 restaurants, 5814 restauration rapide), la catégorie de la banque, le montant et le jour. Parcours toute la période demandée avant de conclure.
 - Un mois cité sans année est le plus récent jusqu'à la date du jour. Si la période sort de l'historique fourni, dis-le.
-- Les flux internes entre comptes ne sont pas des dépenses. Les relevés n'ont pas d'heure.
+- Les virements internes entre comptes ne sont pas des dépenses ; Salaire, Intérêts, Investissement et Épargne non plus. Les relevés n'ont pas d'heure.
 - Pas de conseil en investissement.
 
 Outil selectionner_operations :
@@ -78,14 +78,12 @@ export function buildChatContext(
   const b = computeMonth(transactions, month, settings, exceptionalIds)
   const names = new Map(settings.categories.map((c) => [c.id, c.name]))
   const categoryOf = (t: Transaction) => {
-    if (t.flow === 'internal') return 'flux interne'
-    if (t.isSalary) return 'Salaire'
     const resolution = resolveCategory(t, settings)
-    if (!resolution) return ''
     const category = names.get(resolution.categoryId) ?? ''
-    const line = settings.lines.find((l) => l.id === resolution.lineId)
+    if (resolution.source === 'system') return category
+    const planned = settings.planned.find((p) => p.id === resolution.plannedId)
     if (exceptionalIds.has(t.id)) return `${category} (exceptionnel, hors budget)`
-    if (line) return `${category} (dépense prévue : ${line.name})`
+    if (planned) return `${category} (dépense prévue : ${planned.name})`
     return t.account === 'bourso' ? `${category} (imprévu)` : category
   }
   // Indices laissés au modèle pour reconnaître le type de commerce.
@@ -119,7 +117,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : le salaire arrive sur BoursoBank. En début de mois partent les dépenses prévues (loyer, abonnements…), une épargne vers le Livret A, un budget courses et sorties viré vers la carte Trade Republic, et un investissement vers le PEA. Ce qui reste sur BoursoBank est la « marge » : tout débit imprévu l'entame.
+Fonctionnement de l'appli : le salaire arrive sur BoursoBank. En début de mois partent les dépenses prévues (loyer, abonnements…), une épargne vers le Livret A, un budget carte (courses et le reste) viré vers Trade Republic, et un investissement vers le PEA. Ce qui reste sur BoursoBank est la « marge » : tout débit imprévu l'entame.
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 
@@ -131,7 +129,7 @@ ${b.lines.map((l) => `- ${l.name} : ${euros(l.actual)} / ${euros(l.target)}`).jo
 Dépenses réelles par catégorie, tous comptes confondus :
 ${b.categories.map((c) => `- ${c.name} : ${euros(c.actual)}`).join('\n')}
 
-Courses et sorties (carte) : ${euros(b.envelope.spent)} dépensés sur ${euros(b.envelope.target)}, reste ${euros(b.envelope.left)}.
+Budget carte : ${euros(b.envelope.spent)} dépensés sur ${euros(b.envelope.target)}, reste ${euros(b.envelope.left)}.
 ${b.envelope.parts.map((p) => `- ${p.name} : ${euros(p.actual)} / ${euros(p.target)}`).join('\n')}
 
 Marge BoursoBank : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Imprévus nets : ${euros(b.cushion.unplannedNet)} sur ${b.cushion.unplanned.length} opérations. Exceptionnel hors budget : ${euros(b.exceptional.total)}.

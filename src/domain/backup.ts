@@ -36,10 +36,11 @@ export function buildBackup(ledger: LedgerData, settings: Settings, now: Date): 
       livretFloor: settings.livretFloor,
       tranches: settings.tranches,
       categories: settings.categories,
-      lines: settings.lines,
+      planned: settings.planned,
       rules: settings.rules,
       targetHistory: settings.targetHistory,
       assignments: settings.assignments,
+      plannedLinks: settings.plannedLinks,
       projection: settings.projection,
     },
   }

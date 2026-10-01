@@ -1,23 +1,19 @@
-import { Trash2 } from 'lucide-react'
+import { CalendarClock, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { inputClass } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
+import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
 import { normalize } from '@/domain/search'
-import { FALLBACK, type Line, type Rule } from '@/domain/settings'
+import { FALLBACK, isSystemCategory, NOT_PLANNED, type Rule } from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AddRow, Field, ListRow, Section } from './parts'
 
-/** Une règle vise une dépense prévue ou une catégorie, jamais les deux. */
-function ruleTarget(id: string, lines: Line[]): Pick<Rule, 'lineId' | 'categoryId'> {
-  return lines.some((l) => l.id === id)
-    ? { lineId: id, categoryId: undefined }
-    : { categoryId: id, lineId: undefined }
-}
+const plannedIcon = <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 
 /** Condition d'une règle, telle qu'on la lit dans la liste. */
 function conditionOf(rule: Rule): string {
@@ -40,9 +36,9 @@ export function RulesTab() {
   }
 
   const targetOf = (rule: Rule) => {
-    const line = settings.lines.find((l) => l.id === rule.lineId)
-    const category = settings.categories.find((c) => c.id === (line?.categoryId ?? rule.categoryId ?? FALLBACK))
-    return { name: line?.name ?? category?.name ?? '', category }
+    const category = settings.categories.find((c) => c.id === rule.categoryId)
+    const planned = settings.planned.find((p) => p.id === rule.plannedId)
+    return { name: [category?.name, planned?.name].filter(Boolean).join(' · '), category }
   }
   const words = normalize(filter).split(/\s+/).filter(Boolean)
   const visible = settings.rules.filter((rule) => {
@@ -110,13 +106,20 @@ export function RulesTab() {
 function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
   const settings = useSettings()
   const [contains, setContains] = useState(rule?.contains ?? '')
-  const [target, setTarget] = useState(rule?.lineId ?? rule?.categoryId ?? settings.categories[0]?.id ?? FALLBACK)
+  const [categoryId, setCategoryId] = useState(
+    rule?.categoryId ?? settings.categories.find((c) => !isSystemCategory(c.id))?.id ?? FALLBACK,
+  )
+  const [plannedId, setPlannedId] = useState(rule?.plannedId ?? NOT_PLANNED)
   // Seule la cible d'une règle par code marchand, ou mémorisée pour un marchand, se modifie.
   const fixed = !!rule?.mcc || rule?.merchant !== undefined
   const valid = fixed || contains.trim() !== ''
   const save = () => {
     if (!valid) return
-    const patch = { ...(fixed ? {} : { contains: contains.trim() }), ...ruleTarget(target, settings.lines) }
+    const patch = {
+      ...(fixed ? {} : { contains: contains.trim() }),
+      categoryId,
+      plannedId: plannedId === NOT_PLANNED ? undefined : plannedId,
+    }
     if (rule) settings.updateRule(rule.id, patch)
     else settings.addRule(patch)
     onDone()
@@ -151,7 +154,19 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
         </Field>
       )}
       <Field label="Alors classer en">
-        <CategoryPicker withLines label="Catégorie ou dépense prévue" value={target} onChange={setTarget} className="h-10 w-full" />
+        <CategoryPicker label="Catégorie" value={categoryId} onChange={setCategoryId} className="h-10 w-full" />
+      </Field>
+      <Field label="Et rattacher à" hint="Compte courant seulement : l'opération compte alors dans cette dépense prévue plutôt que dans les imprévus.">
+        <Picker
+          label="Dépense prévue"
+          value={plannedId}
+          onChange={setPlannedId}
+          className="h-10 w-full"
+          options={[
+            { value: NOT_PLANNED, label: 'Aucune dépense prévue', icon: plannedIcon },
+            ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
+          ]}
+        />
       </Field>
       <div className="flex flex-wrap items-center gap-2 pt-2">
         <Button type="submit" disabled={!valid}>

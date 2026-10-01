@@ -28,7 +28,7 @@ export function searchTransactions(
   const words = normalize(query).split(/\s+/).filter(Boolean)
   if (words.length === 0) return []
   const categories = new Map(settings.categories.map((c) => [c.id, c.name]))
-  const lines = new Map(settings.lines.map((l) => [l.id, l.name]))
+  const planned = new Map(settings.planned.map((p) => [p.id, p.name]))
 
   return transactions
     .filter((t) => {
@@ -38,8 +38,8 @@ export function searchTransactions(
           t.label,
           t.rawLabel,
           ACCOUNTS[t.account].name,
-          resolution ? categories.get(resolution.categoryId) : '',
-          resolution?.lineId ? lines.get(resolution.lineId) : '',
+          categories.get(resolution.categoryId),
+          resolution.plannedId ? planned.get(resolution.plannedId) : '',
         ].join(' '),
       )
       return words.every((word) => amountMatcher(word)?.(t.amount) || text.includes(word))

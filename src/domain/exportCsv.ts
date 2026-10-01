@@ -12,7 +12,7 @@ export function buildTransactionsCsv(
   exceptionalIds: ReadonlySet<string>,
 ): string {
   const categories = new Map(settings.categories.map((c) => [c.id, c.name]))
-  const lines = new Map(settings.lines.map((l) => [l.id, l.name]))
+  const planned = new Map(settings.planned.map((p) => [p.id, p.name]))
   const rows = [...transactions]
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
     .map((t) => {
@@ -23,8 +23,8 @@ export function buildTransactionsCsv(
         ACCOUNTS[t.account].name,
         t.label,
         (t.amount / 100).toFixed(2).replace('.', ','),
-        t.isSalary ? 'Salaire' : resolution ? (categories.get(resolution.categoryId) ?? '') : '',
-        resolution?.lineId ? (lines.get(resolution.lineId) ?? '') : '',
+        categories.get(resolution.categoryId) ?? '',
+        resolution.plannedId ? (planned.get(resolution.plannedId) ?? '') : '',
         FLOW[t.flow],
         exceptionalIds.has(t.id) ? 'Oui' : '',
       ]

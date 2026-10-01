@@ -73,14 +73,14 @@ describe('rapprochement et budget', () => {
     expect(find((t) => t.id === livret.pairedWith)).toMatchObject({ account: 'bourso', amount: -25000, flow: 'internal' })
   })
 
-  it('calcule le mois : postes, enveloppe, coussin, DCA', () => {
+  it('calcule le mois : dépenses prévues, enveloppe, coussin, DCA', () => {
     const settings: Settings = {
       ...DEFAULT_SETTINGS,
-      rules: [{ id: 'u-rent', lineId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...DEFAULT_SETTINGS.rules],
+      rules: [{ id: 'u-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...DEFAULT_SETTINGS.rules],
       targetHistory: [
         {
           from: '2026-01',
-          targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, lines: { rent: 80000, telecom: 3000 } },
+          targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, planned: { rent: 80000, telecom: 3000 } },
         },
       ],
     }
@@ -109,7 +109,7 @@ describe('rapprochement et budget', () => {
       targetHistory: [
         {
           from: '2026-01',
-          targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, lines: { rent: 80000, gas: 6000 } },
+          targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, planned: { rent: 80000, gas: 6000 } },
         },
       ],
     }

@@ -1,18 +1,19 @@
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { Picker, type PickerOption } from '@/components/Picker'
-import type { Category } from '@/domain/settings'
+import { type Category, isSystemCategory } from '@/domain/settings'
 import { useSettings } from '@/store/settings'
 
 /**
- * Choix d'une catégorie, et au besoin d'une dépense prévue (affichée avec l'icône de sa
- * catégorie). `before` et `after` ajoutent des choix propres à l'écran : « Toutes », « Revenir
- * aux règles », une catégorie proposée par Gemini…
+ * Choix d'une catégorie. Les catégories système (Salaire, Virement interne…) ne se choisissent
+ * pas pour classer une opération ; `withSystem` les ajoute, pour filtrer. `before` et `after`
+ * ajoutent des choix propres à l'écran : « Toutes », « Revenir aux règles », une catégorie
+ * proposée par Gemini…
  */
 export function CategoryPicker({
   value,
   onChange,
   label,
-  withLines,
+  withSystem,
   before = [],
   after = [],
   size,
@@ -22,7 +23,7 @@ export function CategoryPicker({
   value: string
   onChange: (id: string) => void
   label: string
-  withLines?: boolean
+  withSystem?: boolean
   before?: PickerOption[]
   after?: PickerOption[]
   size?: 'sm' | 'md' | 'chip'
@@ -30,24 +31,18 @@ export function CategoryPicker({
   muted?: boolean
 }) {
   const categories = useSettings((s) => s.categories)
-  const lines = useSettings((s) => s.lines)
-  const icon = (category: Category | undefined) => <CategoryIcon category={category} />
+  const option = (c: Category, group?: string): PickerOption => ({
+    value: c.id,
+    label: c.name,
+    icon: <CategoryIcon category={c} />,
+    group,
+  })
   const options: PickerOption[] = [
     ...before,
-    ...categories.map((c) => ({
-      value: c.id,
-      label: c.name,
-      icon: icon(c),
-      group: withLines ? 'Catégories' : undefined,
-    })),
-    ...(withLines
-      ? lines.map((l) => ({
-          value: l.id,
-          label: l.name,
-          icon: icon(categories.find((c) => c.id === l.categoryId)),
-          group: 'Dépenses prévues',
-        }))
-      : []),
+    ...categories
+      .filter((c) => !isSystemCategory(c.id))
+      .map((c) => option(c, withSystem ? 'Dépenses' : undefined)),
+    ...(withSystem ? categories.filter((c) => isSystemCategory(c.id)).map((c) => option(c, 'Revenus, épargne, virements')) : []),
     ...after,
   ]
   return (

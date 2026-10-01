@@ -1,4 +1,4 @@
-import { cushionTarget, GROCERIES, resolveCategory, type Settings, targetsFor } from './settings'
+import { categoryKind, cushionTarget, GROCERIES, isClassifiable, resolveCategory, type Settings, targetsFor } from './settings'
 import type { Transaction } from './types'
 
 export interface LineResult {
@@ -30,13 +30,13 @@ export interface MonthBudget {
     spent: number
     left: number
     transactions: Transaction[]
-    /** Les deux budgets de la carte : courses, puis sorties (tout le reste). */
+    /** Les deux budgets de la carte : courses, puis tout le reste. */
     parts: LineResult[]
   }
   cushion: {
     target: number
     left: number
-    /** Débits et crédits du compte courant hors postes planifiés, hors exceptionnels. */
+    /** Débits et crédits du compte courant hors dépenses prévues, hors exceptionnels. */
     unplanned: Transaction[]
     unplannedNet: number
     /**
@@ -52,8 +52,8 @@ export interface MonthBudget {
     cumulative: number | null
   }
   /**
-   * Dépenses réelles du mois par catégorie, tous comptes confondus, de la plus lourde à la plus
-   * légère. Les dépenses exceptionnelles y comptent, signalées à part.
+   * Dépenses réelles du mois par catégorie de dépense, tous comptes confondus, de la plus lourde
+   * à la plus légère. Les dépenses exceptionnelles y comptent, signalées à part.
    */
   categories: LineResult[]
   exceptional: { total: number; transactions: Transaction[] }
@@ -103,7 +103,7 @@ function computeBase(
   const isTrancheOut = (t: Transaction) =>
     trancheIn.some((i) => i.amount === -t.amount && i.bookedOn === t.bookedOn)
 
-  const byLine = new Map<string, Transaction[]>(settings.lines.map((l) => [l.id, []]))
+  const byPlanned = new Map<string, Transaction[]>(settings.planned.map((p) => [p.id, []]))
   const byCategory = new Map<string, Transaction[]>(settings.categories.map((c) => [c.id, []]))
   const salary: Transaction[] = []
   const toTradeRepublic: Transaction[] = []
@@ -118,10 +118,10 @@ function computeBase(
     } else if (t.isSalary) salary.push(t)
     else {
       // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois.
-      const { lineId, categoryId } = resolveCategory(t, settings)!
+      const { plannedId, categoryId } = resolveCategory(t, settings)
       byCategory.get(categoryId)!.push(t)
       if (exceptionalIds.has(t.id)) exceptional.push(t)
-      else if (lineId) byLine.get(lineId)!.push(t)
+      else if (plannedId) byPlanned.get(plannedId)!.push(t)
       else unplanned.push(t)
     }
   }
@@ -130,11 +130,16 @@ function computeBase(
   const card = tr.filter((t) => t.kind === 'card')
   const groceries: Transaction[] = []
   for (const t of card) {
-    const { categoryId } = resolveCategory(t, settings)!
+    const { categoryId } = resolveCategory(t, settings)
     byCategory.get(categoryId)!.push(t)
     if (categoryId === GROCERIES) groceries.push(t)
   }
-  const pleasures = card.filter((t) => !groceries.includes(t))
+  // Hors carte, une opération Trade Republic à classer (virement d'un tiers…) compte dans sa
+  // catégorie, sans toucher à l'enveloppe.
+  for (const t of tr.filter((x) => x.kind !== 'card' && isClassifiable(x))) {
+    byCategory.get(resolveCategory(t, settings).categoryId)!.push(t)
+  }
+  const others = card.filter((t) => !groceries.includes(t))
 
   const trades = inMonth.filter((t) => t.account === 'pea' && t.kind === 'trade')
   const plan = trades.filter((t) => t.note?.startsWith('Savings plan'))
@@ -148,14 +153,14 @@ function computeBase(
     actual: spentOf(list),
     transactions: list,
   })
-  const plannedLines = settings.lines.map((l) =>
-    expense(l.id, l.name, targets.lines[l.id] ?? 0, byLine.get(l.id)!),
+  const plannedLines = settings.planned.map((p) =>
+    expense(p.id, p.name, targets.planned[p.id] ?? 0, byPlanned.get(p.id)!),
   )
 
   const lines: LineResult[] = [
     { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
     ...plannedLines,
-    expense('envelope', 'Courses et sorties', targets.envelope, card),
+    expense('envelope', 'Budget carte', targets.envelope, card),
     { id: 'dca', name: 'Investissement (PEA)', group: 'savings', target: targets.dca, actual: spentOf(plan), transactions: plan },
     { id: 'livret', name: 'Épargne Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
   ]
@@ -189,7 +194,7 @@ function computeBase(
       transactions: card,
       parts: [
         expense('groceries', 'Courses', targets.envelopeGroceries, groceries),
-        expense('pleasures', 'Sorties', targets.envelope - targets.envelopeGroceries, pleasures),
+        expense('others', 'Hors courses', targets.envelope - targets.envelopeGroceries, others),
       ],
     },
     cushion: {
@@ -203,6 +208,7 @@ function computeBase(
       cumulative: null,
     },
     categories: settings.categories
+      .filter((c) => categoryKind(c.id) === 'expense')
       .map((c): LineResult => {
         const list = byCategory.get(c.id)!
         return { ...expense(c.id, c.name, 0, list), exceptional: spentOf(list.filter((t) => exceptionalIds.has(t.id))) }

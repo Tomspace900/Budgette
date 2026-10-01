@@ -1,6 +1,9 @@
 import type { Transaction } from './types'
 
-/** Thème de dépense, commun à tous les comptes (Logement, Transports…). */
+/**
+ * Catégorie d'une opération : le seul classement de l'app. Toute opération en a une, qu'elle soit
+ * une dépense, un revenu, un placement ou un virement entre ses comptes.
+ */
 export interface Category {
   id: string
   name: string
@@ -12,20 +15,28 @@ export interface Category {
 }
 
 /**
- * Poste planifié sur le compte courant (loyer, abonnements…) : une dépense attendue
- * avec une cible mensuelle, rangée dans une catégorie comme n'importe quelle autre.
+ * Nature d'une catégorie. Seules les dépenses comptent dans les totaux par catégorie ; les autres
+ * natures sont celles des catégories système, déduites de l'opération elle-même.
  */
-export interface Line {
+export type CategoryKind = 'expense' | 'income' | 'savings' | 'transfer'
+
+/**
+ * Dépense prévue sur le compte courant (loyer, abonnements…), avec une cible mensuelle. Ce n'est
+ * pas un classement : une opération rattachée garde sa catégorie et porte en plus ce lien.
+ */
+export interface PlannedExpense {
   id: string
   name: string
-  categoryId: string
 }
 
-/** Toutes les conditions renseignées doivent être vraies. Cible : un poste ou une catégorie. */
+/**
+ * Toutes les conditions renseignées doivent être vraies. Une règle donne une catégorie et, au
+ * besoin, rattache l'opération à une dépense prévue.
+ */
 export interface Rule {
   id: string
-  categoryId?: string
-  lineId?: string
+  categoryId: string
+  plannedId?: string
   /** Texte recherché dans le libellé, sans tenir compte de la casse. */
   contains?: string
   /** Montant exact en centimes, pour distinguer deux virements au même libellé. */
@@ -44,11 +55,12 @@ export interface Targets {
   salary: number
   /** Enveloppe carte Trade Republic. */
   envelope: number
-  /** Part de l'enveloppe prévue pour les courses ; le reste va aux sorties et plaisirs. */
+  /** Part de l'enveloppe prévue pour les courses ; le reste va à tout ce qui n'en est pas. */
   envelopeGroceries: number
   dca: number
   livretProvision: number
-  lines: Record<string, number>
+  /** Cible de chaque dépense prévue. */
+  planned: Record<string, number>
 }
 
 export interface Settings {
@@ -58,13 +70,18 @@ export interface Settings {
   livretFloor: number
   tranches: { amount: number; months: string[] }
   categories: Category[]
-  lines: Line[]
+  planned: PlannedExpense[]
   /** Évaluées dans l'ordre : la première qui correspond l'emporte. */
   rules: Rule[]
   /** Cibles datées : un changement ne réécrit pas les mois antérieurs. Trié par `from`. */
   targetHistory: { from: string; targets: Targets }[]
-  /** Classement manuel d'une opération (poste ou catégorie), prioritaire sur les règles. */
+  /** Catégorie choisie à la main pour une opération, prioritaire sur les règles. */
   assignments: Record<string, string>
+  /**
+   * Rattachement choisi à la main à une dépense prévue, prioritaire sur les règles ;
+   * `NOT_PLANNED` détache une opération qu'une règle rattacherait.
+   */
+  plannedLinks: Record<string, string>
   /** Hypothèses de la projection du PEA. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */
@@ -77,16 +94,67 @@ export interface Settings {
   }
 }
 
+/** Réglages enregistrés d'un bloc ; les choix faits sur les opérations ont leur propre table. */
+export type StoredSettings = Omit<Settings, 'assignments' | 'plannedLinks'>
+
+/** Rattachement manuel qui détache une opération de toute dépense prévue. */
+export const NOT_PLANNED = ''
+
 /** Catégorie des courses : sa part carte se mesure à la cible « courses » de l'enveloppe. */
 export const GROCERIES = 'daily'
 /** Catégorie de repli quand rien ne classe l'opération. */
 export const FALLBACK = 'misc'
 
-const toLine = (lineId: string, contains: string, amount?: number): Rule => ({
-  id: `r-${lineId}-${slug(contains)}`,
-  lineId,
+/** Catégories système : déduites de l'opération (compte, rapprochement, salaire), jamais choisies. */
+export const SALARY = 'salary'
+export const INTEREST = 'interest'
+export const INVESTMENT = 'investment'
+export const SAVINGS = 'savings'
+export const INTERNAL = 'internal'
+
+const SYSTEM_KINDS: Record<string, CategoryKind> = {
+  [SALARY]: 'income',
+  [INTEREST]: 'income',
+  [INVESTMENT]: 'savings',
+  [SAVINGS]: 'savings',
+  [INTERNAL]: 'transfer',
+}
+
+export const SYSTEM_CATEGORIES: Category[] = [
+  { id: SALARY, name: 'Salaire', builtin: true },
+  { id: INTEREST, name: 'Intérêts', builtin: true },
+  { id: INVESTMENT, name: 'Investissement', builtin: true },
+  { id: SAVINGS, name: 'Épargne', builtin: true },
+  { id: INTERNAL, name: 'Virement interne', builtin: true },
+]
+
+export const isSystemCategory = (id: string) => id in SYSTEM_KINDS
+export const categoryKind = (id: string): CategoryKind => SYSTEM_KINDS[id] ?? 'expense'
+
+/**
+ * Catégorie système d'une opération, ou `undefined` si c'est une dépense ou une recette à classer.
+ * L'ordre compte : un virement interne reste interne même depuis le PEA.
+ */
+export function systemCategory(t: Transaction): string | undefined {
+  if (t.flow === 'internal') return INTERNAL
+  if (t.isSalary) return SALARY
+  // Les intérêts du Livret A arrivent sans type propre : seul le libellé les distingue.
+  if (t.kind === 'interest' || (t.account === 'livretA' && /int[ée]r[êe]ts/i.test(t.rawLabel))) return INTEREST
+  if (t.account === 'pea' || t.kind === 'trade' || t.bankType?.includes('SAVEBACK')) return INVESTMENT
+  if (t.account === 'livretA') return SAVINGS
+  return undefined
+}
+
+/** Une opération se classe (règles, choix manuel, Gemini) si aucune catégorie système ne s'impose. */
+export function isClassifiable(t: Transaction): boolean {
+  return systemCategory(t) === undefined
+}
+
+const plannedRule = (plannedId: string, categoryId: string, contains: string): Rule => ({
+  id: `r-${plannedId}-${slug(contains)}`,
+  categoryId,
+  plannedId,
   contains,
-  ...(amount === undefined ? {} : { amount }),
 })
 const keywords = (categoryId: string, words: string[]): Rule[] =>
   words.map((contains) => ({ id: `r-${categoryId}-${slug(contains)}`, categoryId, contains }))
@@ -119,26 +187,29 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'travel', name: 'Vacances et voyages' },
     { id: 'subscriptions', name: 'Abonnements et services' },
     { id: 'health', name: 'Santé' },
-    { id: 'finance', name: 'Finances et épargne' },
+    { id: 'finance', name: 'Banque et crédit' },
     { id: 'work', name: 'Dépenses pro' },
     { id: FALLBACK, name: 'Divers', builtin: true },
+    ...SYSTEM_CATEGORIES,
   ],
-  lines: [
-    { id: 'rent', name: 'Loyer', categoryId: 'housing' },
-    { id: 'loan', name: 'Crédit', categoryId: 'finance' },
-    { id: 'commute', name: 'Abonnement transport', categoryId: 'transport' },
-    { id: 'gas', name: 'Énergie', categoryId: 'housing' },
-    { id: 'telecom', name: 'Box et mobile', categoryId: 'subscriptions' },
-    { id: 'tech', name: 'Abonnements logiciels', categoryId: 'subscriptions' },
-    { id: 'insurance', name: 'Assurance habitation', categoryId: 'housing' },
+  planned: [
+    { id: 'rent', name: 'Loyer' },
+    { id: 'loan', name: 'Crédit' },
+    { id: 'commute', name: 'Abonnement transport' },
+    { id: 'gas', name: 'Énergie' },
+    { id: 'telecom', name: 'Box et mobile' },
+    { id: 'tech', name: 'Abonnements logiciels' },
+    { id: 'insurance', name: 'Assurance habitation' },
   ],
   rules: [
-    // Postes planifiés. Le loyer et le crédit dépendent d'un bénéficiaire : à régler soi-même.
-    ...['MAX JEUNE', 'NAVIGO'].map((word) => toLine('commute', word)),
-    ...['EDF', 'ENGIE', 'TOTALENERGIES'].map((word) => toLine('gas', word)),
-    ...['BOUYGUES', 'ORANGE', 'SFR', 'FREE MOBILE'].map((word) => toLine('telecom', word)),
-    ...['ANTHROPIC', 'OPENAI', 'CURSOR', 'GITHUB', 'VERCEL', 'CONVEX'].map((word) => toLine('tech', word)),
-    ...['MAIF', 'M.A.I.F', 'MACIF', 'MATMUT'].map((word) => toLine('insurance', word)),
+    // Dépenses prévues. Le loyer et le crédit dépendent d'un bénéficiaire : à régler soi-même.
+    ...['MAX JEUNE', 'NAVIGO'].map((word) => plannedRule('commute', 'transport', word)),
+    ...['EDF', 'ENGIE', 'TOTALENERGIES'].map((word) => plannedRule('gas', 'housing', word)),
+    ...['BOUYGUES', 'ORANGE', 'SFR', 'FREE MOBILE'].map((word) => plannedRule('telecom', 'subscriptions', word)),
+    ...['ANTHROPIC', 'OPENAI', 'CURSOR', 'GITHUB', 'VERCEL', 'CONVEX'].map((word) =>
+      plannedRule('tech', 'subscriptions', word),
+    ),
+    ...['MAIF', 'M.A.I.F', 'MACIF', 'MATMUT'].map((word) => plannedRule('insurance', 'housing', word)),
     // Enseignes courantes. L'ordre compte : « Pluxee*MONOPRIX » est une course, pas un resto.
     ...keywords('subscriptions', ['AMAZON PRIME', 'NETFLIX', 'SPOTIFY', 'ICLOUD']),
     ...keywords(GROCERIES, ['MONOPRIX', 'U EXPRESS', 'CARREFOUR', 'LIDL', 'AUCHAN', 'LECLERC', 'FRANPRIX']),
@@ -167,30 +238,25 @@ export const DEFAULT_SETTINGS: Settings = {
         envelopeGroceries: 0,
         dca: 0,
         livretProvision: 0,
-        lines: {},
+        planned: {},
       },
     },
   ],
   assignments: {},
+  plannedLinks: {},
   projection: { annualRate: 0.05, years: 10, peaValue: null },
 }
 
 /** Cibles en vigueur pour un mois : la dernière version datée au plus tard de ce mois. */
-export function targetsFor(settings: Settings, month: string): Targets {
+export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: string): Targets {
   const history = settings.targetHistory
   return (history.findLast((h) => h.from <= month) ?? history[0]).targets
 }
 
 /** Marge cible : salaire moins tout ce qui est planifié sur le compte courant. */
-export function cushionTarget(settings: Settings, targets: Targets): number {
-  const planned = settings.lines.reduce((s, l) => s + (targets.lines[l.id] ?? 0), 0)
+export function cushionTarget(settings: Pick<Settings, 'planned'>, targets: Targets): number {
+  const planned = settings.planned.reduce((s, p) => s + (targets.planned[p.id] ?? 0), 0)
   return targets.salary - planned - targets.livretProvision - targets.envelope - targets.dca
-}
-
-/** Une opération se classe si c'est une dépense ou recette réelle : compte courant ou carte. */
-export function isClassifiable(t: Transaction): boolean {
-  if (t.account === 'bourso') return t.flow !== 'internal' && !t.isSalary
-  return t.account === 'tr' && t.kind === 'card'
 }
 
 /** Forme comparable d'un nom de marchand : casse et espaces ignorés. */
@@ -214,36 +280,42 @@ export function isWeakRule(r: Rule | undefined): boolean {
 
 export interface Resolution {
   categoryId: string
-  /** Poste planifié auquel l'opération est rattachée, le cas échéant. */
-  lineId?: string
-  source: 'manual' | 'rule' | 'default'
+  /** Dépense prévue à laquelle l'opération est rattachée, le cas échéant. */
+  plannedId?: string
+  /** D'où vient la catégorie ; `system` : imposée par l'opération, elle ne se change pas. */
+  source: 'system' | 'manual' | 'rule' | 'default'
   ruleId?: string
 }
 
-/** Classement d'une opération : choix manuel, puis première règle, puis « Divers ». */
-export function resolveCategory(t: Transaction, settings: Settings): Resolution | null {
-  if (!isClassifiable(t)) return null
-  // Les postes planifiés n'existent que sur le compte courant.
-  const line = (id: string | undefined) =>
-    t.account === 'bourso' ? settings.lines.find((l) => l.id === id) : undefined
-  const category = (id: string | undefined) => settings.categories.find((c) => c.id === id)
-  const target = (lineId: string | undefined, categoryId: string | undefined) => {
-    const l = line(lineId)
-    if (l) return { categoryId: category(l.categoryId)?.id ?? FALLBACK, lineId: l.id }
-    const c = category(categoryId)
-    return c ? { categoryId: c.id } : null
-  }
+/**
+ * Catégorie d'une opération : catégorie système, sinon choix manuel, puis première règle, puis
+ * « Divers ». Le rattachement à une dépense prévue se résout à part, selon le même ordre.
+ */
+export function resolveCategory(t: Transaction, settings: Settings): Resolution {
+  const system = systemCategory(t)
+  if (system) return { categoryId: system, source: 'system' }
+
+  // Une catégorie système ne se choisit pas : un choix ou une règle qui en vise une est ignoré.
+  const usable = (id: string | undefined) =>
+    id !== undefined && !isSystemCategory(id) && settings.categories.some((c) => c.id === id)
+  const plannedId = resolvePlanned(t, settings)
+  const withPlanned = plannedId ? { plannedId } : {}
 
   const manual = settings.assignments[t.id]
-  const chosen = manual ? target(manual, manual) : null
-  if (chosen) return { ...chosen, source: 'manual' }
-  for (const r of settings.rules) {
-    if (!matchesRule(t, r)) continue
-    const hit = target(r.lineId, r.categoryId)
-    if (hit) return { ...hit, source: 'rule', ruleId: r.id }
-  }
-  return { categoryId: FALLBACK, source: 'default' }
+  if (usable(manual)) return { categoryId: manual, ...withPlanned, source: 'manual' }
+  const rule = settings.rules.find((r) => usable(r.categoryId) && matchesRule(t, r))
+  if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }
+  return { categoryId: FALLBACK, ...withPlanned, source: 'default' }
+}
+
+/** Les dépenses prévues n'existent que sur le compte courant. */
+function resolvePlanned(t: Transaction, settings: Settings): string | undefined {
+  if (t.account !== 'bourso') return undefined
+  const known = (id: string | undefined) => id !== undefined && settings.planned.some((p) => p.id === id)
+  const manual = settings.plannedLinks[t.id]
+  if (manual !== undefined) return known(manual) ? manual : undefined
+  return settings.rules.find((r) => known(r.plannedId) && matchesRule(t, r))?.plannedId
 }
 
 /** Version du format des réglages enregistrés. */
-export const SETTINGS_VERSION = 3
+export const SETTINGS_VERSION = 4

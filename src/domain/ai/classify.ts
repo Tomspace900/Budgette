@@ -1,4 +1,4 @@
-import { FALLBACK, isClassifiable, isWeakRule, merchantKey, resolveCategory, type Settings } from '../settings'
+import { FALLBACK, isClassifiable, isSystemCategory, isWeakRule, merchantKey, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 
 /**
@@ -69,17 +69,20 @@ export function classificationCandidates(
   return transactions.filter((t) => {
     if (t.budgetMonth !== month || skipIds.has(t.id) || seen.has(merchantKey(t.label))) return false
     const resolution = resolveCategory(t, settings)
-    if (resolution?.source === 'default') return true
-    return resolution?.source === 'rule' && isWeakRule(settings.rules.find((r) => r.id === resolution.ruleId))
+    if (resolution.source === 'default') return true
+    return resolution.source === 'rule' && isWeakRule(settings.rules.find((r) => r.id === resolution.ruleId))
   })
 }
+
+/** Catégories qu'une opération à classer peut recevoir : toutes sauf les catégories système. */
+const choosable = (settings: Settings) => settings.categories.filter((c) => !isSystemCategory(c.id))
 
 /** Le modèle ne voit que des références courtes, jamais les identifiants internes. */
 export function buildClassifyPrompt(candidates: Transaction[], settings: Settings): string {
   // Catégorie déduite du code marchand, à confirmer ou corriger.
   const current = (t: Transaction) => {
-    const id = resolveCategory(t, settings)?.categoryId
-    return id && id !== FALLBACK ? id : undefined
+    const id = resolveCategory(t, settings).categoryId
+    return id !== FALLBACK ? id : undefined
   }
   const rows = candidates.map((t, i) => ({
     ref: `t${i}`,
@@ -92,7 +95,7 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
     ...(current(t) ? { actuelle: current(t) } : {}),
   }))
   return [
-    `Catégories : ${settings.categories.map((c) => `${c.id} = ${c.name}`).join(' ; ')}`,
+    `Catégories : ${choosable(settings).map((c) => `${c.id} = ${c.name}`).join(' ; ')}`,
     'Opérations :',
     JSON.stringify(rows),
   ].join('\n')
@@ -117,7 +120,7 @@ export function parseClassification(
   }
 
   return candidates.filter(isClassifiable).map((t): Suggestion => {
-    const current = resolveCategory(t, settings)!.categoryId
+    const current = resolveCategory(t, settings).categoryId
     const item = answers.get(candidates.indexOf(t))
     const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, reason })
     if (!item) return kept("Gemini n'a pas répondu pour cette opération.")
@@ -127,12 +130,12 @@ export function parseClassification(
       const name = String(item.newCategory ?? '').trim().slice(0, 40)
       if (!allowNew || !name) return kept(reason)
       // Un nom déjà pris n'est pas une nouvelle catégorie.
-      const existing = settings.categories.find((c) => c.name.toLowerCase() === name.toLowerCase())
+      const existing = choosable(settings).find((c) => c.name.toLowerCase() === name.toLowerCase())
       return existing
         ? { transactionId: t.id, categoryId: existing.id, reason }
         : { transactionId: t.id, categoryId: null, newCategory: name, reason }
     }
-    const known = settings.categories.some((c) => c.id === item.category)
+    const known = choosable(settings).some((c) => c.id === item.category)
     return known ? { transactionId: t.id, categoryId: item.category, reason } : kept(reason)
   })
 }
