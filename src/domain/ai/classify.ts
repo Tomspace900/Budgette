@@ -1,5 +1,5 @@
 import { KIND_LABEL } from '../accounts'
-import { FALLBACK, isClassifiable, isSystemCategory, merchantKey, resolveCategory, type Settings } from '../settings'
+import { FALLBACK, merchantKey, natureOf, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 
 /**
@@ -84,8 +84,12 @@ export function merchantGroups(candidates: Transaction[]): Transaction[][] {
   return [...groups.values()]
 }
 
-/** Catégories qu'une opération à classer peut recevoir : toutes sauf les catégories système. */
-const choosable = (settings: Settings) => settings.categories.filter((c) => !isSystemCategory(c.id))
+/**
+ * Catégories que Gemini peut proposer : les dépenses et les autres revenus. Salaire, épargne et
+ * virements internes se détectent ou se choisissent à la main.
+ */
+const choosable = (settings: Settings) =>
+  settings.categories.filter((c) => ['expense', 'income'].includes(natureOf(c.id, settings)))
 
 /** Marchands classés par l'utilisateur montrés en exemple, les plus récents d'abord. */
 const EXAMPLES = 150
@@ -118,7 +122,7 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
     .map((r) => `${r.merchant} → ${r.categoryId}`)
   return [
     `Catégories : ${choosable(settings)
-      .map((c) => `${c.id} = ${c.name}${c.nature === 'income' ? ' (revenu)' : ''}`)
+      .map((c) => `${c.id} = ${c.name}${natureOf(c.id, settings) === 'income' ? ' (revenu)' : ''}`)
       .join(' ; ')}`,
     ...(examples.length ? [`Marchands déjà classés par l'utilisateur : ${examples.join(' ; ')}`] : []),
     'Marchands à classer :',
@@ -146,7 +150,7 @@ export function parseClassification(
   }
 
   const groupOf = new Map(merchantGroups(candidates).flatMap((group, i) => group.map((t) => [t, i] as const)))
-  return candidates.filter(isClassifiable).map((t): Suggestion => {
+  return candidates.map((t): Suggestion => {
     const current = resolveCategory(t, settings).categoryId
     const item = answers.get(groupOf.get(t)!)
     const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, reason })

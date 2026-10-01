@@ -28,28 +28,29 @@ const tx = (over: Partial<Transaction>): Transaction => ({
 })
 
 describe('catégorie de chaque opération', () => {
-  it('toute opération en a une, système quand l’opération l’impose', () => {
+  it('toute opération en a une, détectée quand l’opération la désigne', () => {
     const cases: [Partial<Transaction>, string][] = [
       [{ flow: 'internal', kind: 'transfer' }, INTERNAL],
       [{ isSalary: true, kind: 'transfer', amount: 250000 }, SALARY],
       [{ account: 'tr', kind: 'interest', amount: 50 }, INTEREST],
       [{ account: 'livretA', kind: 'other', rawLabel: 'INTERETS 2025', amount: 4000 }, INTEREST],
+      [{ account: 'tr', kind: 'trade', bankType: 'SAVEBACK', amount: 400 }, INTEREST],
       [{ account: 'pea', kind: 'trade' }, INVESTMENT],
       [{ account: 'livretA', kind: 'other' }, SAVINGS],
     ]
     for (const [over, categoryId] of cases) {
-      expect(resolveCategory(tx(over), DEFAULT_SETTINGS)).toEqual({ categoryId, source: 'system' })
+      expect(resolveCategory(tx(over), DEFAULT_SETTINGS)).toEqual({ categoryId, source: 'detected' })
     }
   })
 
-  it('une catégorie système ne se choisit pas, ni à la main ni par une règle', () => {
-    const t = tx({ rawLabel: 'PRLV DIVERS' })
-    const settings: Settings = {
-      ...DEFAULT_SETTINGS,
-      assignments: { x: SALARY },
-      rules: [{ id: 'u', categoryId: INVESTMENT, contains: 'DIVERS' }, ...DEFAULT_SETTINGS.rules],
-    }
-    expect(resolveCategory(t, settings)).toEqual({ categoryId: 'misc', source: 'default' })
+  it('un choix manuel passe avant la détection, une règle non', () => {
+    const paie = tx({ amount: 270000, kind: 'transfer', rawLabel: 'VIR MANTRA' })
+    // La paie que la banque n'a pas reconnue se range à la main en Salaire.
+    expect(resolveCategory(paie, { ...DEFAULT_SETTINGS, assignments: { x: SALARY } })).toMatchObject({ categoryId: SALARY, source: 'manual' })
+    const interne = tx({ flow: 'internal', kind: 'transfer', rawLabel: 'VIR DIVERS' })
+    const rule: Settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'u', categoryId: 'shopping', contains: 'DIVERS' }] }
+    expect(resolveCategory(interne, rule)).toEqual({ categoryId: INTERNAL, source: 'detected' })
+    expect(resolveCategory(interne, { ...rule, assignments: { x: 'shopping' } }).categoryId).toBe('shopping')
   })
 
   it('une dépense prévue s’ajoute à la catégorie sans la remplacer', () => {

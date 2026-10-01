@@ -12,7 +12,14 @@ import {
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { withInferredSalaries } from '../src/domain/salary'
-import { DEFAULT_SETTINGS, fallbackCategory, isRetiredRule, merchantKey, type Settings } from '../src/domain/settings'
+import {
+  DEFAULT_SETTINGS,
+  fallbackCategory,
+  isRetiredRule,
+  merchantKey,
+  missingBuiltinCategories,
+  type Settings,
+} from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api, internal } from './_generated/api'
 import { action, internalQuery, query, type QueryCtx } from './_generated/server'
@@ -84,6 +91,7 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
       ...stored,
       // Comme dans le navigateur, avant même que les réglages nettoyés soient réenregistrés.
       rules: stored.rules.filter((rule) => !isRetiredRule(rule)),
+      categories: [...stored.categories, ...missingBuiltinCategories(stored.categories)],
       assignments: Object.fromEntries(annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
       plannedLinks: Object.fromEntries(
         annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),

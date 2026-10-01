@@ -1,15 +1,13 @@
 import { shiftMonth } from './budgetMonth'
 import {
-  categoryKind,
   cushionTarget,
   GROCERIES,
-  INTEREST,
-  isClassifiable,
-  isOtherIncome,
   monthlyShare,
+  natureOf,
   resolveCategory,
   type Settings,
   targetsFor,
+  transactionNature,
 } from './settings'
 import type { Transaction } from './types'
 
@@ -180,8 +178,7 @@ function smoothedExceptional(
       exceptionalIds.has(t.id) &&
       t.budgetMonth >= first &&
       t.budgetMonth <= month &&
-      isClassifiable(t) &&
-      !isOtherIncome(t, settings),
+      transactionNature(t, settings) === 'expense',
   )
   let charge = 0
   for (const t of list) {
@@ -218,8 +215,9 @@ function yearlyReserve(
   let reserve = 0
   for (let m = start; m <= month; m = shiftMonth(m, 1)) reserve += monthlyShare(planned, targetsFor(settings, m))
   for (const t of transactions) {
-    if (t.budgetMonth < start || t.budgetMonth > month || exceptionalIds.has(t.id) || !isClassifiable(t)) continue
-    if (resolveCategory(t, settings).plannedId === plannedId) reserve += t.amount
+    if (t.budgetMonth < start || t.budgetMonth > month || exceptionalIds.has(t.id)) continue
+    const { categoryId, plannedId: linked } = resolveCategory(t, settings)
+    if (linked === plannedId && natureOf(categoryId, settings) === 'expense') reserve += t.amount
   }
   return reserve
 }
@@ -239,18 +237,21 @@ export function computeBase(
 
   const byPlanned = new Map<string, Transaction[]>(settings.planned.map((p) => [p.id, []]))
   const byCategory = new Map<string, Transaction[]>(settings.categories.map((c) => [c.id, []]))
-  const salary = inMonth.filter((t) => t.isSalary && t.flow !== 'internal')
+  const salary: Transaction[] = []
+  const otherIncome: Transaction[] = []
   const exceptional: Transaction[] = []
   const daily: Transaction[] = []
-  const otherIncome = inMonth.filter((t) => isOtherIncome(t, settings))
-  const isIncome = new Set(otherIncome)
 
-  // Tout se mesure aux catégories, quel que soit le compte qui a payé : un autre revenu, une
-  // dépense prévue, une exceptionnelle, sinon le budget quotidien.
-  for (const t of inMonth.filter(isClassifiable)) {
+  // Seule la nature de la catégorie compte, quel que soit le compte qui a payé : le salaire, un
+  // autre revenu, de l'épargne ou un virement interne (neutres), sinon une dépense prévue, une
+  // exceptionnelle ou le budget quotidien.
+  for (const t of inMonth) {
     const { plannedId, categoryId } = resolveCategory(t, settings)
-    byCategory.get(categoryId)!.push(t)
-    if (isIncome.has(t)) continue
+    byCategory.get(categoryId)?.push(t)
+    const nature = natureOf(categoryId, settings)
+    if (nature === 'salary') salary.push(t)
+    else if (nature === 'income') otherIncome.push(t)
+    if (nature !== 'expense') continue
     // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois.
     if (exceptionalIds.has(t.id)) exceptional.push(t)
     else if (plannedId) byPlanned.get(plannedId)!.push(t)
@@ -266,7 +267,7 @@ export function computeBase(
   const plan = trades.filter((t) => t.note?.startsWith('Savings plan'))
   // Les intérêts du livret sont un autre revenu, pas un versement.
   const livret = inMonth.filter(
-    (t) => t.account === 'livretA' && t.rawLabel !== 'VIR PEA' && resolveCategory(t, settings).categoryId !== INTEREST,
+    (t) => t.account === 'livretA' && t.rawLabel !== 'VIR PEA' && transactionNature(t, settings) !== 'income',
   )
 
   const expense = (id: string, name: string, target: number, list: Transaction[]): LineResult => ({
@@ -336,7 +337,7 @@ export function computeBase(
       cumulative: null,
     },
     categories: settings.categories
-      .filter((c) => categoryKind(c.id, settings) === 'expense')
+      .filter((c) => natureOf(c.id, settings) === 'expense')
       .map((c): LineResult => {
         const list = byCategory.get(c.id)!
         return { ...expense(c.id, c.name, 0, list), exceptional: spentOf(list.filter((t) => exceptionalIds.has(t.id))) }

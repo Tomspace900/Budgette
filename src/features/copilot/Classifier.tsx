@@ -7,7 +7,7 @@ import { CategoryPicker } from '@/components/CategoryPicker'
 import { Picker } from '@/components/Picker'
 import { classificationCandidates, type Suggestion } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
-import { isSystemCategory, merchantKey, resolveCategory } from '@/domain/settings'
+import { merchantKey, resolveCategory } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
@@ -142,7 +142,7 @@ export function Classifier({
         const state = useSettings.getState()
         const name = s.newCategory!
         categoryId =
-          state.categories.find((c) => !isSystemCategory(c.id) && c.name.toLowerCase() === name.toLowerCase())?.id ??
+          state.categories.find((c) => c.name.toLowerCase() === name.toLowerCase())?.id ??
           state.addCategory(name)
       }
       useSettings.getState().assign(s.transactionId, categoryId, { fromAi: true })
