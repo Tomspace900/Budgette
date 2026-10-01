@@ -13,18 +13,21 @@ export interface Category {
   icon?: string
   color?: string
   /**
-   * Nature d'une catégorie choisie par l'utilisateur ; absente, une dépense. Dans une catégorie de
-   * revenu, une opération est un autre revenu (cadeau reçu, vente…), hors budget ; dans une
-   * catégorie de dépense, une opération positive est un remboursement qui vient en déduction.
+   * Nature de la catégorie, qui décide de sa place dans le budget ; absente, une dépense (ou la
+   * nature d'origine d'une catégorie fournie). Dans une catégorie de dépense, une opération
+   * positive est un remboursement qui vient en déduction.
    */
-  nature?: 'expense' | 'income'
+  nature?: CategoryNature
 }
 
 /**
- * Nature d'une catégorie. Seules les dépenses comptent dans les totaux par catégorie ; les autres
- * natures sont celles des catégories système, déduites de l'opération elle-même.
+ * - expense  : dépense (budget quotidien, dépense prévue ou exceptionnelle)
+ * - income   : autre revenu (cadeau reçu, vente, intérêts…), hors budget, dans l'épargne réelle
+ * - salary   : salaire, le revenu du budget
+ * - savings  : argent mis de côté (Livret A, PEA), ni dépense ni revenu
+ * - internal : virement entre mes comptes, neutre
  */
-export type CategoryKind = 'expense' | 'income' | 'savings' | 'transfer'
+export type CategoryNature = 'expense' | 'income' | 'salary' | 'savings' | 'internal'
 
 /**
  * Dépense prévue (loyer, abonnements…), quel que soit le compte qui la paie, avec une cible
@@ -125,62 +128,75 @@ export const FALLBACK = 'misc'
 /** Catégorie de repli d'une rentrée d'argent que rien ne classe. */
 export const OTHER_INCOME = 'otherIncome'
 
-/** Catégories système : déduites de l'opération (compte, rapprochement, salaire), jamais choisies. */
+/**
+ * Catégories fournies que l'application propose d'elle-même (salaire reconnu, virement rapproché,
+ * Livret A, PEA, intérêts). Ce sont des catégories comme les autres : visibles, renommables,
+ * choisissables, et un choix manuel passe avant la détection.
+ */
 export const SALARY = 'salary'
 export const INTEREST = 'interest'
 export const INVESTMENT = 'investment'
 export const SAVINGS = 'savings'
 export const INTERNAL = 'internal'
 
-const SYSTEM_KINDS: Record<string, CategoryKind> = {
-  [SALARY]: 'income',
+/** Nature d'origine des catégories fournies, pour des réglages enregistrés avant les natures. */
+const BUILTIN_NATURE: Record<string, CategoryNature> = {
+  [SALARY]: 'salary',
   [INTEREST]: 'income',
   [INVESTMENT]: 'savings',
   [SAVINGS]: 'savings',
-  [INTERNAL]: 'transfer',
+  [INTERNAL]: 'internal',
 }
 
-const SYSTEM_CATEGORIES: Category[] = [
-  { id: SALARY, name: 'Salaire', builtin: true },
-  { id: INTEREST, name: 'Intérêts', builtin: true },
-  { id: INVESTMENT, name: 'Investissement', builtin: true },
-  { id: SAVINGS, name: 'Épargne', builtin: true },
-  { id: INTERNAL, name: 'Virement interne', builtin: true },
+const DETECTED_CATEGORIES: Category[] = [
+  { id: SALARY, name: 'Salaire', builtin: true, nature: 'salary' },
+  { id: INTEREST, name: 'Intérêts', builtin: true, nature: 'income' },
+  { id: INVESTMENT, name: 'Investissement', builtin: true, nature: 'savings' },
+  { id: SAVINGS, name: 'Épargne', builtin: true, nature: 'savings' },
+  { id: INTERNAL, name: 'Virement interne', builtin: true, nature: 'internal' },
 ]
 
-export const isSystemCategory = (id: string) => id in SYSTEM_KINDS
-export function categoryKind(id: string, settings: Pick<Settings, 'categories'>): CategoryKind {
-  return SYSTEM_KINDS[id] ?? (settings.categories.find((c) => c.id === id)?.nature === 'income' ? 'income' : 'expense')
+/** Les catégories, telles qu'on les présente : par groupe de natures, dans cet ordre. */
+export const CATEGORY_GROUPS: { title: string; natures: CategoryNature[] }[] = [
+  { title: 'Dépenses', natures: ['expense'] },
+  { title: 'Revenus', natures: ['salary', 'income'] },
+  { title: 'Épargne et virements', natures: ['savings', 'internal'] },
+]
+
+/** Nature d'une catégorie ; une catégorie inconnue est une dépense. */
+export function natureOf(id: string, settings: Pick<Settings, 'categories'>): CategoryNature {
+  return settings.categories.find((c) => c.id === id)?.nature ?? BUILTIN_NATURE[id] ?? 'expense'
 }
 
-/**
- * Autre revenu : une opération classée dans une catégorie de revenu, des intérêts ou du Saveback.
- * Il compte dans l'épargne réelle, jamais dans la marge.
- */
+/** Nature de la catégorie d'une opération. */
+export function transactionNature(t: Transaction, settings: Settings): CategoryNature {
+  return natureOf(resolveCategory(t, settings).categoryId, settings)
+}
+
+/** Autre revenu : une opération dont la catégorie est de nature revenu. Hors marge. */
 export function isOtherIncome(t: Transaction, settings: Settings): boolean {
-  if (t.flow === 'internal' || t.isSalary) return false
-  if (t.bankType?.includes('SAVEBACK')) return true
-  const { categoryId } = resolveCategory(t, settings)
-  return categoryId === INTEREST || (!isSystemCategory(categoryId) && categoryKind(categoryId, settings) === 'income')
+  return transactionNature(t, settings) === 'income'
 }
 
 /**
- * Catégorie système d'une opération, ou `undefined` si c'est une dépense ou une recette à classer.
- * L'ordre compte : un virement interne reste interne même depuis le PEA.
+ * Catégorie que l'application propose d'elle-même, ou `undefined`. L'ordre compte : un virement
+ * interne reste interne même depuis le PEA.
  */
-function systemCategory(t: Transaction): string | undefined {
+function detectedCategory(t: Transaction): string | undefined {
   if (t.flow === 'internal') return INTERNAL
   if (t.isSalary) return SALARY
-  // Les intérêts du Livret A arrivent sans type propre : seul le libellé les distingue.
+  // Les intérêts du Livret A arrivent sans type propre : seul le libellé les distingue. Le
+  // Saveback est une prime de Trade Republic : un revenu, comme les intérêts.
   if (t.kind === 'interest' || (t.account === 'livretA' && /int[ée]r[êe]ts/i.test(t.rawLabel))) return INTEREST
-  if (t.account === 'pea' || t.kind === 'trade' || t.bankType?.includes('SAVEBACK')) return INVESTMENT
+  if (t.bankType?.includes('SAVEBACK')) return INTEREST
+  if (t.account === 'pea' || t.kind === 'trade') return INVESTMENT
   if (t.account === 'livretA') return SAVINGS
   return undefined
 }
 
-/** Une opération se classe (règles, choix manuel, Gemini) si aucune catégorie système ne s'impose. */
-export function isClassifiable(t: Transaction): boolean {
-  return systemCategory(t) === undefined
+/** Catégories fournies manquant à des réglages enregistrés, à rajouter. */
+export function missingBuiltinCategories(categories: Category[]): Category[] {
+  return DEFAULT_SETTINGS.categories.filter((c) => c.builtin && !categories.some((x) => x.id === c.id))
 }
 
 const plannedRule = (plannedId: string, categoryId: string, contains: string): Rule => ({
@@ -221,7 +237,7 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: FALLBACK, name: 'Divers', builtin: true },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
     { id: OTHER_INCOME, name: 'Autres revenus', nature: 'income' },
-    ...SYSTEM_CATEGORIES,
+    ...DETECTED_CATEGORIES,
   ],
   planned: [
     { id: 'rent', name: 'Loyer' },
@@ -294,8 +310,8 @@ export interface Resolution {
   categoryId: string
   /** Dépense prévue à laquelle l'opération est rattachée, le cas échéant. */
   plannedId?: string
-  /** D'où vient la catégorie ; `system` : imposée par l'opération, elle ne se change pas. */
-  source: 'system' | 'manual' | 'rule' | 'default'
+  /** D'où vient la catégorie ; `detected` : proposée par l'application d'après l'opération. */
+  source: 'manual' | 'detected' | 'rule' | 'default'
   ruleId?: string
 }
 
@@ -312,22 +328,19 @@ export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categ
 }
 
 /**
- * Catégorie d'une opération : catégorie système, sinon choix manuel, puis première règle, puis
- * la catégorie de repli. Le rattachement à une dépense prévue se résout à part, selon le même
- * ordre.
+ * Catégorie d'une opération : le choix manuel, sinon la catégorie détectée (salaire, virement
+ * interne, Livret A, PEA, intérêts), puis la première règle, puis la catégorie de repli. Le
+ * rattachement à une dépense prévue se résout à part.
  */
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
-  const system = systemCategory(t)
-  if (system) return { categoryId: system, source: 'system' }
-
-  // Une catégorie système ne se choisit pas : un choix ou une règle qui en vise une est ignoré.
-  const usable = (id: string | undefined) =>
-    id !== undefined && !isSystemCategory(id) && settings.categories.some((c) => c.id === id)
+  const usable = (id: string | undefined) => id !== undefined && settings.categories.some((c) => c.id === id)
   const plannedId = resolvePlanned(t, settings)
   const withPlanned = plannedId ? { plannedId } : {}
 
   const manual = settings.assignments[t.id]
   if (usable(manual)) return { categoryId: manual, ...withPlanned, source: 'manual' }
+  const detected = detectedCategory(t)
+  if (detected && usable(detected)) return { categoryId: detected, source: 'detected' }
   const rule = settings.rules.find((r) => usable(r.categoryId) && matchesRule(t, r))
   if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }
   return { categoryId: fallbackCategory(t, settings), ...withPlanned, source: 'default' }

@@ -127,7 +127,7 @@ describe('annulation d\'une suppression', () => {
 })
 
 describe('périodicité des dépenses prévues', () => {
-  it('passer en annuelle convertit les cibles sans changer la part mensuelle', () => {
+  it('passer en annuelle convertit les cibles sans changer la part mensuelle', async () => {
     const state = useSettings.getState()
     state.setTargets('2026-01', (t) => ({ ...t, planned: { ...t.planned, insurance: 3000 } }))
     state.setTargets('2026-06', (t) => ({ ...t, planned: { ...t.planned, insurance: 3500 } }))
@@ -137,5 +137,15 @@ describe('périodicité des dépenses prévues', () => {
     expect(after.targetHistory.filter((h) => h.from >= '2026-01').map((h) => h.targets.planned.insurance)).toEqual([36000, 42000])
     useSettings.getState().setPlannedPeriod('insurance', 'monthly')
     expect(useSettings.getState().targetHistory.filter((h) => h.from >= '2026-01').map((h) => h.targets.planned.insurance)).toEqual([3000, 3500])
+    await vi.runAllTimersAsync()
+  })
+})
+
+describe('catégories fournies', () => {
+  it('celles qui manquent à des réglages enregistrés sont rajoutées et réenregistrées', async () => {
+    receiveRemoteSettings({ ...defaults, categories: defaults.categories.filter((c) => c.id !== 'salary' && c.id !== 'internal') })
+    expect(useSettings.getState().categories.map((c) => c.id)).toEqual(expect.arrayContaining(['salary', 'internal']))
+    await vi.runAllTimersAsync()
+    expect(saves().at(-1).categories.map((c: { id: string }) => c.id)).toEqual(expect.arrayContaining(['salary', 'internal']))
   })
 })

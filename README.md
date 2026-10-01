@@ -48,23 +48,35 @@ partir du 25 finance le mois suivant.
 
 ### Catégorie d'une opération
 
-1. **Catégories système**, imposées par l'opération et hors dépenses : Virement interne
-   (mouvement rapproché entre mes comptes), Salaire (reconnu par la catégorie BoursoBank
-   « Salaire fixe » ou « Revenus du travail », ou, quand la banque l'oublie, par un virement du
-   même payeur qu'un salaire reconnu d'au moins la moitié du plus petit de ses salaires), Intérêts, Investissement (PEA, ordres, Saveback),
-   Épargne (Livret A).
-2. Sinon, dans l'ordre : le choix manuel, puis la première règle qui correspond (marchand
-   mémorisé, ou libellé qui contient un texte), puis la catégorie de repli : « Divers » pour une
-   dépense, « Autres revenus » pour une rentrée d'argent (la catégorie de revenu de ce nom, à
-   défaut « Divers »).
-3. Une opération qu'aucun choix ni règle ne classe est « à classer » : Gemini la classe mois par
-   mois, marchand par marchand, et la validation mémorise le marchand en règle.
+Toutes les catégories sont dans Réglages → Catégories et se choisissent partout. Chacune a une
+**nature**, qui seule décide de sa place dans le budget :
 
-Une catégorie créée par l'utilisateur a une **nature** : dépense (par défaut) ou revenu
-(« Cadeaux reçus », « Autres revenus »…). Une opération positive dans une catégorie de dépense
-est un remboursement (achat retourné, part d'un repas, sécurité sociale) et vient en déduction de
-cette dépense ; dans une catégorie de revenu, c'est un **autre revenu**. Les intérêts et le
-Saveback sont aussi des autres revenus.
+| Nature | Catégories fournies | Dans le budget |
+| --- | --- | --- |
+| Dépense | Courses, Restos et sorties… Divers | budget quotidien, dépense prévue ou exceptionnelle |
+| Salaire | Salaire | le revenu du budget |
+| Revenu | Intérêts, Autres revenus, Cadeaux reçus | autre revenu : bonus hors marge, dans l'épargne réelle |
+| Épargne | Épargne, Investissement | ni dépense ni revenu |
+| Virement interne | Virement interne | neutre |
+
+Une catégorie créée est une dépense ou un revenu. Les catégories fournies se renomment mais ne se
+suppriment pas, et gardent leur nature.
+
+Catégorie d'une opération, dans l'ordre :
+
+1. le **choix manuel** ;
+2. la catégorie **détectée** : Virement interne (mouvement rapproché entre mes comptes), Salaire
+   (catégorie BoursoBank « Salaire fixe » ou « Revenus du travail », ou virement du même payeur
+   qu'un salaire reconnu d'au moins la moitié du plus petit de ses salaires), Intérêts (intérêts
+   et Saveback), Investissement (PEA, ordres), Épargne (Livret A) ;
+3. la première **règle** qui correspond (marchand mémorisé, ou libellé qui contient un texte) ;
+4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
+   d'argent (la catégorie de revenu de ce nom, à défaut « Divers »).
+
+Une opération qui tombe dans le repli est « à classer » : Gemini la classe mois par mois,
+marchand par marchand, parmi les dépenses et les revenus, et la validation mémorise le marchand
+en règle. Une opération positive dans une catégorie de dépense est un remboursement et vient en
+déduction de cette dépense.
 
 Une opération peut en plus être rattachée à une **dépense prévue** (choix manuel, sinon règle).
 
@@ -133,8 +145,10 @@ salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + bu
 
 ### Ce que les comptes déterminent encore
 
-Où va l'argent (Livret A = épargne, PEA = investissement), quels virements sont internes, et la
-lecture du salaire, que seule BoursoBank catégorise.
+Le classement et la marge ne dépendent que de la nature de la catégorie ; seules les lignes
+« Épargne Livret A » et « Investissement (PEA) » suivent leur compte. Ailleurs, le compte sert à
+**proposer** une catégorie (Livret A → Épargne, PEA → Investissement, virement rapproché →
+Virement interne), qu'un choix manuel remplace.
 
 ## Données personnelles
 

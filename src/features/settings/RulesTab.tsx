@@ -8,7 +8,7 @@ import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
 import { normalize } from '@/domain/search'
-import { FALLBACK, isSystemCategory, NOT_PLANNED, type Rule } from '@/domain/settings'
+import { FALLBACK, natureOf, NOT_PLANNED, type Rule } from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AddRow, Field, ListRow, Section } from './parts'
@@ -103,7 +103,7 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
   const settings = useSettings()
   const [contains, setContains] = useState(rule?.contains ?? '')
   const [categoryId, setCategoryId] = useState(
-    rule?.categoryId ?? settings.categories.find((c) => !isSystemCategory(c.id))?.id ?? FALLBACK,
+    rule?.categoryId ?? settings.categories.find((c) => natureOf(c.id, settings) === 'expense')?.id ?? FALLBACK,
   )
   const [plannedId, setPlannedId] = useState(rule?.plannedId ?? NOT_PLANNED)
   // Seule la cible d'une règle par code marchand, ou mémorisée pour un marchand, se modifie.

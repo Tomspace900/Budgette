@@ -139,3 +139,19 @@ describe('dépenses prévues annuelles', () => {
     expect(computeMonth(all, '2026-03', yearly, new Set()).realSavings.spent).toBe(36000)
   })
 })
+
+describe('le budget suit la nature de la catégorie', () => {
+  it('une paie rangée à la main en Salaire compte comme salaire, un virement rangé en dépense comme dépense', () => {
+    const ops = [
+      tx('paie', { amount: 270000, kind: 'transfer', label: 'MANTRA' }),
+      tx('interne', { amount: -5000, kind: 'transfer', flow: 'internal' }),
+    ]
+    const before = computeMonth(ops, '2026-03', settings, new Set())
+    expect(before.realSavings.salary).toBe(0)
+    expect(before.envelope.spent).toBe(0)
+    const after = computeMonth(ops, '2026-03', { ...settings, assignments: { paie: 'salary', interne: 'shopping' } }, new Set())
+    expect(after.realSavings.salary).toBe(270000)
+    expect(after.realSavings.otherIncome.total).toBe(0)
+    expect(after.envelope.spent).toBe(5000)
+  })
+})

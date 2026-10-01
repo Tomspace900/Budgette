@@ -12,7 +12,7 @@ import {
   categoryColor,
   categoryStyle,
 } from '@/domain/categoryStyle'
-import { type Category, isSystemCategory } from '@/domain/settings'
+import { CATEGORY_GROUPS, type Category, natureOf } from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AddRow, Field, ListRow, Section } from './parts'
@@ -38,31 +38,14 @@ export function CategoriesTab() {
       />
     )
   }
-  const mine = categories.filter((c) => !isSystemCategory(c.id))
   return (
     <div className="space-y-6">
-      <Section title="Dépenses">
-        {mine.filter((c) => c.nature !== 'income').map(row)}
-        <AddRow label="Nouvelle catégorie" onClick={() => openEdit(null)} />
-      </Section>
-      {mine.some((c) => c.nature === 'income') && (
-        <Section title="Autres revenus">{mine.filter((c) => c.nature === 'income').map(row)}</Section>
-      )}
-      <Section
-        title="Salaire, épargne, virements"
-      >
-        {categories
-          .filter((c) => isSystemCategory(c.id))
-          .map((c) => (
-            <ListRow
-              key={c.id}
-              icon={<CategoryIcon category={c} className="size-4" />}
-              label={c.name}
-              detail="Automatique"
-              onClick={() => openEdit(c)}
-            />
-          ))}
-      </Section>
+      {CATEGORY_GROUPS.map((group, i) => (
+        <Section key={group.title} title={group.title}>
+          {categories.filter((c) => group.natures.includes(natureOf(c.id, { categories }))).map(row)}
+          {i === 0 && <AddRow label="Nouvelle catégorie" onClick={() => openEdit(null)} />}
+        </Section>
+      ))}
       <Panel open={open} onClose={() => setOpen(false)} title={edit?.category?.name ?? 'Nouvelle catégorie'}>
         {edit && <CategoryForm key={edit.category?.id ?? 'new'} category={edit.category} onDone={() => setOpen(false)} />}
       </Panel>
@@ -76,8 +59,8 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
   const [name, setName] = useState(category?.name ?? '')
   const [color, setColor] = useState<CategoryColor>(initial.color)
   const [icon, setIcon] = useState<IconName>(initial.icon)
-  const [nature, setNature] = useState(category?.nature ?? 'expense')
-  // Les catégories dont l'app a besoin (Courses, Divers) et les catégories système gardent leur nature.
+  const [nature, setNature] = useState<'expense' | 'income'>(category?.nature === 'income' ? 'income' : 'expense')
+  // Les catégories fournies (Courses, Divers, Salaire, Épargne…) gardent leur nature.
   const fixedNature = !!category?.builtin
   const valid = name.trim() !== ''
   const save = () => {

@@ -1,19 +1,17 @@
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { Picker, type PickerOption } from '@/components/Picker'
-import { type Category, isSystemCategory } from '@/domain/settings'
+import { CATEGORY_GROUPS, type Category, natureOf } from '@/domain/settings'
 import { useSettings } from '@/store/settings'
 
 /**
- * Choix d'une catégorie. Les catégories système (Salaire, Virement interne…) ne se choisissent
- * pas pour classer une opération ; `withSystem` les ajoute, pour filtrer. `before` et `after`
- * ajoutent des choix propres à l'écran : « Toutes », « Revenir aux règles », une catégorie
+ * Choix d'une catégorie, toutes catégories confondues, groupées par nature. `before` et `after`
+ * ajoutent des choix propres à l'écran : « Toutes », « Revenir à l'automatique », une catégorie
  * proposée par Gemini…
  */
 export function CategoryPicker({
   value,
   onChange,
   label,
-  withSystem,
   before = [],
   after = [],
   size,
@@ -23,7 +21,6 @@ export function CategoryPicker({
   value: string
   onChange: (id: string) => void
   label: string
-  withSystem?: boolean
   before?: PickerOption[]
   after?: PickerOption[]
   size?: 'sm' | 'md' | 'chip'
@@ -39,9 +36,9 @@ export function CategoryPicker({
   })
   const options: PickerOption[] = [
     ...before,
-    ...categories.filter((c) => !isSystemCategory(c.id) && c.nature !== 'income').map((c) => option(c, 'Dépenses')),
-    ...categories.filter((c) => c.nature === 'income').map((c) => option(c, 'Autres revenus')),
-    ...(withSystem ? categories.filter((c) => isSystemCategory(c.id)).map((c) => option(c, 'Salaire, épargne, virements')) : []),
+    ...CATEGORY_GROUPS.flatMap((g) =>
+      categories.filter((c) => g.natures.includes(natureOf(c.id, { categories }))).map((c) => option(c, g.title)),
+    ),
     ...after,
   ]
   return (

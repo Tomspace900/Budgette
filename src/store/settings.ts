@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   FALLBACK,
   isRetiredRule,
+  missingBuiltinCategories,
   merchantKey,
   type PlannedExpense,
   type Rule,
@@ -197,12 +198,18 @@ let pushing = false
 let latestRemote: SyncedSettings | null = null
 
 /**
- * Remise au propre des réglages reçus : règles d'enseignes retirées de l'application, identifiants
- * de règles en double (d'anciens réglages en contiennent).
+ * Remise au propre des réglages reçus : règles d'enseignes retirées de l'application, catégories
+ * fournies manquantes rajoutées, identifiants de règles en double (d'anciens réglages en
+ * contiennent).
  */
 function cleaned(settings: SyncedSettings): SyncedSettings {
   const rules = settings.rules.filter((rule) => !isRetiredRule(rule))
-  return withUniqueRuleIds(rules.length === settings.rules.length ? settings : { ...settings, rules })
+  const missing = missingBuiltinCategories(settings.categories)
+  const next =
+    rules.length === settings.rules.length && missing.length === 0
+      ? settings
+      : { ...settings, rules, categories: [...settings.categories, ...missing] }
+  return withUniqueRuleIds(next)
 }
 
 function withUniqueRuleIds(settings: SyncedSettings): SyncedSettings {

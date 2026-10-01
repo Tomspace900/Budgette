@@ -173,7 +173,6 @@ export function TransactionsView({
         />
         <CategoryPicker
           label="Filtrer par catégorie"
-          withSystem
           size="chip"
           value={categoryId}
           onChange={setCategoryId}

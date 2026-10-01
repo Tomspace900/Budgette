@@ -1,11 +1,10 @@
 import { CalendarClock, RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
 import { Amount } from '@/components/Amount'
-import { CategoryIcon } from '@/components/CategoryIcon'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { ACCOUNTS, KIND_LABEL } from '@/domain/accounts'
-import { NOT_PLANNED, resolveCategory, type Rule } from '@/domain/settings'
+import { natureOf, NOT_PLANNED, resolveCategory, type Rule } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
@@ -52,11 +51,11 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const fromAi = useAi((s) => s.acceptedIds.includes(t.id))
   const resolution = resolveCategory(t, settings)
   const internal = t.flow === 'internal'
-  const system = resolution.source === 'system'
-  // Toute dépense réelle pèse sur le budget, quel que soit le compte qui l'a payée.
-  const canFlag = !system
+  const detected = resolution.source === 'detected'
+  // Seule une dépense se rattache à une dépense prévue ou se lisse, quel que soit le compte.
+  const isExpense = natureOf(resolution.categoryId, settings) === 'expense'
+  const canFlag = isExpense
   const plannedManual = settings.plannedLinks[t.id] !== undefined
-  const category = settings.categories.find((c) => c.id === resolution.categoryId)
 
   const createRule = () => {
     const current = resolveCategory(t, useSettings.getState())
@@ -88,7 +87,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   }
   const backToRules = {
     value: AUTO,
-    label: 'Revenir aux règles',
+    label: 'Revenir à l’automatique',
     icon: <RotateCcw className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
     group: 'Classement',
   }
@@ -103,25 +102,18 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
           {resolution.source === 'manual' && fromAi && (
             <Sparkles className="size-3 text-ai" aria-label="proposée par Gemini" />
           )}
-          {system && <span>· {systemReason(t)}</span>}
+          {detected && <span>· {detectedReason(t)}</span>}
         </h3>
-        {system ? (
-          <p className="flex h-10 items-center gap-2 rounded-lg border px-3 text-sm">
-            <CategoryIcon category={category} />
-            {category?.name}
-          </p>
-        ) : (
-          <CategoryPicker
-            label={`Catégorie de ${t.label}`}
-            value={resolution.categoryId}
-            onChange={reclassify}
-            className="h-10 w-full"
-            after={resolution.source === 'manual' ? [backToRules] : []}
-          />
-        )}
+        <CategoryPicker
+          label={`Catégorie de ${t.label}`}
+          value={resolution.categoryId}
+          onChange={reclassify}
+          className="h-10 w-full"
+          after={resolution.source === 'manual' ? [backToRules] : []}
+        />
       </section>
 
-      {!system && (
+      {isExpense && (
         <section className="space-y-2">
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
             Dépense prévue
@@ -211,10 +203,10 @@ function formatLongDate(date: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-/** Pourquoi une catégorie système s'impose. */
-function systemReason(t: Transaction): string {
-  if (t.flow === 'internal') return 'entre vos comptes'
-  if (t.isSalary) return 'reconnue par la banque'
+/** Ce que l'application a reconnu dans l'opération. */
+function detectedReason(t: Transaction): string {
+  if (t.flow === 'internal') return 'virement entre vos comptes'
+  if (t.isSalary) return 'salaire reconnu'
   return `opération ${ACCOUNTS[t.account].name}`
 }
 
