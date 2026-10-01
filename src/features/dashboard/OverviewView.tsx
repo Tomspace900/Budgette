@@ -1,8 +1,9 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Sparkles, TriangleAlert } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { Hint } from '@/components/Hint'
+import { SwipeTabs } from '@/components/SwipeTabs'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { computeMonth, type LineResult } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
@@ -10,9 +11,6 @@ import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
 import { categoryAverages, monthlySpending } from '@/domain/trends'
 import type { Transaction } from '@/domain/types'
-import { haptic } from '@/lib/haptics'
-import { animateEnter, type Step, useSwipeTabs } from '@/lib/swipeTabs'
-import { useIsDesktop } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
@@ -56,32 +54,21 @@ export function OverviewView({
     setDrillOpen(true)
   }
 
-  // Sur téléphone, les mois se balaient comme des onglets : le plus récent tout à droite, les
-  // plus anciens à sa gauche. Depuis le plus récent, le geste vers la gauche passe à l'onglet
-  // suivant (Opérations).
-  const isDesktop = useIsDesktop()
-  const root = useRef<HTMLDivElement>(null)
-  const index = months.indexOf(month)
-  useSwipeTabs({
-    area: root,
-    content: root,
-    root,
-    nested: true,
-    enabled: !isDesktop && months.length > 1,
-    canGo: (step) => index >= 0 && months[index + step] !== undefined,
-    go: (step) => {
-      haptic('tap')
-      onSelectMonth(months[index + step])
-    },
-  })
-  // Le mois qui arrive glisse depuis son côté, au doigt comme aux flèches de l'en-tête.
-  const shown = useRef(index)
-  useLayoutEffect(() => {
-    const from = shown.current
-    shown.current = index
-    if (from === index || from < 0 || index < 0 || !root.current) return
-    animateEnter(root.current, Math.sign(index - from) as Step)
-  }, [index])
+  // Les mois sont des onglets en tête de l'Aperçu, le plus récent tout à droite ; sur téléphone,
+  // un balayage du contenu passe au mois voisin.
+  const tabs = useMemo(() => monthTabs(months), [months])
+
+  // Flèches du clavier : mois précédent ou suivant.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [role=dialog]')) return
+      const target = months[months.indexOf(month) + (e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0)]
+      if (target && target !== month) onSelectMonth(target)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [months, month, onSelectMonth])
 
   const exceptionalSet = useMemo(() => new Set(exceptionalIds), [exceptionalIds])
   const b = useMemo(
@@ -125,235 +112,237 @@ export function OverviewView({
   const stale = lastStatement !== '' && daysBetween(lastStatement, todayIso()) > STALE_DAYS
 
   return (
-    <div ref={root} className="space-y-4">
-      {(stale || toClassify > 0) && (
-        <div className="flex flex-wrap gap-2">
-          {stale && (
-            <Banner icon={FileUp} onClick={onImport}>
-              Relevés à jour au {formatShortDate(lastStatement)}
-              {onImport ? ' · Importer' : ' · à importer sur ordinateur'}
-            </Banner>
-          )}
-          {toClassify > 0 && (
-            <Banner icon={AiSparkles} onClick={onReview}>
-              <span className="num">{toClassify}</span> opération{toClassify > 1 ? 's' : ''} à classer
-            </Banner>
-          )}
-        </div>
-      )}
-
-      {b.isTransition && (
-        <p className="rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground">
-          Mois de rodage : le fonctionnement à trois comptes démarre en {startLabel}. Les écarts
-          sont indicatifs.
-        </p>
-      )}
-
-      <Card>
-        <div>
-          <h2 className="text-sm font-medium">
-            {live ? "Dépensable aujourd'hui" : 'Reste sur le budget carte'}
-          </h2>
-          <Amount
-            cents={live ? pace.perDay! : pace.left}
-            className={cn('mt-1 block text-4xl font-medium sm:text-5xl', pace.left < 0 && 'text-loss')}
-          />
-          {/* Une seule ligne sous le chiffre ; la projection n'apparaît que quand elle alerte. */}
-          <p className="mt-1 text-xs text-muted-foreground">
-            {live ? (
-              <>
-                <Amount cents={pace.left} /> restants sur <Amount cents={pace.target} /> ·{' '}
-                {pace.daysLeft} jour{pace.daysLeft > 1 ? 's' : ''}
-                {pace.projected! > pace.target && (
-                  <span className="text-loss">
-                    {' '}
-                    · à ce rythme, <Amount cents={pace.projected!} /> en fin de mois
-                  </span>
-                )}
-              </>
-            ) : (
-              <>
-                <Amount cents={pace.spent} /> dépensés sur <Amount cents={pace.target} /> · mois clos
-              </>
+    <SwipeTabs label="Mois" tabs={tabs} value={month} onChange={onSelectMonth} scrollable>
+      <div className="space-y-4">
+        {(stale || toClassify > 0) && (
+          <div className="flex flex-wrap gap-2">
+            {stale && (
+              <Banner icon={FileUp} onClick={onImport}>
+                Relevés à jour au {formatShortDate(lastStatement)}
+                {onImport ? ' · Importer' : ' · à importer sur ordinateur'}
+              </Banner>
             )}
+            {toClassify > 0 && (
+              <Banner icon={AiSparkles} onClick={onReview}>
+                <span className="num">{toClassify}</span> opération{toClassify > 1 ? 's' : ''} à classer
+              </Banner>
+            )}
+          </div>
+        )}
+
+        {b.isTransition && (
+          <p className="rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground">
+            Mois de rodage : le fonctionnement à trois comptes démarre en {startLabel}. Les écarts
+            sont indicatifs.
           </p>
-        </div>
-        <PaceChart pace={pace} month={month} />
-        <div className="grid gap-2 sm:grid-cols-2">
-          {b.envelope.parts.map((part) => (
-            <SplitButton
-              key={part.id}
-              label={part.name}
-              value={part.actual}
-              target={part.target}
-              onClick={() => openDrill(part.name, part.transactions)}
-            />
-          ))}
-        </div>
-      </Card>
+        )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <div className="flex items-start justify-between gap-3">
-            <CardTitle
-              title="Marge BoursoBank"
-              caption={anticipating ? `Prévisible en fin de mois, relevés au ${formatShortDate(lastStatement)}` : 'Ce qui reste du mois'}
+          <div>
+            <h2 className="text-sm font-medium">
+              {live ? "Dépensable aujourd'hui" : 'Reste sur le budget carte'}
+            </h2>
+            <Amount
+              cents={live ? pace.perDay! : pace.left}
+              className={cn('mt-1 block text-4xl font-medium sm:text-5xl', pace.left < 0 && 'text-loss')}
             />
-            <Hint label="la marge">
-              Ce qui reste sur le compte courant une fois passés le salaire, les dépenses prévues,
-              l'épargne et le virement vers Trade Republic. Chaque dépense imprévue l'entame ; elle
-              est prévue à {formatEur(cushion.target)} ce mois-ci.
-            </Hint>
-          </div>
-          <Amount cents={margin} className={cn('block text-3xl font-medium', margin < 0 && 'text-loss')} />
-
-          {anticipating && (
-            // La cascade explique l'écart entre le compte aujourd'hui et la marge annoncée.
-            <dl className="space-y-1.5 border-t pt-2.5 text-xs">
-              <Step label="Marge à ce jour" value={cushion.left} />
-              {salaryToCome > 0 && <Step label="Salaire attendu" value={salaryToCome} sign />}
-              {toCome.map((x) => (
-                <Step key={x.id} label={`${x.name}, pas encore passé`} value={-x.amount} sign />
-              ))}
-            </dl>
-          )}
-
-          {margin < 0 && (
-            <p className="flex items-start gap-2 text-xs text-loss">
-              <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-              Marge dépassée de {formatEur(-margin)} : le compte courant finit le mois à découvert.
+            {/* Une seule ligne sous le chiffre ; la projection n'apparaît que quand elle alerte. */}
+            <p className="mt-1 text-xs text-muted-foreground">
+              {live ? (
+                <>
+                  <Amount cents={pace.left} /> restants sur <Amount cents={pace.target} /> ·{' '}
+                  {pace.daysLeft} jour{pace.daysLeft > 1 ? 's' : ''}
+                  {pace.projected! > pace.target && (
+                    <span className="text-loss">
+                      {' '}
+                      · à ce rythme, <Amount cents={pace.projected!} /> en fin de mois
+                    </span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Amount cents={pace.spent} /> dépensés sur <Amount cents={pace.target} /> · mois clos
+                </>
+              )}
             </p>
-          )}
-
-          <div className="grid gap-2 border-t pt-2.5">
-            <RowButton onClick={() => openDrill('Imprévus BoursoBank', cushion.unplanned)}>
-              <span>
-                <span className="num">{cushion.unplanned.length}</span> imprévu{cushion.unplanned.length > 1 ? 's' : ''}
-              </span>
-              <Amount cents={cushion.unplannedNet} sign />
-            </RowButton>
-            {b.exceptional.transactions.length > 0 && (
-              <RowButton onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
-                <span>Exceptionnelles, hors budget</span>
-                <Amount cents={b.exceptional.total} sign tone="muted" />
-              </RowButton>
-            )}
           </div>
-          <div className="flex items-center justify-between gap-3 text-xs">
-            <span className="flex items-center gap-1 text-muted-foreground">
-              Marge cumulée
-              <Hint label="la marge cumulée">
-                La somme des marges de chaque mois depuis {startLabel} : ce que le compte courant a
-                mis de côté, ou perdu, en plus du budget.
-              </Hint>
-            </span>
-            {cushion.cumulative === null ? (
-              <span className="text-muted-foreground">dès {startLabel}</span>
-            ) : (
-              <Amount cents={cushion.cumulative} className={cn('text-sm', cushion.cumulative < 0 && 'text-loss')} />
-            )}
+          <PaceChart pace={pace} month={month} />
+          <div className="grid gap-2 sm:grid-cols-2">
+            {b.envelope.parts.map((part) => (
+              <SplitButton
+                key={part.id}
+                label={part.name}
+                value={part.actual}
+                target={part.target}
+                onClick={() => openDrill(part.name, part.transactions)}
+              />
+            ))}
           </div>
         </Card>
 
-        {trend.length >= 2 ? (
+        <div className="grid gap-4 lg:grid-cols-2">
           <Card>
-            <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles ; appuyez sur un mois pour l'afficher" />
-            <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
-          </Card>
-        ) : (
-          <div className="hidden lg:block" />
-        )}
-      </div>
+            <div className="flex items-start justify-between gap-3">
+              <CardTitle
+                title="Marge BoursoBank"
+                caption={anticipating ? `Prévisible en fin de mois, relevés au ${formatShortDate(lastStatement)}` : 'Ce qui reste du mois'}
+              />
+              <Hint label="la marge">
+                Ce qui reste sur le compte courant une fois passés le salaire, les dépenses prévues,
+                l'épargne et le virement vers Trade Republic. Chaque dépense imprévue l'entame ; elle
+                est prévue à {formatEur(cushion.target)} ce mois-ci.
+              </Hint>
+            </div>
+            <Amount cents={margin} className={cn('block text-3xl font-medium', margin < 0 && 'text-loss')} />
 
-      <section>
-        <div className="mb-2 flex items-baseline justify-between gap-3">
-          <h2 className="text-sm font-medium">Dépenses par catégorie</h2>
-          {averages.size > 0 && (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="h-2.5 w-0.5 rounded-full bg-muted-foreground" aria-hidden />
-              moyenne des mois précédents
-            </p>
+            {anticipating && (
+              // La cascade explique l'écart entre le compte aujourd'hui et la marge annoncée.
+              <dl className="space-y-1.5 border-t pt-2.5 text-xs">
+                <Step label="Marge à ce jour" value={cushion.left} />
+                {salaryToCome > 0 && <Step label="Salaire attendu" value={salaryToCome} sign />}
+                {toCome.map((x) => (
+                  <Step key={x.id} label={`${x.name}, pas encore passé`} value={-x.amount} sign />
+                ))}
+              </dl>
+            )}
+
+            {margin < 0 && (
+              <p className="flex items-start gap-2 text-xs text-loss">
+                <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+                Marge dépassée de {formatEur(-margin)} : le compte courant finit le mois à découvert.
+              </p>
+            )}
+
+            <div className="grid gap-2 border-t pt-2.5">
+              <RowButton onClick={() => openDrill('Imprévus BoursoBank', cushion.unplanned)}>
+                <span>
+                  <span className="num">{cushion.unplanned.length}</span> imprévu{cushion.unplanned.length > 1 ? 's' : ''}
+                </span>
+                <Amount cents={cushion.unplannedNet} sign />
+              </RowButton>
+              {b.exceptional.transactions.length > 0 && (
+                <RowButton onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
+                  <span>Exceptionnelles, hors budget</span>
+                  <Amount cents={b.exceptional.total} sign tone="muted" />
+                </RowButton>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="flex items-center gap-1 text-muted-foreground">
+                Marge cumulée
+                <Hint label="la marge cumulée">
+                  La somme des marges de chaque mois depuis {startLabel} : ce que le compte courant a
+                  mis de côté, ou perdu, en plus du budget.
+                </Hint>
+              </span>
+              {cushion.cumulative === null ? (
+                <span className="text-muted-foreground">dès {startLabel}</span>
+              ) : (
+                <Amount cents={cushion.cumulative} className={cn('text-sm', cushion.cumulative < 0 && 'text-loss')} />
+              )}
+            </div>
+          </Card>
+
+          {trend.length >= 2 ? (
+            <Card>
+              <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles ; appuyez sur un mois pour l'afficher" />
+              <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
+            </Card>
+          ) : (
+            <div className="hidden lg:block" />
           )}
         </div>
-        <ul className="divide-y rounded-xl border bg-card">
-          {categories.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                onClick={() => openDrill(c.name, c.transactions)}
-                className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent sm:grid-cols-[minmax(0,13rem)_1fr_auto]"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <CategoryIcon category={settings.categories.find((x) => x.id === c.id)} />
-                  <span className="truncate">{c.name}</span>
-                  <span className="num text-xs text-muted-foreground">{c.transactions.length}</span>
-                </span>
-                {/* Sur téléphone, la barre passe sous le nom, sur toute la largeur. */}
-                <span className="relative col-span-2 row-start-2 h-1 rounded-full bg-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1">
-                  <span
-                    className="block h-full rounded-full bg-foreground"
-                    style={{ width: `${Math.max(c.actual / topCategory, 0) * 100}%` }}
-                  />
-                  {averages.has(c.id) && (
+
+        <section>
+          <div className="mb-2 flex items-baseline justify-between gap-3">
+            <h2 className="text-sm font-medium">Dépenses par catégorie</h2>
+            {averages.size > 0 && (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="h-2.5 w-0.5 rounded-full bg-muted-foreground" aria-hidden />
+                moyenne des mois précédents
+              </p>
+            )}
+          </div>
+          <ul className="divide-y rounded-xl border bg-card">
+            {categories.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => openDrill(c.name, c.transactions)}
+                  className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent sm:grid-cols-[minmax(0,13rem)_1fr_auto]"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <CategoryIcon category={settings.categories.find((x) => x.id === c.id)} />
+                    <span className="truncate">{c.name}</span>
+                    <span className="num text-xs text-muted-foreground">{c.transactions.length}</span>
+                  </span>
+                  {/* Sur téléphone, la barre passe sous le nom, sur toute la largeur. */}
+                  <span className="relative col-span-2 row-start-2 h-1 rounded-full bg-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1">
                     <span
-                      className="absolute -top-1 h-3 w-0.5 -translate-x-1/2 rounded-full bg-muted-foreground"
-                      style={{ left: `${Math.max(averages.get(c.id)! / topCategory, 0) * 100}%` }}
-                      aria-hidden
+                      className="block h-full rounded-full bg-foreground"
+                      style={{ width: `${Math.max(c.actual / topCategory, 0) * 100}%` }}
                     />
-                  )}
-                </span>
-                <span className="w-28 text-right">
-                  <Amount cents={c.actual} />
-                  {/* Un mois en cours n'est pas comparable à des mois complets : seul le repère reste. */}
-                  {!live && <Versus actual={c.actual - (c.exceptional ?? 0)} average={averages.get(c.id)} />}
-                  {c.exceptional ? (
-                    <span className="block text-[11px] text-warn">
-                      dont <Amount cents={c.exceptional} /> except.
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            </li>
-          ))}
-          {b.categories.length > TOP_CATEGORIES && (
-            <li>
-              <MoreButton open={allCategories} onClick={() => setAllCategories((v) => !v)}>
-                {allCategories ? 'Moins de catégories' : `Voir les ${b.categories.length} catégories`}
-              </MoreButton>
-            </li>
-          )}
-        </ul>
-      </section>
+                    {averages.has(c.id) && (
+                      <span
+                        className="absolute -top-1 h-3 w-0.5 -translate-x-1/2 rounded-full bg-muted-foreground"
+                        style={{ left: `${Math.max(averages.get(c.id)! / topCategory, 0) * 100}%` }}
+                        aria-hidden
+                      />
+                    )}
+                  </span>
+                  <span className="w-28 text-right">
+                    <Amount cents={c.actual} />
+                    {/* Un mois en cours n'est pas comparable à des mois complets : seul le repère reste. */}
+                    {!live && <Versus actual={c.actual - (c.exceptional ?? 0)} average={averages.get(c.id)} />}
+                    {c.exceptional ? (
+                      <span className="block text-[11px] text-warn">
+                        dont <Amount cents={c.exceptional} /> except.
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {b.categories.length > TOP_CATEGORIES && (
+              <li>
+                <MoreButton open={allCategories} onClick={() => setAllCategories((v) => !v)}>
+                  {allCategories ? 'Moins de catégories' : `Voir les ${b.categories.length} catégories`}
+                </MoreButton>
+              </li>
+            )}
+          </ul>
+        </section>
 
-      <section>
-        <h2 className="mb-2 text-sm font-medium">Réel et prévu</h2>
-        <ul className="divide-y rounded-xl border bg-card">
-          {activeLines.map((line) => (
-            <LineRow
-              key={line.id}
-              line={line}
-              // Pas encore passé : un écart ici serait une fausse économie.
-              upcoming={toCome.some((x) => x.id === line.id) || (line.id === 'salary' && salaryToCome > 0)}
-              onOpen={() => openDrill(line.name, line.transactions)}
-            />
-          ))}
-          {idleLines.length > 0 && (
-            <li>
-              <MoreButton open={quietLines} onClick={() => setQuietLines((v) => !v)}>
-                {idleLines.length} poste{idleLines.length > 1 ? 's' : ''} sans prévu ni mouvement
-              </MoreButton>
-              {quietLines && (
-                <p className="px-4 pb-3 text-xs text-muted-foreground">
-                  {idleLines.map((l) => l.name).join(', ')}
-                </p>
-              )}
-            </li>
-          )}
-        </ul>
-      </section>
+        <section>
+          <h2 className="mb-2 text-sm font-medium">Réel et prévu</h2>
+          <ul className="divide-y rounded-xl border bg-card">
+            {activeLines.map((line) => (
+              <LineRow
+                key={line.id}
+                line={line}
+                // Pas encore passé : un écart ici serait une fausse économie.
+                upcoming={toCome.some((x) => x.id === line.id) || (line.id === 'salary' && salaryToCome > 0)}
+                onOpen={() => openDrill(line.name, line.transactions)}
+              />
+            ))}
+            {idleLines.length > 0 && (
+              <li>
+                <MoreButton open={quietLines} onClick={() => setQuietLines((v) => !v)}>
+                  {idleLines.length} poste{idleLines.length > 1 ? 's' : ''} sans prévu ni mouvement
+                </MoreButton>
+                {quietLines && (
+                  <p className="px-4 pb-3 text-xs text-muted-foreground">
+                    {idleLines.map((l) => l.name).join(', ')}
+                  </p>
+                )}
+              </li>
+            )}
+          </ul>
+        </section>
 
-      <DrillSheet drill={drill} open={drillOpen} onClose={() => setDrillOpen(false)} />
-    </div>
+        <DrillSheet drill={drill} open={drillOpen} onClose={() => setDrillOpen(false)} />
+      </div>
+    </SwipeTabs>
   )
 }
 
@@ -549,4 +538,19 @@ function Bar({ value, max, bare }: { value: number; max: number; bare?: boolean 
 /** Étincelle en violet : la tâche revient à l'IA. */
 function AiSparkles({ className }: { className?: string }) {
   return <Sparkles className={cn(className, 'text-ai')} />
+}
+
+/**
+ * Libellés des onglets de mois : « Mars », avec l'année en janvier et sur le plus ancien pour
+ * se repérer dans le temps (« Janv. 2026 »).
+ */
+function monthTabs(months: string[]): { id: string; label: string }[] {
+  return months.map((m, i) => {
+    const [y, mo] = m.split('-').map(Number)
+    const date = new Date(Date.UTC(y, mo - 1, 1))
+    const withYear = mo === 1 || i === 0
+    const name = new Intl.DateTimeFormat('fr-FR', { month: withYear ? 'short' : 'long', timeZone: 'UTC' }).format(date)
+    const label = name.charAt(0).toUpperCase() + name.slice(1)
+    return { id: m, label: withYear ? `${label} ${y}` : label }
+  })
 }
