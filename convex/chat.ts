@@ -114,7 +114,7 @@ export const ask = httpAction(async (ctx, request) => {
         const title = typeof args.titre === 'string' && args.titre.trim() ? args.titre.trim() : 'Sélection'
         const numbers = [...new Set((Array.isArray(args.numeros) ? args.numeros : []).map(Number))]
         const unknown = numbers.filter((n) => !rows[n - 1])
-        const selection = { title, rows: numbers.flatMap((n) => rows[n - 1] ?? []) }
+        const selection = { title, rows: numbers.flatMap((n) => rows[n - 1] ?? []), shown: args.afficher !== false }
         const ids = new Set(selection.rows.map((r) => r.id))
         for (const [key, previous] of selections) {
           const shared = previous.rows.filter((r) => ids.has(r.id)).length
@@ -133,7 +133,7 @@ export const ask = httpAction(async (ctx, request) => {
           await stream(classify)
         }
         // Les opérations retenues s'affichent sous la réponse, d'après les données et non le modèle.
-        for (const selection of selections.values()) if (selection.rows.length) emit(selectionBlock(selection))
+        for (const selection of selections.values()) if (selection.shown && selection.rows.length) emit(selectionBlock(selection))
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await writer.write(encoder.encode(answer ? `\n\n[${message}]` : message))

@@ -16,7 +16,7 @@ const euros = (cents: number) => Math.round(cents) / 100
 export const SELECTION_TOOL = {
   name: 'selectionner_operations',
   description:
-    "Retient un ensemble d'opérations (par leur numéro #) et renvoie les chiffres exacts calculés par l'application : nombre, total, moyenne, répartition par jour de la semaine, par mois et par libellé, et le libellé de chaque opération retenue pour vérification. L'application affiche ensuite ces opérations à l'utilisateur sous forme de liste. À appeler avant de citer le moindre chiffre sur un ensemble d'opérations que tu as choisi toi-même.",
+    "Retient un ensemble d'opérations (par leur numéro #) et renvoie les chiffres exacts calculés par l'application : nombre, total, moyenne, répartition par jour de la semaine, par mois et par libellé, et le libellé de chaque opération retenue pour vérification. Si afficher vaut true, l'application montre ces opérations sous la réponse. À appeler avant de citer un chiffre sur des opérations que tu as choisies toi-même.",
   parameters: {
     type: 'OBJECT',
     properties: {
@@ -26,14 +26,20 @@ export const SELECTION_TOOL = {
         items: { type: 'INTEGER' },
         description: 'Numéros # des opérations retenues, tels qu’écrits dans la première colonne.',
       },
+      afficher: {
+        type: 'BOOLEAN',
+        description: "true pour montrer la liste de ces opérations sous la réponse, false pour un calcul intermédiaire.",
+      },
     },
-    required: ['titre', 'numeros'],
+    required: ['titre', 'numeros', 'afficher'],
   },
 } as const
 
 export interface Selection {
   title: string
   rows: SelectionRow[]
+  /** Liste montrée sous la réponse. */
+  shown?: boolean
 }
 
 /** Chiffres exacts d'une sélection, renvoyés au modèle. */
