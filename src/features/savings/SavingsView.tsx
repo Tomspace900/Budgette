@@ -25,7 +25,7 @@ export function SavingsView({ month }: { month: string }) {
   // dernier mois importé.
   const current = todayIso().slice(0, 7)
   const targets = targetsFor(settings, current > month ? current : month)
-  const { annualRate, years, peaValue } = settings.projection
+  const { annualRate, years, peaValue, peaOpening = 0 } = settings.projection
 
   const { b, invested, pending, startMonth, projection } = usePeaProjection(month)
   const dca = targets.dca
@@ -37,7 +37,10 @@ export function SavingsView({ month }: { month: string }) {
     [transactions],
   )
 
-  const history = useMemo(() => savingsHistory(transactions, closingBalances), [transactions, closingBalances])
+  const history = useMemo(
+    () => savingsHistory(transactions, closingBalances, peaOpening),
+    [transactions, closingBalances, peaOpening],
+  )
   const latest = history.at(-1)
   const points = projection(dca, years)
   const end = points.at(-1)!
@@ -52,7 +55,7 @@ export function SavingsView({ month }: { month: string }) {
       {latest && (
         <Card
           title="Épargne aujourd'hui"
-          caption="D'après les relevés : solde du Livret A et sommes versées sur le PEA, hors plus-values"
+          caption="Solde du Livret A et sommes versées sur le PEA, hors plus-values"
         >
           <Amount cents={(latest.livret ?? 0) + latest.pea} className="block text-4xl font-medium sm:text-5xl" />
           {history.length >= 2 && <SavingsHistoryChart data={history} />}
@@ -236,7 +239,14 @@ export function SavingsView({ month }: { month: string }) {
               </li>
             ))}
           </ol>
-          <Row label="Total investi sur le PEA d'après les relevés">
+          <Row label="Versé sur le PEA avant le premier relevé">
+            <MoneyInput
+              label="Versé sur le PEA avant le premier relevé"
+              value={peaOpening}
+              onChange={(v) => settings.setProjection({ peaOpening: v })}
+            />
+          </Row>
+          <Row label="Total investi sur le PEA">
             <Amount cents={invested} />
           </Row>
           <Row label="Saveback cumulé">
@@ -270,7 +280,7 @@ function Card({
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 text-xs">
+    <div className="flex items-center justify-between gap-3 text-xs">
       <span className="text-muted-foreground">{label}</span>
       <span className="text-sm">{children}</span>
     </div>

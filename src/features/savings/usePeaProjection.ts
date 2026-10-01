@@ -8,14 +8,14 @@ import { useSettings } from '@/store/settings'
 
 /**
  * Projection du PEA à partir du mois prochain : valeur actuelle (saisie, ou à défaut le total
- * investi d'après les relevés), versement mensuel, tranches restantes du Livret A. Partagée par
- * l'écran Épargne et la simulation du budget.
+ * investi, versements antérieurs aux relevés compris), versement mensuel, tranches restantes du
+ * Livret A. Partagée par l'écran Épargne et la simulation du budget.
  */
 export function usePeaProjection(month: string) {
   const transactions = useLedger((s) => s.transactions)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const settings = useSettings()
-  const { annualRate, peaValue } = settings.projection
+  const { annualRate, peaValue, peaOpening = 0 } = settings.projection
 
   const b = useMemo(
     () => computeMonth(transactions, month, settings, new Set(exceptionalIds)),
@@ -25,8 +25,8 @@ export function usePeaProjection(month: string) {
     () =>
       transactions
         .filter((t) => t.account === 'pea' && t.kind === 'trade')
-        .reduce((s, t) => s - t.amount - (t.fee ?? 0), 0),
-    [transactions],
+        .reduce((s, t) => s - t.amount - (t.fee ?? 0), peaOpening),
+    [transactions, peaOpening],
   )
   const startMonth = shiftMonth(todayIso().slice(0, 7), 1)
   const pending = b.tranches.filter((t) => !t.done)

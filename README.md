@@ -71,4 +71,4 @@ ne doivent pas écrire en production. Pour vérifier une branche, `pnpm dev` pui
 | `GEMINI_CHAT_MODEL`, `GEMINI_CLASSIFY_MODEL` | Facultatives, pour changer de modèle. |
 
 Changer de nom de domaine demande de mettre à jour `SITE_URL` et de recréer les clés d'accès
-(connexion par mot de passe, puis Réglages → Connexion).
+(connexion par mot de passe, puis Réglages → Compte).

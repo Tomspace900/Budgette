@@ -8,7 +8,7 @@ import { ConvexError, v } from 'convex/values'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { action, internalMutation, internalQuery, mutation, query } from './_generated/server'
-import { ownerId, relyingParty, requireOwner } from './lib'
+import { allowedOrigins, ownerId, relyingParty, requireOwner } from './lib'
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000
 const kind = v.union(v.literal('registration'), v.literal('authentication'))
@@ -90,11 +90,11 @@ export const finishRegistration = action({
     })
     if (!userId || !challenge) throw new ConvexError('La demande a expiré, recommencez.')
 
-    const { origin, rpID } = relyingParty()
+    const { rpID } = relyingParty()
     const { verified, registrationInfo } = await verifyRegistrationResponse({
       response: JSON.parse(response),
       expectedChallenge: challenge,
-      expectedOrigin: origin,
+      expectedOrigin: allowedOrigins(),
       expectedRPID: rpID,
       requireUserVerification: true,
     })
