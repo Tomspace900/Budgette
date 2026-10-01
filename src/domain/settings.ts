@@ -12,6 +12,12 @@ export interface Category {
   /** Icône et couleur choisies ; absentes, `categoryStyle` fournit celles par défaut. */
   icon?: string
   color?: string
+  /**
+   * Nature d'une catégorie choisie par l'utilisateur ; absente, une dépense. Dans une catégorie de
+   * revenu, une opération est un autre revenu (cadeau reçu, vente…), hors budget ; dans une
+   * catégorie de dépense, une opération positive est un remboursement qui vient en déduction.
+   */
+  nature?: 'expense' | 'income'
 }
 
 /**
@@ -130,7 +136,20 @@ const SYSTEM_CATEGORIES: Category[] = [
 ]
 
 export const isSystemCategory = (id: string) => id in SYSTEM_KINDS
-export const categoryKind = (id: string): CategoryKind => SYSTEM_KINDS[id] ?? 'expense'
+export function categoryKind(id: string, settings: Pick<Settings, 'categories'>): CategoryKind {
+  return SYSTEM_KINDS[id] ?? (settings.categories.find((c) => c.id === id)?.nature === 'income' ? 'income' : 'expense')
+}
+
+/**
+ * Autre revenu : une opération classée dans une catégorie de revenu, des intérêts ou du Saveback.
+ * Il compte dans l'épargne réelle, jamais dans la marge.
+ */
+export function isOtherIncome(t: Transaction, settings: Settings): boolean {
+  if (t.flow === 'internal' || t.isSalary) return false
+  if (t.bankType?.includes('SAVEBACK')) return true
+  const { categoryId } = resolveCategory(t, settings)
+  return categoryId === INTEREST || (!isSystemCategory(categoryId) && categoryKind(categoryId, settings) === 'income')
+}
 
 /**
  * Catégorie système d'une opération, ou `undefined` si c'est une dépense ou une recette à classer.
@@ -185,7 +204,10 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'health', name: 'Santé' },
     { id: 'finance', name: 'Banque et crédit' },
     { id: 'work', name: 'Dépenses pro' },
+    { id: 'giftsOut', name: 'Cadeaux offerts' },
     { id: FALLBACK, name: 'Divers', builtin: true },
+    { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
+    { id: 'otherIncome', name: 'Autres revenus', nature: 'income' },
     ...SYSTEM_CATEGORIES,
   ],
   planned: [

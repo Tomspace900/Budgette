@@ -44,6 +44,7 @@ export function classifySystem(allowNew: boolean): string {
   return `Tu classes les marchands des opérations bancaires françaises d'un particulier dans les catégories de son budget.
 Chaque ligne regroupe toutes les opérations d'un même marchand sur un mois : renvoie son "ref" et dans "category" l'identifiant exact d'une des catégories fournies, qui vaudra pour toutes ses opérations.
 Indices, du plus sûr au moins sûr : les marchands déjà classés par l'utilisateur (suis sa logique pour les marchands du même genre), le nom du marchand et ses libellés bruts, la catégorie que la banque lui donne ("banque", fiable sur le type de commerce mais avec sa propre nomenclature), le code marchand ("mcc", déclaré par le commerçant, parfois trompeur), le type d'opération et les montants.
+Une catégorie marquée (revenu) reçoit de l'argent qui n'est pas un remboursement : cadeau reçu, vente, prime. Un remboursement (achat retourné, part d'un repas, sécurité sociale) va dans la catégorie de la dépense remboursée.
 Les catégories existantes couvrent presque tous les cas : choisis toujours la plus proche, même imparfaite, plutôt que d'en inventer une.
 ${
   allowNew
@@ -116,7 +117,9 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
     .slice(0, EXAMPLES)
     .map((r) => `${r.merchant} → ${r.categoryId}`)
   return [
-    `Catégories : ${choosable(settings).map((c) => `${c.id} = ${c.name}`).join(' ; ')}`,
+    `Catégories : ${choosable(settings)
+      .map((c) => `${c.id} = ${c.name}${c.nature === 'income' ? ' (revenu)' : ''}`)
+      .join(' ; ')}`,
     ...(examples.length ? [`Marchands déjà classés par l'utilisateur : ${examples.join(' ; ')}`] : []),
     'Marchands à classer :',
     JSON.stringify(rows),

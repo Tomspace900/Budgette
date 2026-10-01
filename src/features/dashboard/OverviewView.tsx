@@ -98,7 +98,7 @@ export function OverviewView({
   // Un poste sans prévu ni réalisé n'apprend rien : replié sous la liste.
   const activeLines = b.lines.filter((l) => l.target !== 0 || l.actual !== 0)
   const idleLines = b.lines.filter((l) => l.target === 0 && l.actual === 0)
-  const { cushion } = b
+  const { cushion, realSavings: real } = b
   const lastStatement = imports.reduce((max, r) => (r.to > max ? r.to : max), '')
   // Tant que les relevés ne couvrent pas tout le mois, ce qui n'a pas encore été vu est attendu ;
   // un mois entièrement couvert affiche sa marge réelle.
@@ -203,14 +203,6 @@ export function OverviewView({
               </p>
             )}
 
-            {b.exceptional.transactions.length > 0 && (
-              <div className="grid gap-2 border-t pt-2.5">
-                <RowButton onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
-                  <span>Exceptionnelles, hors budget</span>
-                  <Amount cents={b.exceptional.total} sign tone="muted" />
-                </RowButton>
-              </div>
-            )}
             <div className="flex items-center justify-between gap-3 text-xs">
               <span className="text-muted-foreground">Marge cumulée</span>
               {cushion.cumulative === null ? (
@@ -224,15 +216,50 @@ export function OverviewView({
             </div>
           </Card>
 
-          {trend.length >= 2 ? (
-            <Card>
-              <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles" />
-              <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
-            </Card>
-          ) : (
-            <div className="hidden lg:block" />
-          )}
+          <Card>
+            <CardTitle title="Épargne réelle" caption={live ? 'À ce jour' : undefined} />
+            <div className="flex items-baseline justify-between gap-3">
+              <Amount cents={real.net} sign className={cn('text-3xl font-medium', real.net < 0 && 'text-loss')} />
+              {real.rate !== null && <Percent value={real.rate} />}
+            </div>
+            <dl className="space-y-1.5 border-t pt-2.5 text-xs">
+              <Step label="Salaire" value={real.salary} />
+              <Step label="Dépenses" value={-real.spent} sign />
+            </dl>
+            {(real.otherIncome.transactions.length > 0 || b.exceptional.transactions.length > 0) && (
+              <div className="grid gap-2 border-t pt-2.5">
+                {real.otherIncome.transactions.length > 0 && (
+                  <RowButton onClick={() => openDrill('Autres revenus', real.otherIncome.transactions)}>
+                    <span>Autres revenus, hors budget</span>
+                    <Amount cents={real.otherIncome.total} sign tone="auto" />
+                  </RowButton>
+                )}
+                {b.exceptional.transactions.length > 0 && (
+                  <RowButton onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
+                    <span>dont exceptionnelles, hors budget</span>
+                    <Amount cents={b.exceptional.total} sign tone="muted" />
+                  </RowButton>
+                )}
+              </div>
+            )}
+            {real.year && (
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <span className="text-muted-foreground">Depuis janvier</span>
+                <span className="flex items-baseline gap-2">
+                  <Amount cents={real.year.net} sign className={cn('text-sm', real.year.net < 0 && 'text-loss')} />
+                  {real.year.rate !== null && <Percent value={real.year.rate} />}
+                </span>
+              </div>
+            )}
+          </Card>
         </div>
+
+        {trend.length >= 2 && (
+          <Card>
+            <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles" />
+            <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
+          </Card>
+        )}
 
         <section>
           <div className="mb-2 flex items-baseline justify-between gap-3">
@@ -451,6 +478,15 @@ function Versus({ actual, average }: { actual: number; average: number | undefin
       <Icon className="size-3" aria-hidden />
       <span className="num">{Math.round(Math.abs(ratio) * 100)} %</span>
       <span className="sr-only">{up ? 'de plus' : 'de moins'} que la moyenne</span>
+    </span>
+  )
+}
+
+/** Part des revenus épargnée. */
+function Percent({ value }: { value: number }) {
+  return (
+    <span className={cn('num text-xs', value < 0 ? 'text-loss' : 'text-muted-foreground')}>
+      {Math.round(value * 100)} %
     </span>
   )
 }

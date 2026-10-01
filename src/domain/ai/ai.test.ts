@@ -92,6 +92,7 @@ describe('classification', () => {
     expect(prompt).toContain('"ref":"m0"')
     expect(prompt).toContain('"montants":[-46.89]')
     expect(prompt).toContain('outings = Restos et sorties')
+    expect(prompt).toContain('giftsIn = Cadeaux reçus (revenu)')
     expect(prompt).not.toContain('Loyer')
     expect(prompt).not.toContain('"id"')
   })
