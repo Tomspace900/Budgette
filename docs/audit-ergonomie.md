@@ -374,11 +374,79 @@ Chaque lot se livre seul, sur le modèle de `docs/plan-retours.md`.
 Si tu ne fais que deux lots, fais **1 et 2** : ce sont eux qui changent le plus la sensation
 d'usage pour le moins de code.
 
-## 10. Points à trancher
+## 10. Décisions (1er octobre 2026)
 
-1. **Import** : bouton d'en-tête + rappel (ma recommandation) ou uniquement dans Réglages → Données
-   (ta proposition) ?
-2. **Chat copilote** : volet global depuis l'en-tête, ou garder un onglet ?
-3. **Simulateur « Et si… »** : le fondre dans Réglages → Budget, ou le garder dans Épargne ?
-4. **Flux internes** : masqués par défaut dans Opérations ?
-5. **Vocabulaire** : « coussin » ou « marge du compte courant » ?
+Ces décisions priment sur les propositions des sections précédentes quand elles les contredisent.
+
+### 10.1 Deux usages, deux navigations
+
+L'import se fait toujours depuis un ordinateur. On en tire un principe général : **l'ordinateur
+sert à administrer, le téléphone à consulter et à classer.**
+
+| | Ordinateur (barre latérale, `md` et plus) | Téléphone (barre basse) |
+| --- | --- | --- |
+| Mois | onglet | onglet |
+| Opérations | onglet | onglet |
+| Épargne | onglet | onglet |
+| Import | **onglet** | Réglages → Données (historique, sauvegarde) |
+| Réglages | onglet | onglet |
+
+Une barre latérale supporte cinq entrées sans problème : la limite de 4 ou 5 vaut pour la barre
+basse. Le même principe s'applique ailleurs :
+
+- **Téléphone seulement allégé** : édition des règles (liste en lecture, édition en feuille),
+  sauvegarde, restauration et export (dans Réglages → Données, pas en évidence).
+- **Ordinateur seulement** : glisser-déposer et raccourcis clavier (déjà le cas).
+- **Premier lancement sur téléphone**, sans aucune opération : l'écran Import actuel n'y sert à
+  rien. Il faut un écran qui dit « Importez vos relevés depuis un ordinateur sur <adresse> », au
+  lieu d'une zone de dépôt.
+- Risque à surveiller : deux navigations différentes demandent de tester les deux tailles à
+  chaque lot. Un seul tableau de définition (`NAV` avec un champ `mobile: boolean`) suffit à
+  l'éviter.
+
+### 10.2 Une seule barre : rechercher ou demander
+
+Le chat fusionne avec la palette ⌘K. C'est un schéma éprouvé (Raycast, Linear, Notion), mais il
+faut traiter trois difficultés :
+
+1. **L'intention est ambiguë.** « courses » est une recherche, « pourquoi j'ai dépensé autant en
+   courses ? » est une question. Règle proposée : la liste montre commandes et opérations ; la
+   dernière entrée est toujours « Demander au copilote : « … » » (raccourci `Tab` ou `⌘Entrée`).
+   Si le texte finit par « ? » ou commence par un mot interrogatif (pourquoi, combien, où,
+   comment, est-ce que…), cette entrée passe **en premier** et devient l'action d'`Entrée`.
+2. **Coût et confidentialité.** Chaque question envoie le mois à Google. L'envoi ne se fait donc
+   que sur action explicite, jamais pendant la frappe, et l'entrée le rappelle discrètement
+   (icône ✦ violette, couleur déjà réservée à l'IA).
+3. **La conversation a besoin de place.** Une fois la question envoyée, la palette s'agrandit en
+   vue de conversation (même fenêtre, hauteur max, plein écran sur téléphone). `Échap` ou retour
+   revient à la recherche. Une entrée « Reprendre la conversation » apparaît quand la palette
+   s'ouvre vide et qu'un historique existe.
+
+Sur téléphone, la loupe de l'en-tête ouvre cette même barre, avec le texte indicatif
+« Rechercher ou demander… ». L'onglet Copilote disparaît ; le classement Gemini va dans
+Opérations (filtre « À classer »), la connexion Gemini dans Réglages → Compte.
+
+### 10.3 Autres décisions
+
+- **« Et si… »** quitte Épargne et devient le mode simulation de Réglages → Budget (§ 4.2).
+- **Virements internes masqués par défaut** dans Opérations, affichables par un interrupteur.
+- **« Coussin » est remplacé par un mot court.** Proposition : **« Marge »** (« Marge du mois »,
+  « Marge cumulée » à la place de « Réserve cumulée »). Écartés : « Reste », déjà pris par
+  « Reste pour courses et sorties » ; « Réserve », qui fait penser à l'épargne ; « Disponible »,
+  qui fait penser au solde bancaire.
+- **Contrôle de cohérence des imports.** Demande : le supprimer. Réserve : il ne vérifie pas que
+  la banque a tout exporté, il vérifie que **notre lecteur de CSV** a bien lu les montants
+  (séparateur décimal, ligne coupée, format changé par la banque). C'est le seul garde-fou contre
+  un changement de format qui fausserait les montants sans rien dire, et son calcul ne coûte
+  rien. Proposition : **supprimer tout l'affichage en cas de succès**, n'afficher qu'un
+  avertissement si les soldes ne concordent pas. Si l'avertissement n'apparaît jamais en
+  quelques mois, le supprimer pour de bon.
+
+### 10.4 Plan révisé
+
+| Lot | Contenu |
+| --- | --- |
+| **1. Corrections rapides** | Inchangé, plus : affichage du contrôle de cohérence réduit à l'avertissement, « coussin » → « marge » partout (interface, copilote, export) |
+| **2. Navigation** | 4 onglets sur téléphone, 5 sur ordinateur (Import gardé) ; Réglages → Données ; sélecteur de mois retiré d'Épargne et Réglages ; écran de premier lancement sur téléphone |
+| **2 bis. Barre unique** | Fusion palette + chat ; classement Gemini dans Opérations ; connexion Gemini dans Réglages → Compte ; suppression de l'onglet Copilote |
+| **3 à 7** | Inchangés ; le lot 3 masque les flux internes par défaut, le lot 6 accueille « Et si… » |
