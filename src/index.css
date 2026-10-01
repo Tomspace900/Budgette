@@ -165,6 +165,32 @@
     letter-spacing: -0.025em;
 }
 
+/* Pastille de l'onglet actif : une largeur d'onglet, décalée de `--tab` onglets, et suivant
+   le doigt (`--swipe`) pendant un balayage. Le ressort final dépasse à peine. */
+.tab-indicator {
+    width: calc(100% / var(--tabs));
+    height: 100%;
+    transform: translateX(calc((var(--tab) - var(--swipe, 0)) * 100%));
+    transition: transform 420ms cubic-bezier(0.32, 1.32, 0.52, 1);
+}
+[data-swiping] .tab-indicator {
+    transition: none;
+}
+@media (min-width: 768px) {
+    .tab-indicator {
+        width: 100%;
+        height: 2.25rem;
+        /* Un onglet (h-9) plus l'écart entre deux (gap-1). */
+        transform: translateY(calc(var(--tab) * 2.5rem));
+        transition-duration: 360ms;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .tab-indicator {
+        transition-duration: 1ms;
+    }
+}
+
 /* Mode discret : les montants restent en place mais deviennent illisibles. */
 .discreet .amount {
     filter: blur(7px);

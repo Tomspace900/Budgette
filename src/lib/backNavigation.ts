@@ -5,6 +5,9 @@
  *
  * Principe : l'historique contient au plus `[accueil, écran]`, plus une entrée par volet
  * ouvert. Tout passe par cette pile, y compris les fermetures faites autrement qu'au geste.
+ *
+ * Chaque écran a son adresse (`/operations`…) : un rechargement ou un lien rouvre le même écran,
+ * avec l'accueil glissé en dessous pour que le retour y mène toujours.
  */
 
 interface State {
@@ -16,10 +19,11 @@ interface State {
 export interface HistoryHost {
   history: {
     readonly state: unknown
-    pushState(state: unknown, unused: string): void
-    replaceState(state: unknown, unused: string): void
+    pushState(state: unknown, unused: string, url?: string): void
+    replaceState(state: unknown, unused: string, url?: string): void
     back(): void
   }
+  location: { readonly pathname: string; readonly search: string }
   addEventListener(type: 'popstate', listener: (event: { state: unknown }) => void): void
 }
 
@@ -31,9 +35,20 @@ export interface BackNavigation<V extends string> {
   onChange(listener: (view: V) => void): () => void
   /** Déclare un volet ouvert ; `close` est appelé si le geste retour doit le fermer. */
   openOverlay(close: () => void): { dismiss(): void }
+  /** Partie de l'écran gardée dans l'adresse, comme l'onglet de Réglages (`/reglages/regles`). */
+  section(): string | undefined
+  setSection(section: string | undefined): void
 }
 
-export function createBackNavigation<V extends string>(host: HistoryHost, home: V): BackNavigation<V> {
+/**
+ * `paths` donne l'adresse de chaque écran (`/` pour l'accueil) ; sans elle, l'adresse ne bouge
+ * pas. La requête (`?demo`) est conservée.
+ */
+export function createBackNavigation<V extends string>(
+  host: HistoryHost,
+  home: V,
+  paths?: Record<V, string>,
+): BackNavigation<V> {
   const state = () => (host.history.state ?? {}) as State
   const listeners = new Set<(view: V) => void>()
   const overlays = new Map<number, () => void>()
@@ -53,7 +68,33 @@ export function createBackNavigation<V extends string>(host: HistoryHost, home: 
   }
   const notify = (view: V) => listeners.forEach((listener) => listener(view))
 
-  host.history.replaceState({ view: home }, '')
+  const url = (view: V, section?: string) => {
+    if (!paths) return undefined
+    const path = section ? `${paths[view].replace(/\/$/, '')}/${section}` : paths[view]
+    return path + host.location.search
+  }
+  /** L'écran à l'adresse `pathname` et la partie qui suit éventuellement la sienne. */
+  const parse = (pathname: string): { view: V; section?: string } | undefined => {
+    if (!paths) return undefined
+    for (const [view, path] of Object.entries(paths) as [V, string][]) {
+      if (pathname === path) return { view }
+      if (path !== '/' && pathname.startsWith(`${path}/`)) {
+        return { view, section: pathname.slice(path.length + 1) || undefined }
+      }
+    }
+    return undefined
+  }
+
+  const opened = parse(host.location.pathname)
+  if (opened && state().view === opened.view) {
+    // Rechargement : l'historique de l'app est intact, mais un volet ouvert ne l'est plus.
+    if (state().overlay) host.history.replaceState({ view: opened.view }, '')
+  } else {
+    host.history.replaceState({ view: home }, '', url(home))
+    if (opened && opened.view !== home) {
+      host.history.pushState({ view: opened.view }, '', url(opened.view, opened.section))
+    }
+  }
 
   host.addEventListener('popstate', (event) => {
     const next = (event.state ?? {}) as State
@@ -90,8 +131,8 @@ export function createBackNavigation<V extends string>(host: HistoryHost, home: 
         if (view === current) return
         // L'accueil est toujours juste en dessous : y revenir, c'est dépiler.
         if (view === home) return back()
-        if (current === home) host.history.pushState({ view }, '')
-        else host.history.replaceState({ view }, '')
+        if (current === home) host.history.pushState({ view }, '', url(view))
+        else host.history.replaceState({ view }, '', url(view))
         notify(view)
       })
     },
@@ -120,6 +161,15 @@ export function createBackNavigation<V extends string>(host: HistoryHost, home: 
           back()
         },
       }
+    },
+
+    section: () => parse(host.location.pathname)?.section,
+
+    setSection(section) {
+      whenSettled(() => {
+        const view = (state().view as V | undefined) ?? home
+        host.history.replaceState(host.history.state, '', url(view, section))
+      })
     },
   }
 }
