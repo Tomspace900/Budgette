@@ -6,7 +6,13 @@ import { flushSync } from 'react-dom'
  * part du côté du geste ; au premier ou au dernier onglet, il résiste comme un élastique.
  * Pendant le geste, `--swipe` (de -1 à 1, positif vers la droite) est posé sur `root` pour que
  * la barre d'onglets suive aussi, et `data-swiping` y coupe ses transitions.
+ *
+ * Des onglets imbriqués (ceux des Réglages) gardent le geste quand ils ont un voisin dans ce
+ * sens ; à leur premier ou dernier onglet, ils le laissent aux onglets principaux.
  */
+
+/** Gestes déjà pris par des onglets imbriqués : les onglets principaux les ignorent. */
+const claimed = new WeakSet<Event>()
 
 /** Sens du changement d'onglet : -1 vers celui de gauche, 1 vers celui de droite. */
 export type Step = -1 | 1
@@ -32,7 +38,10 @@ export function swipeStep(dx: number, velocity: number, width: number): Step | 0
 /** Ce qui défile déjà à l'horizontale ou suit le doigt (graphiques) garde le geste pour lui. */
 function ownsGesture(target: EventTarget | null, area: HTMLElement): boolean {
   for (let el = target instanceof Element ? target : null; el && el !== area; el = el.parentElement) {
-    if (el.matches('input, textarea, select, [data-no-swipe]')) return true
+    // Un champ non sélectionné laisse passer le balayage : sinon un écran rempli de montants
+    // (le Budget) ne se balaierait presque nulle part. Un curseur, lui, glisse toujours.
+    if (el.matches('input[type="range"], textarea, select, [data-no-swipe]')) return true
+    if (el.matches('input') && el === document.activeElement) return true
     const style = getComputedStyle(el)
     if (style.touchAction === 'none' || style.touchAction.startsWith('pan-x')) return true
     if (/auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth) return true
@@ -70,6 +79,10 @@ interface Options {
   canGo: (step: Step) => boolean
   /** Change d'onglet ; appelé de façon synchrone pour enchaîner sans saut. */
   go: (step: Step) => void
+  /** Onglets imbriqués dans d'autres : voir plus haut. */
+  nested?: boolean
+  /** Avancement du geste, comme `--swipe`, pour une pastille placée en JavaScript. */
+  onProgress?: (progress: number) => void
 }
 
 export function useSwipeTabs(options: Options): void {
@@ -95,14 +108,17 @@ export function useSwipeTabs(options: Options): void {
 
     const content = () => latest.current.content.current
     const root = () => latest.current.root.current
-    const setProgress = (dx: number, width: number) => {
-      root()?.style.setProperty('--swipe', String(dx / width))
+    const setProgress = (progress: number) => {
+      root()?.style.setProperty('--swipe', String(progress))
+      latest.current.onProgress?.(progress)
     }
     const release = () => {
       const r = root()
-      if (!r) return
-      delete r.dataset.swiping
-      r.style.removeProperty('--swipe')
+      if (r) {
+        delete r.dataset.swiping
+        r.style.removeProperty('--swipe')
+      }
+      latest.current.onProgress?.(0)
     }
     const place = (el: HTMLElement, dx: number, width: number) => {
       el.style.transform = `translateX(${dx}px)`
@@ -142,6 +158,17 @@ export function useSwipeTabs(options: Options): void {
           gesture = null
           return
         }
+        // Les onglets imbriqués, servis en premier, prennent le geste s'ils ont où aller.
+        if (latest.current.nested) {
+          if (!latest.current.canGo(dx > 0 ? -1 : 1)) {
+            gesture = null
+            return
+          }
+          claimed.add(e)
+        } else if (claimed.has(e)) {
+          gesture = null
+          return
+        }
         area.setPointerCapture(e.pointerId)
         const r = root()
         if (r) r.dataset.swiping = ''
@@ -155,7 +182,7 @@ export function useSwipeTabs(options: Options): void {
       gesture.dx = latest.current.canGo(step) ? raw : rubberBand(raw, width)
       gesture.samples = [...gesture.samples.slice(-4), { x: e.clientX, t: e.timeStamp }]
       place(el, gesture.dx, width)
-      setProgress(gesture.dx, width)
+      setProgress(gesture.dx / width)
     }
 
     const onEnd = (e: PointerEvent) => {
@@ -181,6 +208,11 @@ export function useSwipeTabs(options: Options): void {
         running.onfinish = running.oncancel = () => (running = null)
         return
       }
+      // La pastille file dès maintenant vers l'onglet visé, avec sa transition : quand l'onglet
+      // change, sa position calculée reste la même et elle ne saute pas.
+      const r = root()
+      if (r) delete r.dataset.swiping
+      setProgress(-step)
       // Le reste du trajet, d'autant plus court que le doigt allait vite.
       const remaining = width - Math.abs(dx)
       const duration = Math.max(90, Math.min(220, Math.abs(velocity) > 0.1 ? remaining / Math.abs(velocity) : 220))
