@@ -53,9 +53,12 @@ export interface Rule {
 /** Cibles mensuelles en centimes. */
 export interface Targets {
   salary: number
-  /** Enveloppe carte Trade Republic. */
+  /**
+   * Budget quotidien : les dépenses ni prévues ni exceptionnelles, quel que soit le compte qui
+   * paie. Il est viré chaque mois sur la carte Trade Republic.
+   */
   envelope: number
-  /** Part de l'enveloppe prévue pour les courses ; le reste va à tout ce qui n'en est pas. */
+  /** Part du budget quotidien prévue pour les courses ; le reste va à tout ce qui n'en est pas. */
   envelopeGroceries: number
   dca: number
   livretProvision: number
@@ -100,7 +103,7 @@ export type StoredSettings = Omit<Settings, 'assignments' | 'plannedLinks'>
 /** Rattachement manuel qui détache une opération de toute dépense prévue. */
 export const NOT_PLANNED = ''
 
-/** Catégorie des courses : sa part carte se mesure à la cible « courses » de l'enveloppe. */
+/** Catégorie des courses : sa part du budget quotidien se mesure à la cible « courses ». */
 export const GROCERIES = 'daily'
 /** Catégorie de repli quand rien ne classe l'opération. */
 export const FALLBACK = 'misc'
@@ -158,11 +161,6 @@ const plannedRule = (plannedId: string, categoryId: string, contains: string): R
 })
 const keywords = (categoryId: string, words: string[]): Rule[] =>
   words.map((contains) => ({ id: `r-${categoryId}-${slug(contains)}`, categoryId, contains }))
-const merchants = (categoryId: string, mcc: string[]): Rule => ({
-  id: `r-${categoryId}-mcc`,
-  categoryId,
-  mcc,
-})
 function slug(text: string): string {
   // Le point est conservé : « MAIF » et « M.A.I.F » doivent donner deux identifiants distincts.
   return text.toLowerCase().replace(/[^a-z0-9.]+/g, '')
@@ -202,7 +200,9 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'insurance', name: 'Assurance habitation' },
   ],
   rules: [
-    // Dépenses prévues. Le loyer et le crédit dépendent d'un bénéficiaire : à régler soi-même.
+    // Dépenses prévues : seules les règles peuvent rattacher une opération à l'une d'elles. Le
+    // loyer et le crédit dépendent d'un bénéficiaire : à régler soi-même. Le classement des
+    // autres marchands revient à Gemini puis à la mémoire des marchands validés.
     ...['MAX JEUNE', 'NAVIGO'].map((word) => plannedRule('commute', 'transport', word)),
     ...['EDF', 'ENGIE', 'TOTALENERGIES'].map((word) => plannedRule('gas', 'housing', word)),
     ...['BOUYGUES', 'ORANGE', 'SFR', 'FREE MOBILE'].map((word) => plannedRule('telecom', 'subscriptions', word)),
@@ -210,24 +210,8 @@ export const DEFAULT_SETTINGS: Settings = {
       plannedRule('tech', 'subscriptions', word),
     ),
     ...['MAIF', 'M.A.I.F', 'MACIF', 'MATMUT'].map((word) => plannedRule('insurance', 'housing', word)),
-    // Enseignes courantes. L'ordre compte : « Pluxee*MONOPRIX » est une course, pas un resto.
-    ...keywords('subscriptions', ['AMAZON PRIME', 'NETFLIX', 'SPOTIFY', 'ICLOUD']),
-    ...keywords(GROCERIES, ['MONOPRIX', 'U EXPRESS', 'CARREFOUR', 'LIDL', 'AUCHAN', 'LECLERC', 'FRANPRIX']),
-    ...keywords('outings', ['UBER *EATS', 'DELIVEROO', 'PLUXEE', 'NEWREST', 'MCDONALD', 'BURGER KING']),
-    ...keywords('housing', ['IKEA', 'MATHON', 'LEROY MERLIN', 'CASTORAMA']),
-    ...keywords('shopping', ['AMAZON', 'PAYPAL', 'XIAOMI', 'FNAC', 'UNIQLO', 'RITUALS', 'ZARA', 'DECATHLON']),
-    ...keywords('travel', ['SNCF', 'EASYJET', 'TRANSAVIA', 'AIRBNB', 'BOOKING']),
-    ...keywords('transport', ['VELIB', 'YEGO', 'COOLTRA', 'BOLT', 'DOTT', 'LIME']),
-    ...keywords('leisure', ['PISC ', 'ARKOSE', 'UGC']),
-    ...keywords('health', ['PHARMACIE', 'DOCTOLIB']),
+    // Décisions plutôt que classements : rien à demander à Gemini sur un retrait ou un Lydia.
     ...keywords(FALLBACK, ['RETRAIT DAB', 'LYDIA']),
-    // Codes marchands de la carte Trade Republic.
-    merchants(GROCERIES, ['5411', '5422', '5451', '5462', '5499']),
-    merchants('outings', ['5811', '5812', '5813', '5814']),
-    merchants('transport', ['4111', '4121', '4131', '4789', '7512']),
-    merchants('leisure', ['7832', '7922', '7941', '7991', '7997', '7999']),
-    merchants('shopping', ['5311', '5651', '5691', '5732', '5942', '5945', '5999']),
-    merchants('health', ['5912', '8011', '8021', '8062', '8099']),
   ],
   targetHistory: [
     {
@@ -273,11 +257,6 @@ function matchesRule(t: Transaction, r: Rule): boolean {
   return r.contains !== undefined || r.mcc !== undefined || r.merchant !== undefined
 }
 
-/** Classement par le seul code marchand : un indice faible, que Gemini peut remettre en cause. */
-export function isWeakRule(r: Rule | undefined): boolean {
-  return !!r?.mcc && r.contains === undefined && r.merchant === undefined
-}
-
 export interface Resolution {
   categoryId: string
   /** Dépense prévue à laquelle l'opération est rattachée, le cas échéant. */
@@ -315,6 +294,16 @@ function resolvePlanned(t: Transaction, settings: Settings): string | undefined 
   const manual = settings.plannedLinks[t.id]
   if (manual !== undefined) return known(manual) ? manual : undefined
   return settings.rules.find((r) => known(r.plannedId) && matchesRule(t, r))?.plannedId
+}
+
+/**
+ * Règles d'enseignes et de codes marchands autrefois fournies avec l'application, encore présentes
+ * dans des réglages enregistrés : réglées sur un seul mois de relevés, elles classaient en silence
+ * des opérations que Gemini ne revoyait jamais. Les règles fournies qui rattachent à une dépense
+ * prévue, et celles qui laissent en « Divers », restent.
+ */
+export function isRetiredRule(rule: Rule): boolean {
+  return rule.id.startsWith('r-') && rule.plannedId === undefined && rule.categoryId !== FALLBACK
 }
 
 /** Version du format des réglages enregistrés. */

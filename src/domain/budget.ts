@@ -29,8 +29,9 @@ export interface MonthBudget {
     target: number
     spent: number
     left: number
+    /** Dépenses courantes, tous comptes : ni prévues, ni exceptionnelles. */
     transactions: Transaction[]
-    /** Les deux budgets de la carte : courses, puis tout le reste. */
+    /** Les deux parts du budget quotidien : courses, puis tout le reste. */
     parts: LineResult[]
   }
   cushion: {
@@ -88,7 +89,11 @@ export function computeMonth(
   return { ...base, cushion: { ...base.cushion, cumulative } }
 }
 
-function computeBase(
+/**
+ * Le mois seul, sans la marge cumulée (qui recalcule tous les mois depuis le démarrage) : pour
+ * comparer des mois entre eux, où elle ne sert pas.
+ */
+export function computeBase(
   transactions: Transaction[],
   month: string,
   settings: Settings,
@@ -109,6 +114,7 @@ function computeBase(
   const toTradeRepublic: Transaction[] = []
   const unplanned: Transaction[] = []
   const exceptional: Transaction[] = []
+  const daily: Transaction[] = []
 
   for (const t of bourso) {
     if (t.flow === 'internal') {
@@ -116,31 +122,32 @@ function computeBase(
       // mouvements avec le Livret A sont suivis à part.
       if (t.pairedWith?.startsWith('tr:') && !isTrancheOut(t)) toTradeRepublic.push(t)
     } else if (t.isSalary) salary.push(t)
-    else {
-      // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois.
-      const { plannedId, categoryId } = resolveCategory(t, settings)
-      byCategory.get(categoryId)!.push(t)
-      if (exceptionalIds.has(t.id)) exceptional.push(t)
-      else if (plannedId) byPlanned.get(plannedId)!.push(t)
-      else unplanned.push(t)
+    else if (!isClassifiable(t)) {
+      // Rare sur le compte courant (des intérêts…) : hors budget, mais la marge le voit passer.
+      byCategory.get(resolveCategory(t, settings).categoryId)?.push(t)
+      unplanned.push(t)
     }
   }
 
-  const tr = inMonth.filter((t) => t.account === 'tr')
-  const card = tr.filter((t) => t.kind === 'card')
-  const groceries: Transaction[] = []
-  for (const t of card) {
-    const { categoryId } = resolveCategory(t, settings)
+  // Le budget quotidien se mesure aux catégories, quel que soit le compte qui a payé : tout ce
+  // qui n'est ni une dépense prévue ni exceptionnel. La marge, elle, reste le compte courant.
+  for (const t of inMonth.filter(isClassifiable)) {
+    const { plannedId, categoryId } = resolveCategory(t, settings)
     byCategory.get(categoryId)!.push(t)
-    if (categoryId === GROCERIES) groceries.push(t)
+    // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois.
+    if (exceptionalIds.has(t.id)) exceptional.push(t)
+    else if (plannedId) byPlanned.get(plannedId)!.push(t)
+    else {
+      daily.push(t)
+      if (t.account === 'bourso') unplanned.push(t)
+    }
   }
-  // Hors carte, une opération Trade Republic à classer (virement d'un tiers…) compte dans sa
-  // catégorie, sans toucher à l'enveloppe.
-  for (const t of tr.filter((x) => x.kind !== 'card' && isClassifiable(x))) {
-    byCategory.get(resolveCategory(t, settings).categoryId)!.push(t)
-  }
-  const others = card.filter((t) => !groceries.includes(t))
+  const isDaily = new Set(daily)
+  const groceries = byCategory.get(GROCERIES)!.filter((t) => isDaily.has(t))
+  const isGroceries = new Set(groceries)
+  const others = daily.filter((t) => !isGroceries.has(t))
 
+  const tr = inMonth.filter((t) => t.account === 'tr')
   const trades = inMonth.filter((t) => t.account === 'pea' && t.kind === 'trade')
   const plan = trades.filter((t) => t.note?.startsWith('Savings plan'))
   const livret = inMonth.filter((t) => t.account === 'livretA' && t.rawLabel !== 'VIR PEA')
@@ -160,7 +167,7 @@ function computeBase(
   const lines: LineResult[] = [
     { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
     ...plannedLines,
-    expense('envelope', 'Budget quotidien', targets.envelope, card),
+    expense('envelope', 'Budget quotidien', targets.envelope, daily),
     { id: 'dca', name: 'Investissement (PEA)', group: 'savings', target: targets.dca, actual: spentOf(plan), transactions: plan },
     { id: 'livret', name: 'Épargne Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
   ]
@@ -182,7 +189,7 @@ function computeBase(
   const salaryToCome = salary.length === 0 ? targets.salary : 0
   const projected = cushionLeft + salaryToCome - toCome.reduce((s, x) => s + x.amount, 0)
 
-  const spent = spentOf(card)
+  const spent = spentOf(daily)
   return {
     month,
     isTransition: month < settings.startMonth,
@@ -191,7 +198,7 @@ function computeBase(
       target: targets.envelope,
       spent,
       left: targets.envelope - spent,
-      transactions: card,
+      transactions: daily,
       parts: [
         expense('groceries', 'Courses', targets.envelopeGroceries, groceries),
         expense('others', 'Hors courses', targets.envelope - targets.envelopeGroceries, others),

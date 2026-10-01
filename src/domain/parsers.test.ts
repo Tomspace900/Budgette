@@ -73,10 +73,15 @@ describe('rapprochement et budget', () => {
     expect(find((t) => t.id === livret.pairedWith)).toMatchObject({ account: 'bourso', amount: -25000, flow: 'internal' })
   })
 
-  it('calcule le mois : dépenses prévues, enveloppe, coussin, DCA', () => {
+  it('calcule le mois : dépenses prévues, budget quotidien, coussin, DCA', () => {
     const settings: Settings = {
       ...DEFAULT_SETTINGS,
-      rules: [{ id: 'u-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...DEFAULT_SETTINGS.rules],
+      rules: [
+        { id: 'u-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
+        { id: 'u-super', categoryId: 'daily', contains: 'SUPER MARCHE' },
+        { id: 'u-paul', categoryId: 'daily', contains: 'BOULANGERIE' },
+        ...DEFAULT_SETTINGS.rules,
+      ],
       targetHistory: [
         {
           from: '2026-01',
@@ -91,8 +96,13 @@ describe('rapprochement et budget', () => {
     expect(line('telecom').actual).toBe(2999)
     expect(line('dca').actual).toBe(28050)
     expect(line('livret').actual).toBe(25000)
-    expect(b.envelope).toMatchObject({ spent: 6030, left: 33970 })
-    expect(b.envelope.parts.map((p) => p.actual)).toEqual([4230, 1800])
+    // Le budget quotidien suit les catégories, quel que soit le compte : la boulangerie payée
+    // sur BoursoBank compte dans les courses comme le supermarché payé avec Trade Republic.
+    expect(b.envelope).toMatchObject({ spent: 4230 + 1800 + 640, left: 40000 - 6670 })
+    expect(b.envelope.parts.map((p) => p.actual)).toEqual([4230 + 640, 1800])
+    // Une dépense exceptionnelle en sort, quel que soit le compte.
+    const bistrot = find((t) => t.label === 'LE BISTROT')
+    expect(computeMonth(all, '2026-03', settings, new Set([bistrot.id])).envelope.parts.map((p) => p.actual)).toEqual([4870, 0])
     // 2500 de salaire − 800 − 29,99 − 300 vers Trade Republic − 250 de provision − 6,40 de boulangerie.
     expect(b.cushion.target).toBe(250000 - 80000 - 3000 - 25000 - 40000 - 30000)
     expect(b.cushion.left).toBe(250000 - 80000 - 2999 - 30000 - 25000 - 640)

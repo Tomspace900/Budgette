@@ -1,5 +1,5 @@
 import { ACCOUNTS } from '../accounts'
-import { computeMonth } from '../budget'
+import { computeBase, computeMonth } from '../budget'
 import { formatMonth, shiftMonth } from '../budgetMonth'
 import { resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
@@ -105,7 +105,7 @@ export function buildChatContext(
     .reverse()
   const history = months.map((m) => {
     const inMonth = transactions.filter((t) => t.budgetMonth === m).sort((x, y) => x.date.localeCompare(y.date))
-    const totals = computeMonth(transactions, m, settings, exceptionalIds)
+    const totals = computeBase(transactions, m, settings, exceptionalIds)
       .categories.filter((c) => c.actual !== 0)
       .map((c) => `${c.name} ${euros(c.actual)}`)
       .join(', ')
@@ -117,7 +117,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : le salaire arrive sur BoursoBank. En début de mois partent les dépenses prévues (loyer, abonnements…), une épargne vers le Livret A, un budget quotidien (courses et le reste, payé par carte) viré vers Trade Republic, et un investissement vers le PEA. Ce qui reste sur BoursoBank est la « marge » : tout débit imprévu l'entame.
+Fonctionnement de l'appli : le salaire arrive sur BoursoBank. En début de mois partent les dépenses prévues (loyer, abonnements…), une épargne vers le Livret A, le budget quotidien (courses et le reste) viré vers la carte Trade Republic, et un investissement vers le PEA. Le budget quotidien compte toutes les dépenses ni prévues ni exceptionnelles, quel que soit le compte qui paie. Ce qui reste sur BoursoBank est la « marge » : tout débit imprévu sur BoursoBank l'entame, même quand il compte aussi dans le budget quotidien.
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 

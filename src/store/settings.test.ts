@@ -69,10 +69,27 @@ describe('synchronisation des réglages', () => {
     expect('plannedId' in rule).toBe(false)
   })
 
-  it('distingue deux règles enregistrées sous le même identifiant', () => {
+  it('distingue deux règles enregistrées sous le même identifiant', async () => {
     const twin = { id: 'r-x', categoryId: 'misc', contains: 'A' }
     receiveRemoteSettings({ ...defaults, rules: [twin, { ...twin, contains: 'B' }, { ...twin, contains: 'C' }] })
     expect(useSettings.getState().rules.map((r) => r.id)).toEqual(['r-x', 'r-x-2', 'r-x-3'])
+    await vi.runAllTimersAsync()
+    expect(saves().map((s) => s.rules.map((r: { id: string }) => r.id))).toEqual([['r-x', 'r-x-2', 'r-x-3']])
+  })
+
+  it("retire les anciennes règles d'enseignes et réenregistre les réglages une fois", async () => {
+    const mine = { id: 'a1b2c3d4', categoryId: 'outings', merchant: 'Le Perchoir' }
+    const planned = { id: 'r-gas-edf', categoryId: 'housing', plannedId: 'gas', contains: 'EDF' }
+    const keyword = { id: 'r-daily-monoprix', categoryId: 'daily', contains: 'MONOPRIX' }
+    const mcc = { id: 'r-outings-mcc', categoryId: 'outings', mcc: ['5812'] }
+    receiveRemoteSettings({ ...defaults, rules: [mine, planned, keyword, mcc] })
+    expect(useSettings.getState().rules).toEqual([mine, planned])
+    await vi.runAllTimersAsync()
+    expect(saves().map((s) => s.rules)).toEqual([[mine, planned]])
+    // Le serveur renvoie les réglages nettoyés : plus rien à réenregistrer.
+    receiveRemoteSettings({ ...defaults, rules: [mine, planned] })
+    await vi.runAllTimersAsync()
+    expect(saves()).toHaveLength(1)
   })
 })
 

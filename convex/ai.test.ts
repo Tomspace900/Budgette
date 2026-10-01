@@ -40,7 +40,7 @@ async function setup() {
     transactions: [
       tx('cafe', { label: 'Café Dupont', rawLabel: 'CARTE SUMUP *CAFE DUPONT' }),
       tx('kiosque', { label: 'Kiosque Martin', rawLabel: 'CARTE KIOSQUE MARTIN' }),
-      tx('ikea', { label: 'IKEA', rawLabel: 'CARTE IKEA' }),
+      tx('retrait', { label: 'Retrait PARIS', rawLabel: 'RETRAIT DAB 09/09/26 PARIS', kind: 'withdrawal' }),
     ],
   })
   return { t, owner, other: t.withIdentity({ subject: `${otherId}|session` }) }
@@ -72,7 +72,7 @@ describe('configuration', () => {
   it('indique si la clé est posée, sans jamais la renvoyer', async () => {
     const { owner } = await setup()
     const status = await owner.query(api.ai.status, {})
-    expect(status).toEqual({ configured: true, chatModel: 'gemini-3.8-flash', classifyModel: 'gemini-3.5-flash-lite' })
+    expect(status).toEqual({ configured: true, chatModel: 'gemini-3.8-flash', classifyModel: 'gemini-3.8-flash' })
     expect(JSON.stringify(status)).not.toContain('cle-serveur')
     vi.stubEnv('GEMINI_API_KEY', '')
     expect((await owner.query(api.ai.status, {})).configured).toBe(false)
@@ -90,8 +90,8 @@ describe('classification', () => {
     const { owner } = await setup()
     const calls = stubGemini(() =>
       json(JSON.stringify([
-        { ref: 't0', category: 'outings', reason: 'Restaurant' },
-        { ref: 't1', category: 'none', reason: 'inconnu' },
+        { ref: 'm0', category: 'outings', reason: 'Restaurant' },
+        { ref: 'm1', category: 'none', reason: 'inconnu' },
       ])),
     )
     const result = await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })
@@ -103,10 +103,10 @@ describe('classification', () => {
 
     expect(calls).toHaveLength(1)
     expect(calls[0].key).toBe('cle-serveur')
-    expect(calls[0].url).toContain('gemini-3.5-flash-lite:generateContent')
+    expect(calls[0].url).toContain('gemini-3.8-flash:generateContent')
     const prompt = calls[0].body.contents[0].parts[0].text as string
     expect(prompt).toContain('CAFE DUPONT')
-    expect(prompt).not.toContain('IKEA')
+    expect(prompt).not.toContain('RETRAIT DAB')
   })
 
   it("une erreur Gemini remonte lisiblement et n'écrit rien", async () => {

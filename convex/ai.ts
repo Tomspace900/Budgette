@@ -5,26 +5,33 @@ import {
   classificationCandidates,
   classifySystem,
   dropRareNewCategories,
+  merchantGroups,
   parseClassification,
   type Suggestion,
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
-import { DEFAULT_SETTINGS, type Settings } from '../src/domain/settings'
+import { DEFAULT_SETTINGS, isRetiredRule, merchantKey, type Settings } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api, internal } from './_generated/api'
 import { action, internalQuery, query, type QueryCtx } from './_generated/server'
 import { ownerId, requireOwner } from './lib'
 import { settingsDoc } from './settings'
 
-/** Taille d'un lot de classification : assez petit pour une réponse JSON fiable. */
-const BATCH_SIZE = 60
+/** Marchands par lot de classification : assez peu pour une réponse JSON fiable. */
+const BATCH_SIZE = 50
 
-/** Modèles utilisés ; chacun se remplace par une variable d'environnement du déploiement. */
-export function models(): { chat: string; classify: string } {
+/**
+ * Modèles utilisés ; chacun se remplace par une variable d'environnement du déploiement. Le
+ * classement reconnaît des marchands parfois obscurs : il prend le même modèle que la discussion,
+ * le petit modèle ne servant que de secours quand celui-ci est saturé.
+ */
+export function models(): { chat: string; classify: string; fallback: string } {
+  const chat = process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash'
   return {
-    chat: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
-    classify: process.env.GEMINI_CLASSIFY_MODEL || 'gemini-3.5-flash-lite',
+    chat,
+    classify: process.env.GEMINI_CLASSIFY_MODEL || chat,
+    fallback: process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite',
   }
 }
 
@@ -67,10 +74,13 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
     ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
     settingsDoc(ctx, userId),
   ])
+  const stored = saved ? (({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved) : DEFAULT_SETTINGS
   return {
     transactions: docs.map(({ _id, _creationTime, userId: _owner, txId, ...rest }) => ({ id: txId, ...rest })),
     settings: {
-      ...(saved ? (({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved) : DEFAULT_SETTINGS),
+      ...stored,
+      // Comme dans le navigateur, avant même que les réglages nettoyés soient réenregistrés.
+      rules: stored.rules.filter((rule) => !isRetiredRule(rule)),
       assignments: Object.fromEntries(annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
       plannedLinks: Object.fromEntries(
         annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
@@ -100,8 +110,8 @@ export const chatContext = internalQuery({
 })
 
 /**
- * Soumet à Gemini les opérations du mois restées en « Divers » et renvoie un avis par
- * opération, y compris celles qu'il laisse en place.
+ * Soumet à Gemini les marchands du mois restés en « Divers » et renvoie un avis par opération,
+ * y compris celles qu'il laisse en place.
  */
 export const classify = action({
   args: { month: v.string(), allowNewCategories: v.boolean() },
@@ -126,8 +136,10 @@ export const classify = action({
 
     const config = { apiKey: apiKey(), model: models().classify }
     const found: Suggestion[] = []
-    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
-      const batch = candidates.slice(i, i + BATCH_SIZE)
+    // Un marchand n'est jamais coupé entre deux lots.
+    const groups = merchantGroups(candidates)
+    for (let i = 0; i < groups.length; i += BATCH_SIZE) {
+      const batch = groups.slice(i, i + BATCH_SIZE).flat()
       const raw = await generateJson<unknown>(config, {
         system: classifySystem(allowNewCategories),
         prompt: buildClassifyPrompt(batch, settings),
@@ -137,11 +149,12 @@ export const classify = action({
       })
       found.push(...parseClassification(raw, batch, settings, allowNewCategories))
     }
-    return { suggestions: dropRareNewCategories(found) }
+    const merchant = new Map(candidates.map((t) => [t.id, merchantKey(t.label)]))
+    return { suggestions: dropRareNewCategories(found, (id) => merchant.get(id)!) }
   },
 })
 
-/** Vérifie que la clé donne accès aux deux modèles. */
+/** Vérifie que la clé donne accès aux modèles. */
 export const test = action({
   args: {},
   returns: v.object({ ok: v.boolean(), message: v.string() }),
@@ -150,7 +163,7 @@ export const test = action({
     if (!allowed.configured) return { ok: false, message: 'La variable GEMINI_API_KEY manque sur le déploiement.' }
     try {
       for (const model of new Set(Object.values(models()))) await checkModel({ apiKey: apiKey(), model })
-      return { ok: true, message: 'Clé valide, les deux modèles répondent.' }
+      return { ok: true, message: 'Clé valide, les modèles répondent.' }
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) }
     }

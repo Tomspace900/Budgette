@@ -92,7 +92,7 @@ export const ask = httpAction(async (ctx, request) => {
     } catch {
       return fail(503, "Gemini n'est pas configuré sur le serveur.")
     }
-    const { chat, classify } = models()
+    const { chat, fallback } = models()
     const messages = await ctx.runMutation(internal.chat.append, { role: 'user', text: question })
 
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
@@ -128,8 +128,8 @@ export const ask = httpAction(async (ctx, request) => {
         try {
           await stream(chat)
         } catch (error) {
-          if (answer || chat === classify) throw error
-          await stream(classify)
+          if (answer || chat === fallback) throw error
+          await stream(fallback)
         }
         // Les opérations retenues s'affichent sous la réponse, d'après les données et non le modèle.
         for (const selection of selections.values()) if (selection.shown && selection.rows.length) emit(selectionBlock(selection))

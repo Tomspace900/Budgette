@@ -25,7 +25,8 @@ const all = [
   tx('bistrot', { account: 'tr', label: 'LE BISTROT', rawLabel: 'LE BISTROT', mcc: '5812', amount: -1800, date: '2026-02-20', budgetMonth: '2026-02' }),
   tx('refund', { label: 'Remboursement Dupont', rawLabel: 'VIR DUPONT', kind: 'transfer', amount: 4689 }),
 ]
-const ids = (query: string) => searchTransactions(all, DEFAULT_SETTINGS, query).map((t) => t.id)
+const classified = { ...DEFAULT_SETTINGS, assignments: { ikea: 'housing', bistrot: 'outings' } }
+const ids = (query: string) => searchTransactions(all, classified, query).map((t) => t.id)
 
 describe('recherche', () => {
   it('ignore la casse et les accents, du plus récent au plus ancien', () => {

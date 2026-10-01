@@ -28,7 +28,7 @@ const transactions = [
 const ledger = { transactions, imports: [], closingBalances: { bourso: { amount: -1779, asOf: '2026-09-30' } }, exceptionalIds: ['a'] }
 
 describe('export CSV', () => {
-  const lines = buildTransactionsCsv(transactions, DEFAULT_SETTINGS, new Set(['a'])).split('\r\n')
+  const lines = buildTransactionsCsv(transactions, { ...DEFAULT_SETTINGS, assignments: { a: 'housing' } }, new Set(['a'])).split('\r\n')
 
   it('trie par date, avec virgule décimale et catégorie', () => {
     expect(lines[0]).toBe('﻿Date;Mois budgétaire;Compte;Libellé;Montant;Catégorie;Dépense prévue;Flux;Exceptionnelle')
