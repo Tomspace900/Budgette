@@ -249,6 +249,12 @@ export function OverviewView({
                 )}
               </div>
             )}
+            {real.year && real.year.exceptional.transactions.length > 0 && (
+              <RowButton onClick={() => openDrill('Exceptionnelles depuis janvier', real.year!.exceptional.transactions)}>
+                <span>Exceptionnelles depuis janvier</span>
+                <Amount cents={real.year.exceptional.total} sign tone="muted" />
+              </RowButton>
+            )}
             {real.year && (
               <div className="flex items-center justify-between gap-3 text-xs">
                 <span className="text-muted-foreground">Depuis janvier</span>
