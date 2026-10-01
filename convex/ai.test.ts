@@ -143,7 +143,7 @@ describe('copilote', () => {
   const ask = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
 
   it('répond en flux, avec le contexte du serveur, et enregistre la conversation', async () => {
-    const { owner } = await setup()
+    const { t, owner } = await setup()
     const calls = stubGemini(() => sse('Le coussin ', 'est entamé.'))
     const response = await owner.fetch('/api/chat', ask({ question: 'Où en suis-je ?', month: '2026-09', today: '2026-09-30' }))
     expect(response.status).toBe(200)
@@ -161,6 +161,8 @@ describe('copilote', () => {
     )
     await owner.mutation(api.chat.clear, {})
     expect(await owner.query(api.chat.list, {})).toEqual([])
+    // L'ancienne conversation est archivée, pas effacée.
+    expect((await t.run((ctx) => ctx.db.query('messages').collect())).map((m) => m.archived)).toEqual([true, true])
   })
 
   it('refuse un visiteur, un autre compte et une demande mal formée', async () => {

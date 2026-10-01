@@ -3,7 +3,8 @@ import type { ChatContext } from '../src/domain/ai/context'
 import { type ChatMessage, streamChat, type ToolCall } from '../src/domain/ai/gemini'
 import { type Selection, SELECTION_TOOL, selectionBlock, summarizeSelection } from '../src/domain/ai/selection'
 import { internal } from './_generated/api'
-import { httpAction, internalMutation, mutation, query } from './_generated/server'
+import type { Id } from './_generated/dataModel'
+import { httpAction, internalMutation, mutation, query, type QueryCtx } from './_generated/server'
 import { apiKey, chatThinking, models } from './ai'
 import { allowedOrigins, requireOwner } from './lib'
 
@@ -15,24 +16,26 @@ export const list = query({
   returns: v.array(v.object({ role, text: v.string() })),
   handler: async (ctx) => {
     const userId = await requireOwner(ctx)
-    const messages = await ctx.db
-      .query('messages')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .collect()
-    return messages.map(({ role, text }) => ({ role, text }))
+    return (await current(ctx, userId)).map(({ role, text }) => ({ role, text }))
   },
 })
 
+/** Messages de la conversation en cours, sans les conversations archivées. */
+async function current(ctx: QueryCtx, userId: Id<'users'>) {
+  const messages = await ctx.db
+    .query('messages')
+    .withIndex('by_user', (q) => q.eq('userId', userId))
+    .collect()
+  return messages.filter((m) => !m.archived)
+}
+
+/** Nouvelle conversation : l'ancienne est archivée, jamais effacée. */
 export const clear = mutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
     const userId = await requireOwner(ctx)
-    const messages = await ctx.db
-      .query('messages')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .collect()
-    for (const m of messages) await ctx.db.delete(m._id)
+    for (const m of await current(ctx, userId)) await ctx.db.patch(m._id, { archived: true })
     return null
   },
 })
@@ -43,11 +46,7 @@ export const append = internalMutation({
   handler: async (ctx, message): Promise<ChatMessage[]> => {
     const userId = await requireOwner(ctx)
     await ctx.db.insert('messages', { userId, ...message })
-    const messages = await ctx.db
-      .query('messages')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .collect()
-    return messages.map(({ role, text }) => ({ role, text }))
+    return (await current(ctx, userId)).map(({ role, text }) => ({ role, text }))
   },
 })
 
@@ -114,7 +113,7 @@ export const ask = httpAction(async (ctx, request) => {
         const title = typeof args.titre === 'string' && args.titre.trim() ? args.titre.trim() : 'Sélection'
         const numbers = [...new Set((Array.isArray(args.numeros) ? args.numeros : []).map(Number))]
         const unknown = numbers.filter((n) => !rows[n - 1])
-        const selection = { title, rows: numbers.flatMap((n) => rows[n - 1] ?? []) }
+        const selection = { title, rows: numbers.flatMap((n) => rows[n - 1] ?? []), shown: args.afficher !== false }
         const ids = new Set(selection.rows.map((r) => r.id))
         for (const [key, previous] of selections) {
           const shared = previous.rows.filter((r) => ids.has(r.id)).length
@@ -133,7 +132,7 @@ export const ask = httpAction(async (ctx, request) => {
           await stream(classify)
         }
         // Les opérations retenues s'affichent sous la réponse, d'après les données et non le modèle.
-        for (const selection of selections.values()) if (selection.rows.length) emit(selectionBlock(selection))
+        for (const selection of selections.values()) if (selection.shown && selection.rows.length) emit(selectionBlock(selection))
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await writer.write(encoder.encode(answer ? `\n\n[${message}]` : message))
