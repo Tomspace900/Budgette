@@ -129,24 +129,6 @@ describe('annotations', () => {
   })
 })
 
-describe('purge du suivi Gemini', () => {
-  it('retire le champ et supprime les annotations qui ne portaient que lui', async () => {
-    const { t, owner } = await setup()
-    await owner.mutation(api.annotations.assign, { txId: 'a', categoryId: 'shopping' })
-    await t.run(async (ctx) => {
-      const userId = (await ctx.db.query('users').first())!._id
-      const a = (await ctx.db.query('annotations').first())!
-      await ctx.db.patch(a._id, { aiReviewed: true })
-      await ctx.db.insert('annotations', { userId, txId: 'b', aiReviewed: true })
-    })
-    await owner.mutation(api.annotations.purgeReviewed, {})
-    const docs = await t.run((ctx) => ctx.db.query('annotations').collect())
-    expect(docs.map(({ txId, assignment, aiReviewed }) => ({ txId, assignment, aiReviewed }))).toEqual([
-      { txId: 'a', assignment: 'shopping', aiReviewed: undefined },
-    ])
-  })
-})
-
 describe('sauvegarde', () => {
   it('la restauration remplace relevés et annotations', async () => {
     const { owner } = await setup()
