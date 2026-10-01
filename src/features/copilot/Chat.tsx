@@ -1,6 +1,6 @@
 import { useAuthToken } from '@convex-dev/auth/react'
 import { useMutation, useQuery } from 'convex/react'
-import { ArrowUp, Sparkles, Square, SquarePen, XIcon } from 'lucide-react'
+import { ArrowUp, Square, SquarePen, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { HISTORY_MONTHS } from '@/domain/ai/context'
@@ -13,6 +13,7 @@ import { errorMessage } from './errors'
 import { renderBlock } from './Blocks'
 import { AiLoader } from './AiLoader'
 import { Markdown } from './Markdown'
+import { BudgetteMark } from '@/components/BudgetteMark'
 
 const CHAT_URL = `${convexSiteUrl}/api/chat`
 
@@ -117,7 +118,7 @@ export function Chat({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1 px-1.5">
         <p className="flex min-w-0 flex-1 items-center gap-1.5 pl-2.5 text-sm font-medium">
-          <Sparkles className="size-3.5 text-ai" aria-hidden /> Budgette
+          <BudgetteMark className="size-3.5 text-ai" aria-hidden /> Budgette
         </p>
         {messages.length > 0 && !busy && (
           <Button variant="ghost" size="icon" aria-label="Nouvelle conversation" title="Nouvelle conversation" onClick={() => void clear()}>
@@ -133,7 +134,7 @@ export function Chat({
         {messages.length === 0 ? (
           <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center gap-6 px-4 py-8 text-center">
             <div className="flex size-11 items-center justify-center rounded-full bg-ai/15 text-ai">
-              <Sparkles className="size-5" aria-hidden />
+              <BudgetteMark className="size-5" aria-hidden />
             </div>
             <div className="space-y-1">
               <h2 className="text-lg font-semibold">Salut ! On regarde quoi ? 👋</h2>
@@ -167,7 +168,7 @@ export function Chat({
               ) : (
                 <div key={i} className="flex gap-3">
                   <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-ai/15 text-ai">
-                    <Sparkles className="size-3.5" aria-hidden />
+                    <BudgetteMark className="size-3.5" aria-hidden />
                   </div>
                   <div className="min-w-0 flex-1 pt-0.5 text-sm leading-relaxed text-foreground/90">
                     {m.text ? <Markdown text={m.text} renderFence={renderBlock} /> : <AiLoader className="h-6" />}

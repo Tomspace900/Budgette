@@ -1,5 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog'
-import { type LucideIcon, MessageCircle, Sparkles } from 'lucide-react'
+import { MessageCircle } from 'lucide-react'
+import { BudgetteMark } from '@/components/BudgetteMark'
 import { useMemo, useState } from 'react'
 import { useBackToClose } from '@/lib/useBackToClose'
 import { cn } from '@/lib/utils'
@@ -13,7 +14,7 @@ export interface Command {
   detail?: string
   /** Raccourci affiché à droite. */
   shortcut?: string
-  icon: LucideIcon
+  icon: React.ComponentType<{ className?: string }>
   /** Entrée propre au copilote : teintée de la couleur réservée à l'IA. */
   ai?: boolean
   run: () => void
@@ -65,10 +66,10 @@ export function CommandPalette({
     const text = query.trim()
     // Sans résultat, la question passe en tête et `Entrée` l'envoie ; sinon elle reste en fin de liste.
     const askEntry: Command[] = text
-      ? [{ id: 'ask', label: `Demander à Budgette : « ${text} »`, icon: Sparkles, ai: true, run: () => ask(text) }]
+      ? [{ id: 'ask', label: `Demander à Budgette : « ${text} »`, icon: BudgetteMark, ai: true, run: () => ask(text) }]
       : chat.hasConversation
         ? [{ id: 'resume', label: 'Reprendre la conversation avec Budgette', icon: MessageCircle, ai: true, run: () => ask(null) }]
-        : [{ id: 'open-chat', label: 'Poser une question à Budgette', icon: Sparkles, ai: true, run: () => ask(null) }]
+        : [{ id: 'open-chat', label: 'Poser une question à Budgette', icon: BudgetteMark, ai: true, run: () => ask(null) }]
     return [...found, ...askEntry]
   }, [commands, query, search, chat])
   const index = Math.min(active, results.length - 1)
