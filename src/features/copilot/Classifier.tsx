@@ -1,6 +1,6 @@
 import { useAction } from 'convex/react'
 import { Check, LoaderCircle, Sparkles, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
 import { CategoryPicker } from '@/components/CategoryPicker'
@@ -15,6 +15,9 @@ import { rememberMerchant, useSettings } from '@/store/settings'
 import { api } from '../../../convex/_generated/api'
 import { errorMessage } from './errors'
 
+/** Dernière analyse d'après import déjà lancée. */
+let lastAutoRun: number | null = null
+
 /** Préfixe de valeur du sélecteur pour une catégorie que Gemini propose de créer. */
 const NEW_PREFIX = 'new:'
 
@@ -22,7 +25,16 @@ const NEW_PREFIX = 'new:'
  * Classement par Gemini des opérations restées en Divers ou classées par le seul code marchand,
  * puis revue avant validation. Un reclassement validé est mémorisé pour le marchand.
  */
-export function Classifier({ month, available }: { month: string; available: boolean }) {
+export function Classifier({
+  month,
+  available,
+  autoRun,
+}: {
+  month: string
+  available: boolean
+  /** Analyse lancée d'office (après un import), sur ces mois ; l'identifiant évite de la rejouer. */
+  autoRun?: { id: number; months: string[] } | null
+}) {
   const transactions = useLedger((s) => s.transactions)
   const settings = useSettings()
   const ai = useAi()
@@ -50,15 +62,22 @@ export function Classifier({ month, available }: { month: string; available: boo
   const changing = suggestions.filter(changes)
   const kept = suggestions.filter((s) => !changes(s))
 
-  const run = async () => {
+  /** Analyse les mois donnés, les uns après les autres ; les propositions s'ajoutent à la revue. */
+  const run = async (months: string[] = [month]) => {
     setBusy(true)
     setNote(null)
     try {
-      const result = await classify({ month, allowNewCategories: ai.allowNewCategories })
-      ai.setSuggestions([...suggestions, ...result.suggestions])
+      let analysed = 0
+      let found: Suggestion[] = []
+      for (const m of months) {
+        const result = await classify({ month: m, allowNewCategories: ai.allowNewCategories })
+        analysed += result.analysed
+        found = [...found, ...result.suggestions]
+      }
+      ai.setSuggestions([...useAi.getState().suggestions, ...found])
       setNote({
         error: false,
-        text: `${result.analysed} opération${result.analysed > 1 ? 's analysées' : ' analysée'}. Relisez les propositions, corrigez si besoin, puis validez.`,
+        text: `${analysed} opération${analysed > 1 ? 's analysées' : ' analysée'}. Relisez les propositions, corrigez si besoin, puis validez.`,
       })
     } catch (e) {
       setNote({ error: true, text: errorMessage(e) })
@@ -66,6 +85,13 @@ export function Classifier({ month, available }: { month: string; available: boo
       setBusy(false)
     }
   }
+
+  // Après un import : l'analyse part d'elle-même, une seule fois, même si l'écran est rouvert.
+  useEffect(() => {
+    if (!autoRun || !available || busy || lastAutoRun === autoRun.id) return
+    lastAutoRun = autoRun.id
+    void run(autoRun.months)
+  })
 
   const choose = (transactionId: string, value: string) =>
     ai.setSuggestions(
@@ -76,9 +102,17 @@ export function Classifier({ month, available }: { month: string; available: boo
       ),
     )
 
-  /** Applique d'un coup tout ce qui a été relu ; les lignes laissées telles quelles ne changent rien. */
+  /**
+   * Applique d'un coup tout ce qui a été relu. Les opérations laissées en place sont confirmées :
+   * leur marchand est mémorisé lui aussi, elles ne sont plus « à classer ».
+   */
   const validate = () => {
-    for (const s of changing) {
+    for (const s of suggestions) {
+      const t = byId.get(s.transactionId)!
+      if (!changes(s)) {
+        rememberMerchant(t.label, currentOf(s))
+        continue
+      }
       let categoryId = s.categoryId
       if (!categoryId) {
         // Plusieurs lignes peuvent partager la même nouvelle catégorie : on ne la crée qu'une fois.
@@ -90,13 +124,15 @@ export function Classifier({ month, available }: { month: string; available: boo
       }
       useSettings.getState().assign(s.transactionId, categoryId, { fromAi: true })
       // Mémoire : les prochaines opérations de ce marchand seront classées sans Gemini.
-      rememberMerchant(byId.get(s.transactionId)!.label, categoryId)
+      rememberMerchant(t.label, categoryId)
     }
     ai.setSuggestions([])
     haptic('success')
     setNote({
       error: false,
-      text: `${changing.length} opération${changing.length > 1 ? 's reclassées' : ' reclassée'}.`,
+      text:
+        `${changing.length} opération${changing.length > 1 ? 's reclassées' : ' reclassée'}` +
+        (kept.length > 0 ? `, ${kept.length} confirmée${kept.length > 1 ? 's' : ''}.` : '.'),
     })
   }
 
@@ -131,7 +167,7 @@ export function Classifier({ month, available }: { month: string; available: boo
           </p>
         </div>
         {available && (
-          <Button size="sm" disabled={busy || pending === 0} onClick={run} className="bg-ai text-ai-foreground hover:bg-ai/85">
+          <Button size="sm" disabled={busy || pending === 0} onClick={() => void run()} className="bg-ai text-ai-foreground hover:bg-ai/85">
             {busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
             Classer avec Gemini
           </Button>
@@ -215,7 +251,7 @@ export function Classifier({ month, available }: { month: string; available: boo
               <Check />
               {changing.length > 0
                 ? `Valider ${changing.length} reclassement${changing.length > 1 ? 's' : ''}`
-                : 'Tout laisser en place'}
+                : 'Tout confirmer en place'}
             </Button>
             <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => ai.setSuggestions([])}>
               Tout ignorer
@@ -226,7 +262,7 @@ export function Classifier({ month, available }: { month: string; available: boo
                 className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
                 onClick={() => setShowKept(!showKept)}
               >
-                {showKept ? 'Masquer' : 'Voir'} les {kept.length} laissée{kept.length > 1 ? 's' : ''} en place
+                {showKept ? 'Masquer' : 'Voir'} les {kept.length} confirmée{kept.length > 1 ? 's' : ''} en place
               </button>
             )}
           </div>

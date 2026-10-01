@@ -78,6 +78,12 @@ describe('classification', () => {
     expect(classificationCandidates([later], '2026-09', settings, new Set())).toEqual([])
   })
 
+  it("une opération confirmée en Divers n'est plus à classer", () => {
+    const settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'm2', merchant: 'Café Dupont', categoryId: 'misc' }, ...DEFAULT_SETTINGS.rules] }
+    expect(resolveCategory(all[0], settings)).toMatchObject({ categoryId: 'misc', source: 'rule' })
+    expect(classificationCandidates(all, '2026-09', settings, new Set()).map((t) => t.id)).toEqual(['bar'])
+  })
+
   it("le prompt n'expose que des références courtes", () => {
     const prompt = buildClassifyPrompt(candidates, DEFAULT_SETTINGS)
     expect(prompt).toContain('"ref":"t0"')

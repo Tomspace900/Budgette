@@ -210,10 +210,11 @@ useSettings.subscribe((state, previous) => {
 
 /**
  * Mémorise le classement validé d'un marchand : une règle « marchand exact », visible et
- * supprimable dans Réglages, remplace celle qu'il avait déjà. « Divers » n'est pas mémorisé.
+ * supprimable dans Réglages, remplace celle qu'il avait déjà. « Divers » se mémorise aussi :
+ * c'est une décision, et l'opération ne doit plus apparaître « à classer ».
  */
 export function rememberMerchant(label: string, categoryId: string) {
-  if (categoryId === FALLBACK || !label.trim()) return
+  if (!label.trim()) return
   const state = useSettings.getState()
   const existing = state.rules.find((r) => r.merchant !== undefined && merchantKey(r.merchant) === merchantKey(label))
   if (existing) state.updateRule(existing.id, { categoryId, lineId: undefined })
