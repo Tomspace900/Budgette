@@ -280,7 +280,7 @@ export default function App() {
         className="fixed inset-x-0 bottom-0 z-20 flex border-t bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:static md:w-52 md:shrink-0 md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
       >
         <p className="hidden items-center gap-2.5 px-3 pt-2 pb-5 text-sm font-semibold tracking-tight md:flex">
-          <AppLogo className="size-6" />
+          <AppLogo />
           Budgette
         </p>
         <div

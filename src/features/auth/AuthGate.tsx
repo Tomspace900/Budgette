@@ -1,7 +1,8 @@
 import { useAuthActions } from '@convex-dev/auth/react'
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser'
 import { useConvexAuth, useQuery } from 'convex/react'
-import { Fingerprint, LoaderCircle, WifiOff } from 'lucide-react'
+import { Fingerprint, WifiOff } from 'lucide-react'
+import { Loader } from '@/components/Loader'
 import { useState, useSyncExternalStore } from 'react'
 import { inputClass } from '@/components/MoneyInput'
 import { Button } from '@/components/ui/button'
@@ -102,7 +103,7 @@ function SignIn({ setup }: { setup: boolean }) {
 
       {!setup && canUsePasskey && (
         <Button className="mt-6 w-64" size="lg" disabled={pending} onClick={() => attempt(passkeys.signIn)}>
-          {pending && !withPassword ? <LoaderCircle className="animate-spin" /> : <Fingerprint />}
+          {pending && !withPassword ? <Loader /> : <Fingerprint />}
           Se connecter avec une clé d'accès
         </Button>
       )}
@@ -150,7 +151,7 @@ function SignIn({ setup }: { setup: boolean }) {
             </p>
           )}
           <Button type="submit" size="lg" variant={setup ? 'default' : 'secondary'} disabled={pending} className="mt-2">
-            {pending && <LoaderCircle className="animate-spin" />}
+            {pending && <Loader />}
             {setup ? 'Créer mon compte' : 'Se connecter'}
           </Button>
         </form>
@@ -203,7 +204,7 @@ function PasskeyPrompt({ onSkip, onDone }: { onSkip: () => void; onDone: () => v
           }
         }}
       >
-        {pending ? <LoaderCircle className="animate-spin" /> : <Fingerprint />}
+        {pending ? <Loader /> : <Fingerprint />}
         Créer la clé d'accès
       </Button>
       <button
@@ -236,7 +237,7 @@ export function Loading() {
     () => navigator.onLine,
   )
   if (online) {
-    return <LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-label="Chargement" />
+    return <Loader className="h-6 text-muted-foreground" />
   }
   return (
     <>

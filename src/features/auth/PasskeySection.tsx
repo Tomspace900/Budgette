@@ -1,6 +1,7 @@
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser'
 import { useMutation, useQuery } from 'convex/react'
-import { Fingerprint, LoaderCircle, Trash2 } from 'lucide-react'
+import { Fingerprint, Trash2 } from 'lucide-react'
+import { Loader } from '@/components/Loader'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { confirm } from '@/store/confirm'
@@ -74,7 +75,7 @@ export function PasskeySection() {
               }
             }}
           >
-            {pending ? <LoaderCircle className="animate-spin" /> : <Fingerprint />}
+            {pending ? <Loader /> : <Fingerprint />}
             Ajouter une clé sur cet appareil
           </Button>
           {error && (

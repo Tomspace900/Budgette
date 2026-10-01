@@ -1,18 +1,21 @@
 import { cn } from '@/lib/utils'
+import { LOGO_CURVE } from './Loader'
 
-/** Logo de Budgette : la courbe claire sur une tuile noire, comme l'icône de l'application. */
+/** Logo de Budgette : la courbe seule, à la couleur du texte (noire en clair, blanche en sombre). */
 export function AppLogo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 512 512" className={cn('size-7 shrink-0', className)} role="img" aria-label="Budgette">
-      <rect width="512" height="512" rx="112" fill="#000000" />
-      <polyline
-        points="120,340 210,250 280,310 392,172"
-        fill="none"
-        stroke="#f4f4f5"
-        strokeWidth="40"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg
+      viewBox="96 148 320 220"
+      className={cn('h-5 w-auto shrink-0 text-foreground', className)}
+      role="img"
+      aria-label="Budgette"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="40"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <polyline points={LOGO_CURVE} />
     </svg>
   )
 }
