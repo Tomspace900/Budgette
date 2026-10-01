@@ -9,7 +9,7 @@ import { toggleCopilot, useCopilot } from '@/store/copilot'
  */
 export function CopilotButton() {
   const { open, busy, unread } = useCopilot()
-  const label = unread ? 'Copilote : nouvelle réponse' : busy ? 'Copilote : réponse en cours' : 'Copilote'
+  const label = unread ? 'Budgette : nouvelle réponse' : busy ? 'Budgette : réponse en cours' : 'Demander à Budgette'
   return (
     <Button
       variant="ghost"

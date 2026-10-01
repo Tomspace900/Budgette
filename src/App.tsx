@@ -286,7 +286,7 @@ export default function App() {
               variant="ghost"
               size="icon"
               aria-label="Rechercher ou demander"
-              title="Rechercher ou demander au copilote (⌘K)"
+              title="Rechercher ou demander à Budgette (⌘K)"
               onClick={() => setPaletteOpen(true)}
             >
               <Search />

@@ -85,7 +85,7 @@ export function Chat({
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ question, month, today: todayIso() }),
       })
-      if (!response.ok || !response.body) throw new Error((await response.text()) || 'Le copilote est indisponible.')
+      if (!response.ok || !response.body) throw new Error((await response.text()) || 'Budgette est indisponible.')
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       for (;;) {
@@ -97,7 +97,7 @@ export function Chat({
     } catch (e) {
       if (abort.current.signal.aborted) return
       // Le navigateur ne dit rien de plus qu'un « Failed to fetch » quand la requête n'aboutit pas.
-      setError(e instanceof TypeError ? 'Le copilote est injoignable : vérifiez la connexion, puis réessayez.' : errorMessage(e))
+      setError(e instanceof TypeError ? 'Budgette est injoignable : vérifie la connexion, puis réessaie.' : errorMessage(e))
     } finally {
       setLive(null)
       setCopilotBusy(false)
@@ -116,14 +116,14 @@ export function Chat({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1 px-1.5">
         <p className="flex min-w-0 flex-1 items-center gap-1.5 pl-2.5 text-sm font-medium">
-          <Sparkles className="size-3.5 text-ai" aria-hidden /> Copilote
+          <Sparkles className="size-3.5 text-ai" aria-hidden /> Budgette
         </p>
         {messages.length > 0 && !busy && (
           <Button variant="ghost" size="icon" aria-label="Nouvelle conversation" title="Nouvelle conversation" onClick={() => void clear()}>
             <SquarePen />
           </Button>
         )}
-        <Button variant="ghost" size="icon" aria-label="Fermer le copilote" title="Fermer (Échap)" onClick={onClose}>
+        <Button variant="ghost" size="icon" aria-label="Fermer Budgette" title="Fermer (Échap)" onClick={onClose}>
           <XIcon />
         </Button>
       </div>
@@ -199,7 +199,7 @@ export function Chat({
         <div className="flex items-end gap-2 rounded-3xl border bg-card py-1.5 pr-1.5 pl-4 shadow-sm transition-colors focus-within:border-ai/50">
           <textarea
             ref={input}
-            aria-label="Message au copilote"
+            aria-label="Message à Budgette"
             rows={1}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

@@ -20,7 +20,7 @@ export function CopilotPanel({ month }: { month: string }) {
   if (isDesktop) {
     return (
       <aside
-        aria-label="Copilote"
+        aria-label="Budgette, ton assistante"
         hidden={!open}
         onKeyDown={(e) => {
           if (e.key === 'Escape') closeCopilot()
@@ -38,14 +38,14 @@ export function CopilotPanel({ month }: { month: string }) {
         <Drawer.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-(--overlay) opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0" />
         <Drawer.Viewport className="fixed inset-0 z-50 flex items-end justify-center">
           <Drawer.Popup
-            aria-label="Copilote"
+            aria-label="Budgette, ton assistante"
             className={cn(
               'flex h-[calc(100dvh-var(--safe-top)-0.5rem)] w-full flex-col overflow-hidden rounded-t-2xl border-t bg-popover text-popover-foreground shadow-2xl outline-none',
               '[transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:[transform:translateY(100%)] data-starting-style:[transform:translateY(100%)] data-swiping:select-none data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)]',
             )}
           >
             <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" aria-hidden />
-            <Drawer.Title className="sr-only">Copilote</Drawer.Title>
+            <Drawer.Title className="sr-only">Budgette, ton assistante</Drawer.Title>
             {chat}
           </Drawer.Popup>
         </Drawer.Viewport>
