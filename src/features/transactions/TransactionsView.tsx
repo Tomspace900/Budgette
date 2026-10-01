@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Flag, Landmark, Search, Sparkles, Tag } from 'lucide-react'
+import { ArrowLeftRight, Flag, Landmark, Search, Tag } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
+import { BudgetteMark } from '@/components/BudgetteMark'
 
 interface TransactionsViewProps {
   month: string
@@ -104,7 +105,7 @@ export function TransactionsView({
         {/* Tâche de l'IA en premier, quand il reste de quoi classer. */}
         {!searching && unclassified.size > 0 && (
           <Chip active={toClassify} onClick={() => onToClassify(!toClassify)}>
-            <Sparkles className="size-3 text-ai" aria-hidden />À classer ·{' '}
+            <BudgetteMark className="size-3 text-ai" aria-hidden />À classer ·{' '}
             <span className="num">{unclassified.size}</span>
           </Chip>
         )}

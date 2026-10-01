@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Sparkles } from 'lucide-react'
+import { ArrowLeftRight } from 'lucide-react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { ACCOUNTS, KIND_LABEL } from '@/domain/accounts'
@@ -9,6 +9,7 @@ import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { openTransaction } from '@/store/transactionSheet'
+import { BudgetteMark } from '@/components/BudgetteMark'
 
 /**
  * Ligne d'opération, en lecture seule : un appui ouvre son détail, où l'on reclasse.
@@ -56,7 +57,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
             ) : (
               <span>{KIND_LABEL[t.kind]}</span>
             )}
-            {fromAi && <Sparkles className="size-3 shrink-0 text-ai" aria-label="Classée par Gemini" />}
+            {fromAi && <BudgetteMark className="size-3 shrink-0 text-ai" aria-label="Classée par Gemini" />}
             <span aria-hidden>·</span>
             <span className="shrink-0">{ACCOUNTS[t.account].short}</span>
             {exceptional && (

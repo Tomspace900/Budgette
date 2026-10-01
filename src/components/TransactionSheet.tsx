@@ -1,4 +1,4 @@
-import { RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
+import { RotateCcw, Search, Wand2 } from 'lucide-react'
 import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
@@ -11,6 +11,7 @@ import { useLedger } from '@/store/ledger'
 import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
 import { toast, toastUndo } from '@/store/toast'
 import { closeTransaction, useTransactionSheet } from '@/store/transactionSheet'
+import { BudgetteMark } from '@/components/BudgetteMark'
 
 const AUTO = '__auto'
 
@@ -84,7 +85,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             {resolution.source === 'rule' && <span>· {ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)}</span>}
             {resolution.source === 'manual' && <span>· choisie à la main</span>}
             {resolution.source === 'manual' && fromAi && (
-              <Sparkles className="size-3 text-ai" aria-label="proposée par Gemini" />
+              <BudgetteMark className="size-3 text-ai" aria-label="proposée par Gemini" />
             )}
           </h3>
           <CategoryPicker

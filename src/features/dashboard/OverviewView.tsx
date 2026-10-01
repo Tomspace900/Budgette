@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Sparkles, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
@@ -16,6 +16,7 @@ import { useSettings } from '@/store/settings'
 import { type Drill, DrillSheet } from './DrillSheet'
 import { PaceChart } from './PaceChart'
 import { TrendChart } from './TrendChart'
+import { BudgetteMark } from '@/components/BudgetteMark'
 
 /** Nombre de mois montrés par la tendance. */
 const TREND_MONTHS = 12
@@ -105,7 +106,7 @@ export function OverviewView({
             </Banner>
           )}
           {toClassify > 0 && (
-            <Banner icon={Sparkles} onClick={onReview}>
+            <Banner icon={AiMark} onClick={onReview}>
               <span className="num">{toClassify}</span> opération{toClassify > 1 ? 's' : ''} à classer
             </Banner>
           )}
@@ -514,4 +515,9 @@ function Bar({ value, max, bare }: { value: number; max: number; bare?: boolean 
       {!bare && <span className="num text-xs text-muted-foreground">{Math.round(ratio * 100)} %</span>}
     </span>
   )
+}
+
+/** Signe de Budgette en violet : la tâche revient à l'IA. */
+function AiMark({ className }: { className?: string }) {
+  return <BudgetteMark className={cn(className, 'text-ai')} />
 }
