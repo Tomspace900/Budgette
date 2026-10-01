@@ -1,5 +1,5 @@
 import { useAction } from 'convex/react'
-import { Check } from 'lucide-react'
+import { Check, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,6 @@ import { api } from '../../../convex/_generated/api'
 import { toast } from '@/store/toast'
 import { AiLoader } from './AiLoader'
 import { errorMessage } from './errors'
-import { BudgetteMark } from '@/components/BudgetteMark'
 
 /** Dernière analyse d'après import déjà lancée. */
 let lastAutoRun: number | null = null
@@ -150,7 +149,7 @@ export function Classifier({
                   {
                     value: `${NEW_PREFIX}${s.newCategory}`,
                     label: `Nouvelle : ${s.newCategory}`,
-                    icon: <BudgetteMark className="size-3.5 shrink-0 text-ai" aria-hidden />,
+                    icon: <Sparkles className="size-3.5 shrink-0 text-ai" aria-hidden />,
                   },
                 ]
               : []
@@ -183,7 +182,7 @@ export function Classifier({
           {available ? (
             !busy && (
               <Button size="sm" disabled={inMonth.length === 0} onClick={() => void run()} className="bg-ai text-ai-foreground hover:bg-ai/85">
-                <BudgetteMark />
+                <Sparkles />
                 Classer avec Gemini
               </Button>
             )

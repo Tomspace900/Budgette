@@ -23,6 +23,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { MonthSwitcher } from '@/components/MonthSwitcher'
 import { Toaster } from '@/components/Toaster'
 import { TransactionSheet } from '@/components/TransactionSheet'
+import { AppLogo } from '@/components/AppLogo'
 import { Button } from '@/components/ui/button'
 import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
@@ -278,7 +279,8 @@ export default function App() {
         hidden={welcome}
         className="fixed inset-x-0 bottom-0 z-20 flex border-t bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:static md:w-52 md:shrink-0 md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
       >
-        <p className="hidden px-3 pt-2 pb-5 text-sm font-semibold tracking-tight md:block">
+        <p className="hidden items-center gap-2.5 px-3 pt-2 pb-5 text-sm font-semibold tracking-tight md:flex">
+          <AppLogo className="size-6" />
           Budgette
         </p>
         <div
@@ -325,12 +327,21 @@ export default function App() {
         className="min-h-dvh min-w-0 flex-1 touch-pan-y touch-pinch-zoom overflow-x-clip pb-20 md:min-h-0 md:pb-0"
       >
         <header className="sticky top-0 z-10 flex h-[calc(3.5rem+var(--safe-top))] items-center justify-between border-b bg-background/90 px-4 pt-[var(--safe-top)] backdrop-blur md:h-14 md:pt-0 md:static md:border-b-0 md:px-8 md:pt-4">
-          <h1
-            key={welcome ? 'welcome' : current}
-            className="text-base font-semibold tracking-tight animate-in duration-300 fade-in motion-safe:slide-in-from-bottom-1"
-          >
-            {welcome ? 'Budgette' : nav.find((n) => n.view === current)?.label}
-          </h1>
+          <div className="flex min-w-0 items-center gap-2.5">
+            {/* Sur ordinateur, le logo est déjà en tête de la barre latérale. */}
+            <AppLogo className="md:hidden" />
+            {/* Sur téléphone, le sélecteur de mois ne laisse de place qu'au logo ; l'onglet actif
+                reste signalé par la barre du bas. */}
+            <h1
+              key={welcome ? 'welcome' : current}
+              className={cn(
+                'truncate text-base font-semibold tracking-tight animate-in duration-300 fade-in motion-safe:slide-in-from-bottom-1',
+                month && MONTHLY.includes(current) && 'max-md:sr-only',
+              )}
+            >
+              {welcome ? 'Budgette' : nav.find((n) => n.view === current)?.label}
+            </h1>
+          </div>
           <div className="flex items-center gap-1">
             {month && MONTHLY.includes(current) && (
               <MonthSwitcher months={months} month={month} onChange={setSelectedMonth} />
