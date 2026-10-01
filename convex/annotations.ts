@@ -3,7 +3,7 @@ import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
 import { requireOwner } from './lib'
 
-type Patch = Partial<Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'aiAccepted'>>
+type Patch = Partial<Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'aiAccepted' | 'aiReviewed'>>
 
 /**
  * Annotations posées sur les opérations : catégorie et dépense prévue choisies à la main,
@@ -67,6 +67,26 @@ export const setExceptional = mutation({
   handler: async (ctx, { txId, exceptional }) => {
     const userId = await requireOwner(ctx)
     await patch(ctx, userId, txId, { exceptional: exceptional || undefined })
+    return null
+  },
+})
+
+/**
+ * Purge l'ancien suivi des opérations soumises à Gemini, appelée au chargement. Sans effet une
+ * fois la base purgée ; disparaîtra avec le champ `aiReviewed`.
+ */
+export const purgeReviewed = mutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const userId = await requireOwner(ctx)
+    const docs = await ctx.db
+      .query('annotations')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+      .collect()
+    for (const doc of docs) {
+      if (doc.aiReviewed !== undefined) await write(ctx, doc, { aiReviewed: undefined })
+    }
     return null
   },
 })

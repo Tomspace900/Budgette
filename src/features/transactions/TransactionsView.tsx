@@ -59,6 +59,10 @@ export function TransactionsView({
     [transactions, settings],
   )
   const classifying = toClassify && !searching
+  // Plus rien à classer (revue validée) : le filtre, dont la pastille disparaît, se lève aussi.
+  useEffect(() => {
+    if (toClassify && !reviewing && unclassified.size === 0) onToClassify(false)
+  }, [toClassify, reviewing, unclassified, onToClassify])
 
   const scope = useMemo(
     () => (searching ? searchTransactions(transactions, settings, query) : transactions),

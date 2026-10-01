@@ -1,6 +1,7 @@
-import { useQuery } from 'convex/react'
+import { useMutation, useQuery } from 'convex/react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { reportSyncError } from '@/lib/convex'
 import { useAi } from '@/store/ai'
 import { Loading } from './AuthGate'
 import { useLedger } from '@/store/ledger'
@@ -19,6 +20,12 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
   const meta = useQuery(api.ledger.meta)
   const annotations = useQuery(api.annotations.list)
   const settings = useQuery(api.settings.get)
+
+  // Purge, une fois pour toutes, d'un ancien champ des annotations ; sans effet ensuite.
+  const purgeReviewed = useMutation(api.annotations.purgeReviewed)
+  useEffect(() => {
+    purgeReviewed().catch(reportSyncError)
+  }, [purgeReviewed])
 
   useEffect(() => {
     if (transactions) useLedger.setState({ transactions })
