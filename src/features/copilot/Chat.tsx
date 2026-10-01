@@ -11,6 +11,7 @@ import { setCopilotBusy } from '@/store/copilot'
 import { api } from '../../../convex/_generated/api'
 import { errorMessage } from './errors'
 import { renderBlock } from './Blocks'
+import { AiLoader } from './AiLoader'
 import { Markdown } from './Markdown'
 
 const CHAT_URL = `${convexSiteUrl}/api/chat`
@@ -169,7 +170,7 @@ export function Chat({
                     <Sparkles className="size-3.5" aria-hidden />
                   </div>
                   <div className="min-w-0 flex-1 pt-0.5 text-sm leading-relaxed text-foreground/90">
-                    {m.text ? <Markdown text={m.text} renderFence={renderBlock} /> : <Thinking />}
+                    {m.text ? <Markdown text={m.text} renderFence={renderBlock} /> : <AiLoader className="h-6" />}
                   </div>
                 </div>
               ),
@@ -240,20 +241,5 @@ export function Chat({
         </p>
       </form>
     </div>
-  )
-}
-
-/** Trois points qui pulsent, le temps que la réponse commence. */
-function Thinking() {
-  return (
-    <span className="flex h-6 items-center gap-1" role="status" aria-label="Réponse en cours">
-      {[0, 150, 300].map((delay) => (
-        <span
-          key={delay}
-          className="size-1.5 animate-pulse rounded-full bg-ai"
-          style={{ animationDelay: `${delay}ms` }}
-        />
-      ))}
-    </span>
   )
 }

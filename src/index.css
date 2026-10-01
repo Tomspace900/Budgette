@@ -181,3 +181,24 @@
         font-size: max(16px, 1em);
     }
 }
+
+/* Attente d'une réponse de Gemini : trois points violets qui se relaient, partout le même. */
+@keyframes ai-dot {
+    0%, 80%, 100% {
+        opacity: 0.3;
+        transform: translateY(0);
+    }
+    40% {
+        opacity: 1;
+        transform: translateY(-2px);
+    }
+}
+.ai-dot {
+    animation: ai-dot 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .ai-dot {
+        animation-duration: 2.4s;
+        transform: none;
+    }
+}

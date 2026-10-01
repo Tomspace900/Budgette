@@ -84,11 +84,12 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
 }
 
 export const classifyInput = internalQuery({
-  args: { month: v.string() },
-  handler: async (ctx, { month }) => {
+  args: { month: v.string(), again: v.optional(v.boolean()) },
+  handler: async (ctx, { month, again }) => {
     const data = await snapshot(ctx)
     if (!data) return null
-    const skip = new Set(data.reviewedIds)
+    // `again` : tout ce qui reste à classer, même déjà analysé (revue abandonnée).
+    const skip = new Set(again ? [] : data.reviewedIds)
     return {
       settings: data.settings,
       candidates: classificationCandidates(data.transactions, month, data.settings, skip),
@@ -111,7 +112,7 @@ export const chatContext = internalQuery({
  * opération, y compris celles qu'il laisse en place. Toutes sont marquées comme analysées.
  */
 export const classify = action({
-  args: { month: v.string(), allowNewCategories: v.boolean() },
+  args: { month: v.string(), allowNewCategories: v.boolean(), again: v.optional(v.boolean()) },
   returns: v.object({
     analysed: v.number(),
     suggestions: v.array(
@@ -123,10 +124,10 @@ export const classify = action({
       }),
     ),
   }),
-  handler: async (ctx, { month, allowNewCategories }): Promise<{ analysed: number; suggestions: Suggestion[] }> => {
+  handler: async (ctx, { month, allowNewCategories, again }): Promise<{ analysed: number; suggestions: Suggestion[] }> => {
     const input: { settings: Settings; candidates: Transaction[] } | null = await ctx.runQuery(
       internal.ai.classifyInput,
-      { month },
+      { month, again },
     )
     if (!input) throw new ConvexError('Accès refusé.')
     const { settings, candidates } = input

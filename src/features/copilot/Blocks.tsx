@@ -5,6 +5,7 @@ import { type ChartSpec, indexByRef, parseChart, parseRefs } from '@/domain/ai/r
 import { formatEur } from '@/domain/money'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
+import { AiLoader } from './AiLoader'
 import type { FenceRenderer } from './Markdown'
 
 /** Blocs spéciaux du copilote : opérations citées et graphiques. */
@@ -17,7 +18,11 @@ export const renderBlock: FenceRenderer = (lang, body, closed, info) => {
 }
 
 function Placeholder() {
-  return <div className="h-24 animate-pulse rounded-xl border border-ai/20 bg-ai/5" role="status" aria-label="Chargement" />
+  return (
+    <div className="grid h-24 place-items-center rounded-xl border border-ai/20 bg-ai/5">
+      <AiLoader />
+    </div>
+  )
 }
 
 /** Lignes montrées avant « Voir les autres ». */
