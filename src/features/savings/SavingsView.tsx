@@ -53,10 +53,7 @@ export function SavingsView({ month }: { month: string }) {
   return (
     <div className="space-y-4">
       {latest && (
-        <Card
-          title="Épargne aujourd'hui"
-          caption="Solde du Livret A et sommes versées sur le PEA, hors plus-values"
-        >
+        <Card title="Épargne aujourd'hui">
           <Amount cents={(latest.livret ?? 0) + latest.pea} className="block text-4xl font-medium sm:text-5xl" />
           {history.length >= 2 && <SavingsHistoryChart data={history} />}
         </Card>
@@ -177,13 +174,6 @@ export function SavingsView({ month }: { month: string }) {
             })}
           </tbody>
         </table>
-        <p className="text-xs text-muted-foreground">
-          Calcul à rendement constant, capitalisé chaque mois, avec {formatEur(dca)} d'investissement mensuel
-          {pending.length > 0 &&
-            ` et ${pending.length} tranche${pending.length > 1 ? 's' : ''} de ${formatEur(settings.tranches.amount)}`}
-          . C'est une hypothèse de travail, pas une prévision : les marchés ne progressent pas en
-          ligne droite et la valeur peut baisser.
-        </p>
       </Card>
 
       <div>
@@ -264,14 +254,14 @@ function Card({
   children,
 }: {
   title: string
-  caption: string
+  caption?: string
   children: React.ReactNode
 }) {
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
       <div>
         <h2 className="text-sm font-medium">{title}</h2>
-        <p className="text-xs text-muted-foreground">{caption}</p>
+        {caption && <p className="text-xs text-muted-foreground">{caption}</p>}
       </div>
       {children}
     </section>

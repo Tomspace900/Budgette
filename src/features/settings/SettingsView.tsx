@@ -76,33 +76,17 @@ function AccountTab() {
     <div className="space-y-8">
       {!isDemo && <PasskeySection />}
       {!isDemo && <GeminiConnection />}
-      <Section title="Cet appareil" hint="Préférences propres à ce téléphone ou cet ordinateur, non synchronisées.">
+      <Section title="Cet appareil">
         <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
           <span>
             Retours haptiques
-            <span className="block text-xs text-muted-foreground">
-              {hapticsSupported
-                ? 'Une vibration brève à chaque appui, plus marquée pour un import réussi ou une erreur.'
-                : 'Indisponibles ici : ce navigateur ne permet pas aux sites de faire vibrer l’appareil.'}
-            </span>
+            {!hapticsSupported && <span className="text-muted-foreground"> · indisponibles ici</span>}
           </span>
           <input
             type="checkbox"
             disabled={!hapticsSupported}
             checked={hapticsSupported && ui.haptics}
             onChange={(e) => ui.setHaptics(e.target.checked)}
-            className="size-4 accent-foreground"
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-          <span>
-            Mode discret
-            <span className="block text-xs text-muted-foreground">Floute tous les montants à l'écran.</span>
-          </span>
-          <input
-            type="checkbox"
-            checked={ui.discreet}
-            onChange={ui.toggleDiscreet}
             className="size-4 accent-foreground"
           />
         </label>

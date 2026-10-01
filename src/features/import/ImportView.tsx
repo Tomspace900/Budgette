@@ -26,10 +26,6 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
       >
         <FileUp className="size-6 text-muted-foreground" aria-hidden />
         <span className="text-sm font-medium">Déposez vos exports CSV ici</span>
-        <span className="max-w-sm text-xs text-muted-foreground">
-          BoursoBank, Livret A et Trade Republic sont reconnus automatiquement. Le fichier est lu
-          ici ; seules ses opérations sont enregistrées dans votre espace.
-        </span>
       </button>
       <input
         ref={input}
@@ -87,13 +83,7 @@ export function BackupSection() {
   const backupInput = useRef<HTMLInputElement>(null)
   return (
     <section className="space-y-3">
-      <div>
-        <h2 className="text-sm font-medium">Sauvegarde et export</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Vos relevés sont synchronisés entre vos appareils. Une sauvegarde en garde une copie
-          hors ligne ; la clé Gemini n'y figure jamais.
-        </p>
-      </div>
+      <h2 className="text-sm font-medium">Sauvegarde et export</h2>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" size="sm" disabled={count === 0} onClick={saveBackup}>
           <Save /> Enregistrer une sauvegarde

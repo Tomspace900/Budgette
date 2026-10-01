@@ -64,10 +64,6 @@ export function RulesTab() {
 
   return (
     <div className="space-y-6">
-      <p className="text-xs text-muted-foreground">
-        La première règle qui correspond l'emporte, les vôtres d'abord ; un classement manuel passe
-        toujours devant.
-      </p>
       <input
         type="search"
         aria-label="Filtrer les règles"
@@ -85,7 +81,7 @@ export function RulesTab() {
         <AddRow label="Nouvelle règle" onClick={() => openEdit(null)} />
       </Section>
 
-      <Section title={`Règles fournies · ${builtin.length}`} hint="Enseignes et codes marchands courants. Modifiables et supprimables.">
+      <Section title={`Règles fournies · ${builtin.length}`}>
         {builtin.map(row)}
         {builtin.length === 0 && (
           <p className="px-3 py-3 text-sm text-muted-foreground">Aucune règle fournie ne correspond.</p>
@@ -133,7 +129,7 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
       }}
     >
       {rule?.merchant !== undefined ? (
-        <Field label="Condition" hint="Mémorisée quand vous avez validé un classement de Gemini : les opérations de ce marchand ne lui sont plus envoyées.">
+        <Field label="Condition">
           <p className="text-sm">Le marchand s'appelle exactement « {rule.merchant} »</p>
         </Field>
       ) : fixed ? (
@@ -143,7 +139,7 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
           </p>
         </Field>
       ) : (
-        <Field label="Si le libellé contient" hint="Sans tenir compte des majuscules ; le libellé bancaire brut compte aussi.">
+        <Field label="Si le libellé contient">
           <input
             aria-label="Le libellé contient"
             value={contains}
@@ -156,7 +152,7 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
       <Field label="Alors classer en">
         <CategoryPicker label="Catégorie" value={categoryId} onChange={setCategoryId} className="h-10 w-full" />
       </Field>
-      <Field label="Et rattacher à" hint="Compte courant seulement : l'opération compte alors dans cette dépense prévue plutôt que dans les imprévus.">
+      <Field label="Et rattacher à">
         <Picker
           label="Dépense prévue"
           value={plannedId}

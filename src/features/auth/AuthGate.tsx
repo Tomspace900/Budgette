@@ -95,11 +95,11 @@ function SignIn({ setup }: { setup: boolean }) {
   return (
     <Screen>
       <h1 className="text-xl font-semibold tracking-tight">Budgette</h1>
-      <p className="mt-2 max-w-xs text-sm text-muted-foreground">
-        {setup
-          ? 'Créez votre compte. Il sera le seul à pouvoir accéder à ce budget.'
-          : 'Connectez-vous pour retrouver votre budget.'}
-      </p>
+      {setup && (
+        <p className="mt-2 max-w-xs text-sm text-muted-foreground">
+          Créez votre compte. Il sera le seul à pouvoir accéder à ce budget.
+        </p>
+      )}
 
       {!setup && canUsePasskey && (
         <Button className="mt-6 w-64" size="lg" disabled={pending} onClick={() => attempt(passkeys.signIn)}>
@@ -182,10 +182,6 @@ function PasskeyPrompt({ onSkip, onDone }: { onSkip: () => void; onDone: () => v
     <Screen>
       <Fingerprint className="size-8 text-muted-foreground" aria-hidden />
       <h1 className="mt-4 text-xl font-semibold tracking-tight">Ajouter une clé d'accès</h1>
-      <p className="mt-2 max-w-xs text-sm text-muted-foreground">
-        Connectez-vous ensuite d'une empreinte ou d'un regard, sans mot de passe. La clé reste
-        dans le trousseau de cet appareil.
-      </p>
       <Button
         className="mt-6 w-64"
         size="lg"

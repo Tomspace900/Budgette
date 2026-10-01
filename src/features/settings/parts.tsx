@@ -1,15 +1,13 @@
 import { ChevronRight, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-/** Bloc titré des réglages : un titre, une aide, puis une carte. */
+/** Bloc titré des réglages : un titre, puis une carte. */
 export function Section({
   title,
-  hint,
   action,
   children,
 }: {
   title: string
-  hint?: string
   /** Contrôle aligné à droite du titre. */
   action?: React.ReactNode
   children: React.ReactNode
@@ -17,10 +15,7 @@ export function Section({
   return (
     <section>
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1 basis-56">
-          <h2 className="text-sm font-medium">{title}</h2>
-          {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-        </div>
+        <h2 className="min-w-0 flex-1 basis-56 text-sm font-medium">{title}</h2>
         {action}
       </div>
       <div className="mt-2 divide-y rounded-xl border bg-card">{children}</div>
@@ -78,12 +73,11 @@ export function AddRow({ label, onClick, disabled }: { label: string; onClick: (
 }
 
 /** Champ titré d'un volet d'édition. */
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
+export function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={cn('space-y-1.5', className)}>
       <p className="text-xs text-muted-foreground">{label}</p>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   )
 }

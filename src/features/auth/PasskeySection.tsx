@@ -22,10 +22,6 @@ export function PasskeySection() {
   return (
     <section>
       <h2 className="text-sm font-medium">Connexion</h2>
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        Une clé d'accès par appareil, ou une seule si votre trousseau est synchronisé. Le mot de
-        passe reste disponible en secours.
-      </p>
       <div className="mt-2 divide-y rounded-xl border bg-card py-1">
         {list?.map((passkey) => (
           <div key={passkey._id} className="flex items-center gap-3 px-3 py-2 text-sm">

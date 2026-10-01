@@ -1,8 +1,6 @@
 import {
   CalendarDays,
   Download,
-  Eye,
-  EyeOff,
   FileUp,
   LayoutDashboard,
   List,
@@ -46,7 +44,6 @@ import { closeCopilot, openCopilot } from '@/store/copilot'
 import { type ImportFailure, useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
-import { useUi } from '@/store/ui'
 import { api } from '../convex/_generated/api'
 
 /**
@@ -76,8 +73,6 @@ export default function App() {
   const [txQuery, setTxQuery] = useState('')
   const [toClassify, setToClassify] = useState(false)
   const [autoClassify, setAutoClassify] = useState<{ id: number; months: string[] } | null>(null)
-  const discreet = useUi((s) => s.discreet)
-  const toggleDiscreet = useUi((s) => s.toggleDiscreet)
   const filePicker = useRef<HTMLInputElement>(null)
   const { signOut } = useAuthActions()
   const isDesktop = useIsDesktop()
@@ -187,10 +182,6 @@ export default function App() {
     }
   })
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('discreet', discreet)
-  }, [discreet])
-
   // Un nouvel écran s'ouvre en haut, pas à la hauteur où l'on avait laissé le précédent.
   // Accolades obligatoires : les navigateurs récents font renvoyer une promesse à scrollTo,
   // et React appellerait ce retour comme fonction de nettoyage de l'effet.
@@ -252,7 +243,6 @@ export default function App() {
     })),
     { id: 'import', label: 'Importer des relevés CSV', keywords: 'fichier bourso trade republic', shortcut: 'I', icon: FileUp, run: () => filePicker.current?.click() },
     { id: 'signout', label: 'Se déconnecter', keywords: 'compte quitter', icon: LogOut, run: () => void signOut() },
-    { id: 'discreet', label: discreet ? 'Quitter le mode discret' : 'Activer le mode discret', keywords: 'flouter masquer montants', icon: discreet ? Eye : EyeOff, run: toggleDiscreet },
     ...(empty
       ? []
       : [
@@ -335,16 +325,6 @@ export default function App() {
             </h1>
           </div>
           <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-pressed={discreet}
-              aria-label="Mode discret"
-              title="Mode discret : flouter les montants"
-              onClick={toggleDiscreet}
-            >
-              {discreet ? <EyeOff /> : <Eye />}
-            </Button>
             {geminiAvailable && month && <CopilotButton />}
             <Button
               variant="ghost"

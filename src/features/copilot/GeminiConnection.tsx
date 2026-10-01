@@ -27,11 +27,8 @@ export function GeminiConnection() {
       {status.configured ? (
         <>
           <p className="mt-2 text-xs text-muted-foreground">
-            La clé est gardée sur le serveur et n'atteint jamais ce navigateur. Discussion :{' '}
-            <span className="num text-foreground">{status.chatModel}</span> · classification :{' '}
-            <span className="num text-foreground">{status.classifyModel}</span>. À chaque
-            classification et à chaque message, les libellés, montants et dates du mois affiché sont
-            envoyés à Google.
+            Discussion : <span className="num text-foreground">{status.chatModel}</span> ·
+            classification : <span className="num text-foreground">{status.classifyModel}</span>
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Button
@@ -59,20 +56,13 @@ export function GeminiConnection() {
               onChange={(e) => setAllowNewCategories(e.target.checked)}
               className="accent-foreground"
             />
-            Le classement automatique peut proposer de nouvelles catégories (au moins deux opérations chacune)
+            Le classement peut proposer de nouvelles catégories
           </label>
         </>
       ) : (
-        <div className="mt-2 space-y-2 text-xs text-muted-foreground">
-          <p>
-            Enregistrez votre clé Google AI Studio sur le serveur, depuis un terminal ouvert dans le
-            projet. Elle n'est jamais stockée dans le navigateur.
-          </p>
-          <pre className="num overflow-x-auto rounded-lg border bg-background px-3 py-2 text-foreground">
-            pnpm exec convex env set GEMINI_API_KEY votre_cle
-          </pre>
-          <p>Cet écran se met à jour dès que la clé est en place.</p>
-        </div>
+        <pre className="num mt-2 overflow-x-auto rounded-lg border bg-background px-3 py-2 text-xs">
+          pnpm exec convex env set GEMINI_API_KEY votre_cle --prod
+        </pre>
       )}
     </section>
   )
