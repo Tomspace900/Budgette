@@ -6,7 +6,9 @@ import { PasskeySection } from '@/features/auth/PasskeySection'
 import { GeminiConnection } from '@/features/copilot/GeminiConnection'
 import { BackupSection, ImportHistory } from '@/features/import/ImportView'
 import { isDemo } from '@/lib/convex'
-import { hapticsSupported } from '@/lib/haptics'
+import { haptic, hapticsSupported } from '@/lib/haptics'
+import { animateEnter, type Step, useSwipeTabs } from '@/lib/swipeTabs'
+import { useIsDesktop } from '@/lib/useMediaQuery'
 import { navigation } from '@/lib/useBackToClose'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
@@ -36,28 +38,66 @@ export function SettingsView() {
   }
 
   // Pastille de l'onglet actif, qui glisse d'un onglet à l'autre (largeurs inégales sur téléphone).
+  // `progress` (comme `--swipe`) la place entre l'onglet actif et son voisin pendant un balayage.
   const list = useRef<HTMLDivElement>(null)
   const pill = useRef<HTMLSpanElement>(null)
+  const index = TABS.findIndex((t) => t.id === tab)
+  const placePill = (progress = 0) => {
+    const buttons = list.current?.querySelectorAll<HTMLElement>('[role="tab"]')
+    const active = buttons?.[index]
+    if (!active || !pill.current) return
+    const neighbor = buttons?.[index + (progress > 0 ? -1 : 1)] ?? active
+    const t = Math.min(Math.abs(progress), 1)
+    const lerp = (a: number, b: number) => a + (b - a) * t
+    pill.current.style.width = `${lerp(active.offsetWidth, neighbor.offsetWidth)}px`
+    pill.current.style.transform = `translateX(${lerp(active.offsetLeft, neighbor.offsetLeft)}px)`
+  }
+  const placeRef = useRef(placePill)
   useLayoutEffect(() => {
-    const place = () => {
-      const active = list.current?.querySelector<HTMLElement>('[aria-selected="true"]')
-      if (!active || !pill.current) return
-      pill.current.style.width = `${active.offsetWidth}px`
-      pill.current.style.transform = `translateX(${active.offsetLeft}px)`
-    }
-    place()
-    const observer = new ResizeObserver(place)
+    placeRef.current = placePill
+  })
+  useLayoutEffect(() => {
+    placeRef.current()
+    const observer = new ResizeObserver(() => placeRef.current())
     if (list.current) observer.observe(list.current)
     return () => observer.disconnect()
   }, [tab])
 
+  // Balayage entre les onglets des Réglages, comme entre ceux de l'application ; au premier
+  // onglet, le geste vers la droite revient aux onglets principaux.
+  const isDesktop = useIsDesktop()
+  const root = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  useSwipeTabs({
+    area: root,
+    content: panel,
+    root,
+    nested: true,
+    enabled: !isDesktop,
+    canGo: (step) => TABS[index + step] !== undefined,
+    go: (step) => {
+      haptic('tap')
+      setTab(TABS[index + step].id)
+    },
+    onProgress: (progress) => placeRef.current(progress),
+  })
+
+  // Le panneau qui arrive glisse depuis le côté de son onglet, au doigt comme au clic.
+  const shown = useRef(index)
+  useLayoutEffect(() => {
+    const from = shown.current
+    shown.current = index
+    if (from === index || !panel.current) return
+    animateEnter(panel.current, Math.sign(index - from) as Step)
+  }, [index])
+
   return (
-    <div className="space-y-6">
+    <div ref={root} className="space-y-6">
       <div ref={list} role="tablist" aria-label="Réglages" className="relative flex gap-1 rounded-xl border bg-card p-1">
         <span
           ref={pill}
           aria-hidden
-          className="pointer-events-none absolute top-1 left-0 h-8 rounded-lg bg-secondary transition-[transform,width] duration-300 ease-[cubic-bezier(0.32,1.2,0.52,1)] motion-reduce:transition-none"
+          className="swipe-pill pointer-events-none absolute top-1 left-0 h-8 rounded-lg bg-secondary transition-[transform,width] duration-300 ease-[cubic-bezier(0.32,1.2,0.52,1)] motion-reduce:transition-none"
         />
         {TABS.map((t) => (
           <button
@@ -75,11 +115,13 @@ export function SettingsView() {
           </button>
         ))}
       </div>
-      {tab === 'budget' && <BudgetTab />}
-      {tab === 'categories' && <CategoriesTab />}
-      {tab === 'rules' && <RulesTab />}
-      {tab === 'data' && <DataTab />}
-      {tab === 'account' && <AccountTab />}
+      <div ref={panel}>
+        {tab === 'budget' && <BudgetTab />}
+        {tab === 'categories' && <CategoriesTab />}
+        {tab === 'rules' && <RulesTab />}
+        {tab === 'data' && <DataTab />}
+        {tab === 'account' && <AccountTab />}
+      </div>
     </div>
   )
 }
