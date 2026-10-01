@@ -1,62 +1,34 @@
 import { Check, TriangleAlert } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Amount } from '@/components/Amount'
 import { MoneyInput } from '@/components/MoneyInput'
-import { Button } from '@/components/ui/button'
-import { computeMonth } from '@/domain/budget'
-import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
-import { formatEur } from '@/domain/money'
+import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
-import { project } from '@/domain/projection'
-import { cushionTarget, targetsFor } from '@/domain/settings'
+import { formatEur } from '@/domain/money'
+import { targetsFor } from '@/domain/settings'
 import { savingsHistory } from '@/domain/trends'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { ProjectionChart } from './ProjectionChart'
 import { SavingsHistoryChart } from './SavingsHistoryChart'
+import { usePeaProjection } from './usePeaProjection'
 
 const HORIZONS = [5, 10, 20]
 
-interface Simulation {
-  envelope?: number
-  dca?: number
-  provision?: number
-  /** Charge fixe hypothétique en plus des dépenses prévues. */
-  extra: number
-}
-
 export function SavingsView({ month }: { month: string }) {
   const transactions = useLedger((s) => s.transactions)
-  const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const livretBalance = useLedger((s) => s.closingBalances.livretA)
   const closingBalances = useLedger((s) => s.closingBalances)
   const settings = useSettings()
-  const targets = targetsFor(settings, month)
+  // La projection regarde devant : elle suit le budget en vigueur aujourd'hui, pas celui du
+  // dernier mois importé.
+  const current = todayIso().slice(0, 7)
+  const targets = targetsFor(settings, current > month ? current : month)
   const { annualRate, years, peaValue } = settings.projection
 
-  // Simulation « et si » : écarts par rapport aux cibles du mois affiché.
-  const [sim, setSim] = useState<Simulation>({ extra: 0 })
-  const envelope = sim.envelope ?? targets.envelope
-  const dca = sim.dca ?? targets.dca
-  const provision = sim.provision ?? targets.livretProvision
-  const simulating =
-    envelope !== targets.envelope ||
-    dca !== targets.dca ||
-    provision !== targets.livretProvision ||
-    sim.extra !== 0
-
-  const b = useMemo(
-    () => computeMonth(transactions, month, settings, new Set(exceptionalIds)),
-    [transactions, month, settings, exceptionalIds],
-  )
-  const invested = useMemo(
-    () =>
-      transactions
-        .filter((t) => t.account === 'pea' && t.kind === 'trade')
-        .reduce((s, t) => s - t.amount - (t.fee ?? 0), 0),
-    [transactions],
-  )
+  const { b, invested, pending, startMonth, projection } = usePeaProjection(month)
+  const dca = targets.dca
   const saveback = useMemo(
     () =>
       transactions
@@ -67,29 +39,9 @@ export function SavingsView({ month }: { month: string }) {
 
   const history = useMemo(() => savingsHistory(transactions, closingBalances), [transactions, closingBalances])
   const latest = history.at(-1)
-  const startMonth = shiftMonth(todayIso().slice(0, 7), 1)
-  const pending = b.tranches.filter((t) => !t.done)
-  const projection = (monthly: number, horizon: number) =>
-    project({
-      startMonth,
-      startValue: peaValue ?? invested,
-      monthlyContribution: monthly,
-      // Une tranche en retard est versée dès le premier mois projeté.
-      lumpSums: pending.map((t) => ({
-        month: t.month < startMonth ? startMonth : t.month,
-        amount: t.amount,
-      })),
-      annualRate,
-      years: horizon,
-    })
   const points = projection(dca, years)
   const end = points.at(-1)!
-  const planEnd = projection(targets.dca, years).at(-1)!
   const long = projection(dca, 20)
-
-  const cushionNow = cushionTarget(settings, targets)
-  const cushionSim =
-    cushionTarget(settings, { ...targets, envelope, dca, livretProvision: provision }) - sim.extra
 
   const livretAfter = livretBalance
     ? livretBalance.amount - pending.reduce((s, t) => s + t.amount, 0)
@@ -231,82 +183,7 @@ export function SavingsView({ month }: { month: string }) {
         </p>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card
-          title="Et si…"
-          caption="Ajustez les montants ; rien n'est enregistré tant que vous n'appliquez pas"
-        >
-          <SimRow
-            label="Courses et sorties"
-            value={envelope}
-            base={targets.envelope}
-            onChange={(v) => setSim((s) => ({ ...s, envelope: v }))}
-          />
-          <SimRow
-            label="Investissement (PEA)"
-            value={dca}
-            base={targets.dca}
-            onChange={(v) => setSim((s) => ({ ...s, dca: v }))}
-          />
-          <SimRow
-            label="Épargne Livret A"
-            value={provision}
-            base={targets.livretProvision}
-            onChange={(v) => setSim((s) => ({ ...s, provision: v }))}
-          />
-          <SimRow
-            label="Nouvelle charge fixe"
-            value={sim.extra}
-            base={0}
-            onChange={(v) => setSim((s) => ({ ...s, extra: v }))}
-          />
-
-          <div className="space-y-1.5 border-t pt-3">
-            <Result label="Marge mensuelle" value={cushionSim} delta={cushionSim - cushionNow} negativeIsBad />
-            <Result
-              label="Marge sur un an"
-              value={cushionSim * 12}
-              delta={(cushionSim - cushionNow) * 12}
-              negativeIsBad
-            />
-            <Result label={`PEA dans ${years} ans`} value={end.value} delta={end.value - planEnd.value} />
-          </div>
-          {cushionSim < 0 && (
-            <p className="flex items-start gap-2 text-xs text-loss">
-              <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-              Ce scénario dépense plus que le salaire : il manque {formatEur(-cushionSim)} par mois.
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!simulating || sim.extra !== 0}
-              onClick={() => {
-                settings.setTargets(month, (t) => ({ ...t, envelope, dca, livretProvision: provision }))
-                setSim({ extra: 0 })
-              }}
-            >
-              Appliquer à partir de {formatMonth(month).toLowerCase()}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              disabled={!simulating}
-              onClick={() => setSim({ extra: 0 })}
-            >
-              Réinitialiser
-            </Button>
-          </div>
-          {sim.extra !== 0 && (
-            <p className="text-xs text-muted-foreground">
-              Une nouvelle charge fixe se crée comme dépense prévue dans Réglages ; remettez-la à zéro
-              ici pour appliquer le reste.
-            </p>
-          )}
-        </Card>
-
+      <div>
         <Card
           title="Livret A et tranches"
           caption={`Matelas d'urgence sanctuarisé : ${formatEur(settings.livretFloor)}`}
@@ -367,65 +244,6 @@ export function SavingsView({ month }: { month: string }) {
           </Row>
         </Card>
       </div>
-    </div>
-  )
-}
-
-function SimRow({
-  label,
-  value,
-  base,
-  onChange,
-}: {
-  label: string
-  value: number
-  base: number
-  onChange: (cents: number) => void
-}) {
-  const max = Math.max(base * 2, 60_000)
-  return (
-    <div className="text-xs text-muted-foreground">
-      <div className="flex items-center justify-between gap-3">
-        <span>
-          {label}
-          {value !== base && <Amount cents={value - base} sign className="ml-2 text-foreground" />}
-        </span>
-        <MoneyInput value={value} onChange={onChange} label={label} />
-      </div>
-      <input
-        type="range"
-        min={0}
-        max={max}
-        step={1000}
-        value={Math.min(value, max)}
-        onChange={(e) => onChange(Number(e.target.value))}
-        aria-label={`${label}, curseur`}
-        className="mt-1.5 w-full accent-foreground"
-      />
-    </div>
-  )
-}
-
-function Result({
-  label,
-  value,
-  delta,
-  negativeIsBad,
-}: {
-  label: string
-  value: number
-  delta: number
-  negativeIsBad?: boolean
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 text-xs">
-      <span className="text-muted-foreground">{label}</span>
-      <span>
-        {delta !== 0 && (
-          <Amount cents={delta} sign className={cn('mr-2', delta > 0 ? 'text-gain' : 'text-loss')} />
-        )}
-        <Amount cents={value} className={cn('text-sm', negativeIsBad && value < 0 && 'text-loss')} />
-      </span>
     </div>
   )
 }

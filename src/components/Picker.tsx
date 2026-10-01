@@ -64,6 +64,7 @@ export function Picker({
       onOpenChange={setOpen}
     >
       <Select.Trigger
+        data-slot="picker"
         aria-label={label}
         className={cn(
           'flex min-w-0 cursor-pointer items-center border bg-transparent text-left transition-colors outline-none select-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 data-popup-open:bg-accent',

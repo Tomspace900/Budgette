@@ -445,4 +445,16 @@ entrée « Demander au copilote » en fin de liste ne coûte rien.
 | **3. Opérations lisibles** | **Fait** : ligne en lecture seule, volet de détail (feuille basse sur téléphone) pour reclasser, marquer exceptionnelle, créer une règle ou voir toutes les opérations du marchand ; toast « Toujours » après un reclassement ; filtres sur une rangée (compte, catégorie, à classer, exceptionnelles, virements internes) ; totaux par jour et du mois |
 | **5. Tendances** | **Fait** : dépenses mois par mois face au budget (appui = afficher le mois), repère de moyenne des 3 mois précédents et écart net par catégorie, épargne réelle Livret A + PEA mois par mois |
 | **4. Écran Aperçu resserré** | **Fait** : bandeaux « relevés à jour au… » et « N à classer » ; une seule ligne sous le chiffre du dépensable (projection affichée seulement quand elle dépasse le budget) ; marge prévisible en fin de mois avec la cascade de ce qui doit encore passer ; carte Bourse et épargne retirée (elle est dans Épargne) ; top 5 catégories ; réel et prévu en liste, postes vides repliés ; infobulles sur la marge et la marge cumulée ; deux colonnes sur ordinateur |
-| **6, 7** | Inchangés ; le lot 6 accueille « Et si… » |
+| **6. Réglages liste → détail** | **Fait** : dépenses prévues, catégories et règles en lignes lisibles, édition dans un volet (Enregistrer / Supprimer avec « Annuler ») ; montants toujours modifiables en place dans le budget ; « Et si… » devenu le mode Simulation du budget, nouvelle charge fixe comprise (elle devient une dépense prévue si l'on applique) ; projection PEA partagée avec l'écran Épargne |
+| **7. Finitions** | **Fait** : volet unique (feuille basse qu'on tire vers le bas pour fermer sur téléphone, volet latéral sur ordinateur) ; zone tactile de 44 px sur écran tactile ; pastille derrière l'onglet actif ; silhouette de chargement ; « à venir » au lieu d'un écart dans Réel et prévu ; projection PEA sur le budget en vigueur |
+
+## 11. Reste ouvert après les sept lots
+
+- **Aide des raccourcis** (`?`) : non faite ; les raccourcis restent listés dans ⌘K.
+- **Mini-courbe par catégorie** dans le volet de détail : non faite ; le repère de moyenne couvre
+  l'essentiel.
+- **Accueil du premier lancement sur ordinateur** : l'écran Import sert d'accueil ; un parcours
+  en trois étapes (exporter depuis Bourso, depuis Trade Republic, déposer) reste à écrire.
+- **Vérifications qui demandent le compte réel** : chat du copilote et réponse qui continue
+  fenêtre fermée, classement Gemini, zoom iOS, solde du Livret A reconstitué, cascade de la marge
+  en milieu de mois, geste de fermeture des volets sur un vrai téléphone.

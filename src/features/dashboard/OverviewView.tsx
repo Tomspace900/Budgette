@@ -299,7 +299,13 @@ export function OverviewView({
         <h2 className="mb-2 text-sm font-medium">Réel et prévu</h2>
         <ul className="divide-y rounded-xl border bg-card">
           {activeLines.map((line) => (
-            <LineRow key={line.id} line={line} onOpen={() => openDrill(line.name, line.transactions)} />
+            <LineRow
+              key={line.id}
+              line={line}
+              // Pas encore passé : un écart ici serait une fausse économie.
+              upcoming={toCome.some((x) => x.id === line.id) || (line.id === 'salary' && salaryToCome > 0)}
+              onOpen={() => openDrill(line.name, line.transactions)}
+            />
           ))}
           {idleLines.length > 0 && (
             <li>
@@ -322,7 +328,7 @@ export function OverviewView({
 }
 
 /** Ligne du budget : réel, prévu et écart, sur deux lignes pour tenir sur téléphone. */
-function LineRow({ line, onOpen }: { line: LineResult; onOpen: () => void }) {
+function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boolean; onOpen: () => void }) {
   const gap = line.actual - line.target
   // Écart défavorable : moins que prévu pour un revenu ou une épargne, plus pour une dépense.
   const wantsMore = line.group === 'income' || line.group === 'savings'
@@ -340,11 +346,15 @@ function LineRow({ line, onOpen }: { line: LineResult; onOpen: () => void }) {
             <Amount cents={line.actual} className="text-foreground" /> sur <Amount cents={line.target} />
           </span>
         </span>
-        <Amount
-          cents={gap}
-          sign
-          className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : bad ? 'text-loss' : 'text-gain')}
-        />
+        {upcoming ? (
+          <span className="text-xs text-muted-foreground">à venir</span>
+        ) : (
+          <Amount
+            cents={gap}
+            sign
+            className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : bad ? 'text-loss' : 'text-gain')}
+          />
+        )}
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>
     </li>

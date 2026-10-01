@@ -237,11 +237,19 @@ export default function App() {
             aria-current={current === target ? 'page' : undefined}
             onClick={() => setView(target)}
             className={cn(
-              'flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] text-muted-foreground transition-colors active:scale-[0.97] disabled:opacity-40 md:flex-none md:flex-row md:gap-2.5 md:rounded-lg md:px-3 md:py-2 md:text-sm',
+              'flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground transition-colors active:scale-[0.97] disabled:opacity-40 md:flex-none md:flex-row md:gap-2.5 md:rounded-lg md:px-3 md:py-2 md:text-sm',
               current === target ? 'text-foreground md:bg-secondary' : 'enabled:hover:text-foreground',
             )}
           >
-            <Icon className="size-5 md:size-4" aria-hidden />
+            {/* Sur téléphone, une pastille derrière l'icône signale l'onglet actif. */}
+            <span
+              className={cn(
+                'grid h-7 w-12 place-items-center rounded-full transition-colors md:contents',
+                current === target && 'bg-secondary',
+              )}
+            >
+              <Icon className="size-5 md:size-4" aria-hidden />
+            </span>
             {label}
           </button>
         ))}

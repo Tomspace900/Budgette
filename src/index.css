@@ -139,6 +139,24 @@
     body {
         @apply bg-background text-foreground antialiased;
     }
+    /* Écran tactile : chaque bouton offre au moins 44 px au doigt, sans grossir à l'œil.
+       Placé en couche de base pour qu'un bouton positionné (« absolute ») le reste. */
+    @media (pointer: coarse) {
+        [data-slot="button"],
+        [data-slot="picker"] {
+            position: relative;
+        }
+        [data-slot="button"]::after,
+        [data-slot="picker"]::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: max(100%, 44px);
+            height: max(100%, 44px);
+            transform: translate(-50%, -50%);
+        }
+    }
 }
 
 @utility num {
