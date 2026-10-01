@@ -168,7 +168,7 @@ export function Classifier({
             {list.length > 1 && <span className="num text-xs text-muted-foreground"> × {list.length}</span>}
           </p>
           <p className="line-clamp-2 text-xs text-muted-foreground sm:line-clamp-1" title={s.reason}>
-            <Amount cents={list.reduce((sum, t) => sum + t.amount, 0)} />
+            <Amount cents={list.reduce((sum, t) => sum + t.amount, 0)} tone="auto" />
             {s.reason && <> · {s.reason}</>}
           </p>
         </div>

@@ -8,10 +8,13 @@ export function MoneyInput({
   value,
   onChange,
   label,
+  tone,
 }: {
   value: number
   onChange: (cents: number) => void
   label?: string
+  /** Un revenu s'affiche en vert, comme les montants entrants. */
+  tone?: 'gain'
 }) {
   const text = (value / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, useGrouping: false })
   return (
@@ -31,7 +34,7 @@ export function MoneyInput({
           }
         }}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        className={cn(inputClass, 'num amount w-28 pr-6 text-right')}
+        className={cn(inputClass, 'num amount w-28 pr-6 text-right', tone === 'gain' && 'text-gain')}
       />
       <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-muted-foreground">
         €

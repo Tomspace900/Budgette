@@ -175,6 +175,8 @@ export function dropRareNewCategories(
   suggestions: Suggestion[],
   /** Marchand d'une opération ; à défaut, chaque opération compte pour un marchand. */
   merchantOf: (transactionId: string) => string = (id) => id,
+  /** Catégorie où reste une opération sans nouvelle catégorie ; à défaut, « Divers ». */
+  fallbackOf: (transactionId: string) => string = () => FALLBACK,
 ): Suggestion[] {
   const key = (s: Suggestion) => s.newCategory?.toLowerCase() ?? ''
   const merchants = new Map<string, Set<string>>()
@@ -184,6 +186,6 @@ export function dropRareNewCategories(
   return suggestions.map((s) =>
     s.categoryId !== null || merchants.get(key(s))!.size >= 2
       ? s
-      : { transactionId: s.transactionId, categoryId: FALLBACK, reason: s.reason },
+      : { transactionId: s.transactionId, categoryId: fallbackOf(s.transactionId), reason: s.reason },
   )
 }

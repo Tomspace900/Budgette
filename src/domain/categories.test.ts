@@ -73,3 +73,17 @@ describe('catégorie de chaque opération', () => {
     expect(resolveCategory(t, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'housing', plannedId: 'gas' })
   })
 })
+
+describe('repli', () => {
+  it('une dépense inconnue va en Divers, une rentrée inconnue en Autres revenus', () => {
+    expect(resolveCategory(tx({ amount: -1000 }), DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'misc', source: 'default' })
+    expect(resolveCategory(tx({ amount: 1000 }), DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'otherIncome', source: 'default' })
+  })
+
+  it('suit une catégorie de revenu créée à la main sous ce nom, et sinon Divers', () => {
+    const base = DEFAULT_SETTINGS.categories.filter((c) => c.nature !== 'income')
+    const mine: Settings = { ...DEFAULT_SETTINGS, categories: [...base, { id: 'a1b2', name: 'Autres revenus', nature: 'income' }] }
+    expect(resolveCategory(tx({ amount: 1000 }), mine).categoryId).toBe('a1b2')
+    expect(resolveCategory(tx({ amount: 1000 }), { ...DEFAULT_SETTINGS, categories: base }).categoryId).toBe('misc')
+  })
+})
