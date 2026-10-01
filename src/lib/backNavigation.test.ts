@@ -4,23 +4,27 @@ import { createBackNavigation, type HistoryHost } from './backNavigation'
 type View = 'home' | 'list' | 'settings'
 
 /** Historique de navigateur simulé : `back()` est asynchrone, comme le vrai. */
-function fakeHost() {
-  const entries: unknown[] = [null]
-  let index = 0
+function fakeHost(initial: { url: string; state?: unknown }[] = [{ url: '/' }]) {
+  const entries: { state: unknown; url: string }[] = initial.map((entry) => ({ state: entry.state ?? null, url: entry.url }))
+  let index = entries.length - 1
   const listeners: ((event: { state: unknown }) => void)[] = []
   let exited = false
+  const split = () => {
+    const [pathname, search = ''] = entries[index].url.split('?')
+    return { pathname, search: search && `?${search}` }
+  }
   const host: HistoryHost = {
     history: {
       get state() {
-        return entries[index]
+        return entries[index].state
       },
-      pushState(state) {
+      pushState(state, _unused, url) {
         entries.splice(index + 1)
-        entries.push(state)
+        entries.push({ state, url: url ?? entries[index].url })
         index++
       },
-      replaceState(state) {
-        entries[index] = state
+      replaceState(state, _unused, url) {
+        entries[index] = { state, url: url ?? entries[index].url }
       },
       back() {
         queueMicrotask(() => {
@@ -29,13 +33,21 @@ function fakeHost() {
             return
           }
           index--
-          listeners.forEach((listener) => listener({ state: entries[index] }))
+          listeners.forEach((listener) => listener({ state: entries[index].state }))
         })
+      },
+    },
+    location: {
+      get pathname() {
+        return split().pathname
+      },
+      get search() {
+        return split().search
       },
     },
     addEventListener: (_type, listener) => listeners.push(listener),
   }
-  return { host, length: () => index + 1, exited: () => exited }
+  return { host, length: () => index + 1, exited: () => exited, url: () => entries[index].url }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -156,5 +168,64 @@ describe('geste retour : volets', () => {
     expect(exited()).toBe(false)
     await userBack()
     expect(exited()).toBe(true)
+  })
+})
+
+describe('adresse de chaque écran', () => {
+  const paths: Record<View, string> = { home: '/', list: '/liste', settings: '/reglages' }
+  const open = (initial: Parameters<typeof fakeHost>[0]) => {
+    const fake = fakeHost(initial)
+    const nav = createBackNavigation<View>(fake.host, 'home', paths)
+    return { ...fake, nav, userBack: async () => {
+      fake.host.history.back()
+      await settle()
+    } }
+  }
+
+  it("l'adresse suit l'écran, en gardant la requête", async () => {
+    const { nav, url, userBack } = open([{ url: '/?demo' }])
+    nav.go('list')
+    expect(url()).toBe('/liste?demo')
+    nav.go('settings')
+    expect(url()).toBe('/reglages?demo')
+    await userBack()
+    expect(url()).toBe('/?demo')
+  })
+
+  it("ouvrir une adresse d'écran l'affiche, avec l'accueil en dessous", async () => {
+    const { nav, length, userBack } = open([{ url: '/liste' }])
+    expect(nav.current()).toBe('list')
+    expect(length()).toBe(2)
+    await userBack()
+    expect(nav.current()).toBe('home')
+  })
+
+  it("un rechargement garde l'écran sans empiler d'entrée", async () => {
+    const { nav, length, userBack } = open([
+      { url: '/', state: { view: 'home' } },
+      { url: '/reglages/regles', state: { view: 'settings' } },
+    ])
+    expect(nav.current()).toBe('settings')
+    expect(nav.section()).toBe('regles')
+    expect(length()).toBe(2)
+    await userBack()
+    expect(nav.current()).toBe('home')
+  })
+
+  it('la partie choisie dans un écran remplace l\'adresse sans empiler', () => {
+    const { nav, url, length } = open([{ url: '/' }])
+    nav.go('settings')
+    nav.setSection('regles')
+    expect(url()).toBe('/reglages/regles')
+    nav.setSection(undefined)
+    expect(url()).toBe('/reglages')
+    expect(length()).toBe(2)
+  })
+
+  it("une adresse inconnue ramène à l'accueil", () => {
+    const { nav, url, length } = open([{ url: '/nimporte' }])
+    expect(nav.current()).toBe('home')
+    expect(url()).toBe('/')
+    expect(length()).toBe(1)
   })
 })

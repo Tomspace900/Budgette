@@ -3,6 +3,9 @@
   "framework": "vite",
   "buildCommand": "pnpm exec convex deploy --cmd 'pnpm build'",
   "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/(operations|epargne|reglages|import)/:rest*", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/(sw.js|registerSW.js|manifest.webmanifest)",
