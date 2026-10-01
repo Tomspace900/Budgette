@@ -49,8 +49,9 @@ function BottomPanel({ open, onClose, title, description, header, footer, childr
       <Drawer.Portal>
         <Drawer.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-(--overlay) opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0" />
         <Drawer.Viewport className="fixed inset-0 z-50 flex items-end justify-center">
-          {/* Le bas déborde de 3rem sous l'écran : tiré vers le haut, le volet ne laisse pas de vide. */}
-          <Drawer.Popup className="-mb-12 flex max-h-[calc(88dvh+3rem)] w-full flex-col rounded-t-2xl border-t bg-popover pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] text-sm text-popover-foreground shadow-2xl outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-swiping:select-none data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)]">
+          {/* Le bas déborde de 3rem sous l'écran : tiré vers le haut, le volet ne laisse pas de vide.
+              Au moins 1,25rem reste visible sous le contenu, à l'écart des coins arrondis de l'écran. */}
+          <Drawer.Popup className="-mb-12 flex max-h-[calc(88dvh+3rem)] w-full flex-col rounded-t-2xl border-t bg-popover pb-[calc(max(env(safe-area-inset-bottom,0px),1.25rem)+3rem)] text-sm text-popover-foreground shadow-2xl outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-swiping:select-none data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)]">
             <div className="mx-auto mt-2 mb-1 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" aria-hidden />
             <div className="relative shrink-0 border-b px-4 pt-2 pb-4 pr-12">
               <Drawer.Title className="truncate text-base font-medium">{title}</Drawer.Title>

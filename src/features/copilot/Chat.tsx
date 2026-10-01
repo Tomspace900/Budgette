@@ -83,7 +83,9 @@ export function Chat({
         setLive((current) => current && { ...current, answer: current.answer + delta })
       }
     } catch (e) {
-      if (!abort.current.signal.aborted) setError(errorMessage(e))
+      if (abort.current.signal.aborted) return
+      // Le navigateur ne dit rien de plus qu'un « Failed to fetch » quand la requête n'aboutit pas.
+      setError(e instanceof TypeError ? 'Le copilote est injoignable : vérifiez la connexion, puis réessayez.' : errorMessage(e))
     } finally {
       setLive(null)
     }

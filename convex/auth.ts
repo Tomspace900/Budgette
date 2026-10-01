@@ -6,7 +6,7 @@ import { ConvexError } from 'convex/values'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import type { MutationCtx } from './_generated/server'
-import { relyingParty } from './lib'
+import { allowedOrigins, relyingParty } from './lib'
 
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [
@@ -30,11 +30,11 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         )
         if (!challenge || !passkey) return null
 
-        const { origin, rpID } = relyingParty()
+        const { rpID } = relyingParty()
         const { verified, authenticationInfo } = await verifyAuthenticationResponse({
           response: assertion,
           expectedChallenge: challenge,
-          expectedOrigin: origin,
+          expectedOrigin: allowedOrigins(),
           expectedRPID: rpID,
           requireUserVerification: true,
           credential: {

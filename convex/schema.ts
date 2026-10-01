@@ -79,6 +79,7 @@ export const settingsFields = {
     annualRate: v.number(),
     years: v.number(),
     peaValue: v.union(v.number(), v.null()),
+    peaOpening: v.optional(v.number()),
   }),
 }
 

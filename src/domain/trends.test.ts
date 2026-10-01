@@ -74,4 +74,13 @@ describe('tendances', () => {
     const history = savingsHistory([tx('p1', { account: 'pea', kind: 'trade', date: '2026-01-10', amount: -30000 })], {})
     expect(history).toEqual([{ month: '2026-01', livret: null, pea: 30000 }])
   })
+
+  it("ajoute au PEA ce qui y était versé avant le premier relevé", () => {
+    const history = savingsHistory(
+      [tx('p1', { account: 'pea', kind: 'trade', date: '2026-01-10', amount: -30000 })],
+      {},
+      500000,
+    )
+    expect(history).toEqual([{ month: '2026-01', livret: null, pea: 530000 }])
+  })
 })

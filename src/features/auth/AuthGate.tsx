@@ -7,7 +7,7 @@ import { inputClass } from '@/components/MoneyInput'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
-import { authErrorMessage, usePasskeys } from './usePasskeys'
+import { authErrorMessage, usePasskeys, wantsDevicePasskey } from './usePasskeys'
 
 const PROMPT_DISMISSED = 'budgette-passkey-prompt-dismissed'
 
@@ -18,7 +18,16 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const needsSetup = useQuery(api.users.needsSetup, isAuthenticated ? 'skip' : {})
   const passkeys = useQuery(api.passkeys.list, me?.isOwner ? {} : 'skip')
   const { signOut } = useAuthActions()
-  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(PROMPT_DISMISSED) === '1')
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem(PROMPT_DISMISSED) === '1'
+    } catch {
+      return false
+    }
+  })
+  // Relu à chaque rendu : la connexion par mot de passe le pose sans que ce composant soit remonté.
+  const [keyDone, setKeyDone] = useState(false)
+  const wantsKey = !keyDone && wantsDevicePasskey()
 
   if (isLoading || (isAuthenticated ? me === undefined : needsSetup === undefined)) {
     return (
@@ -44,12 +53,17 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     )
   }
 
-  // Après une connexion par mot de passe sur un appareil sans clé : proposer d'en créer une.
-  if (passkeys?.length === 0 && !dismissed && browserSupportsWebAuthn()) {
+  // Compte sans clé, ou connexion par mot de passe sur cet appareil : proposer d'y créer une clé.
+  if (passkeys !== undefined && (passkeys.length === 0 || wantsKey) && !dismissed && browserSupportsWebAuthn()) {
     return (
       <PasskeyPrompt
+        onDone={() => setKeyDone(true)}
         onSkip={() => {
-          sessionStorage.setItem(PROMPT_DISMISSED, '1')
+          try {
+            sessionStorage.setItem(PROMPT_DISMISSED, '1')
+          } catch {
+            // Sans stockage, le choix vaut pour cet affichage seulement.
+          }
           setDismissed(true)
         }}
       />
@@ -60,7 +74,6 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 function SignIn({ setup }: { setup: boolean }) {
-  const { signIn } = useAuthActions()
   const passkeys = usePasskeys()
   const canUsePasskey = browserSupportsWebAuthn()
   const [withPassword, setWithPassword] = useState(setup || !canUsePasskey)
@@ -101,7 +114,7 @@ function SignIn({ setup }: { setup: boolean }) {
             e.preventDefault()
             const form = new FormData(e.currentTarget)
             void attempt(() =>
-              signIn('password', {
+              passkeys.signInWithPassword({
                 email: String(form.get('email')).trim().toLowerCase(),
                 password: String(form.get('password')),
                 flow: setup ? 'signUp' : 'signIn',
@@ -160,7 +173,7 @@ function SignIn({ setup }: { setup: boolean }) {
   )
 }
 
-function PasskeyPrompt({ onSkip }: { onSkip: () => void }) {
+function PasskeyPrompt({ onSkip, onDone }: { onSkip: () => void; onDone: () => void }) {
   const passkeys = usePasskeys()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -181,7 +194,10 @@ function PasskeyPrompt({ onSkip }: { onSkip: () => void }) {
           setError(null)
           try {
             await passkeys.add()
+            onDone()
           } catch (e) {
+            // Une clé existe déjà sur cet appareil : rien à faire, on entre dans l'application.
+            if (e instanceof Error && e.name === 'InvalidStateError') return onDone()
             setError(authErrorMessage(e))
             setPending(false)
           }

@@ -25,3 +25,15 @@ export function relyingParty(): { origin: string; rpID: string } {
   const url = new URL(site)
   return { origin: url.origin, rpID: url.hostname }
 }
+
+/**
+ * Adresses d'où le front peut appeler : celle de `SITE_URL` et sa jumelle avec ou sans `www.`,
+ * puisque l'hébergeur sert souvent les deux et redirige de l'une à l'autre.
+ */
+export function allowedOrigins(): string[] {
+  const { origin } = relyingParty()
+  const url = new URL(origin)
+  const twin = url.hostname.startsWith('www.') ? url.hostname.slice(4) : `www.${url.hostname}`
+  if (/^(localhost|[\d.]+)$/.test(url.hostname)) return [origin]
+  return [origin, `${url.protocol}//${twin}${url.port ? `:${url.port}` : ''}`]
+}

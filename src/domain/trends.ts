@@ -55,7 +55,7 @@ export interface SavingsPoint {
   month: string
   /** Solde du Livret A en fin de mois, ou null sans solde connu. */
   livret: number | null
-  /** Montant net investi sur le PEA depuis le premier relevé, en fin de mois. */
+  /** Montant net investi sur le PEA en fin de mois, versements antérieurs aux relevés compris. */
   pea: number
 }
 
@@ -67,6 +67,8 @@ export interface SavingsPoint {
 export function savingsHistory(
   transactions: Transaction[],
   closingBalances: Partial<Record<AccountId, { amount: number; asOf: string }>>,
+  /** Versé sur le PEA avant le premier relevé. */
+  peaOpening = 0,
 ): SavingsPoint[] {
   const savings = transactions.filter((t) => t.account === 'livretA' || (t.account === 'pea' && t.kind === 'trade'))
   if (savings.length === 0) return []
@@ -88,7 +90,7 @@ export function savingsHistory(
             .filter((t) => monthOf(t) > month && t.date <= closing.asOf)
             .reduce((s, t) => s + t.amount, 0)
         : null,
-    pea: trades.filter((t) => monthOf(t) <= month).reduce((s, t) => s - t.amount - (t.fee ?? 0), 0),
+    pea: trades.filter((t) => monthOf(t) <= month).reduce((s, t) => s - t.amount - (t.fee ?? 0), peaOpening),
   }))
 }
 

@@ -67,6 +67,8 @@ export interface Settings {
     years: number
     /** Valeur actuelle du PEA saisie à la main ; null = total investi connu des relevés. */
     peaValue: number | null
+    /** Sommes versées sur le PEA avant le premier relevé importé ; absent = 0. */
+    peaOpening?: number
   }
 }
 

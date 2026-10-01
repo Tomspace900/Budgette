@@ -174,4 +174,34 @@ describe('copilote', () => {
     expect(calls).toEqual([])
     expect(await owner.query(api.chat.list, {})).toEqual([])
   })
+
+  it("passe au modèle de secours quand celui du chat est saturé", async () => {
+    const { owner } = await setup()
+    const calls = stubGemini((url) =>
+      url.includes('gemini-3.8-flash:')
+        ? new Response(JSON.stringify({ error: { message: 'The model is overloaded.' } }), { status: 503 })
+        : sse('Réponse de secours.'),
+    )
+    const response = await owner.fetch('/api/chat', ask({ question: 'Bonjour', month: '2026-09', today: '2026-09-30' }))
+    expect(await response.text()).toBe('Réponse de secours.')
+    expect(calls.map((c) => c.url.split('/models/')[1])).toEqual([
+      'gemini-3.8-flash:streamGenerateContent?alt=sse',
+      'gemini-3.5-flash-lite:streamGenerateContent?alt=sse',
+    ])
+  })
+
+  it("accepte l'adresse du site avec ou sans www", async () => {
+    vi.stubEnv('SITE_URL', 'https://budget.example.fr')
+    const { owner } = await setup()
+    stubGemini(() => sse('ok'))
+    const from = (origin: string) =>
+      owner.fetch('/api/chat', {
+        ...ask({ question: 'Bonjour', month: '2026-09', today: '2026-09-30' }),
+        headers: { 'Content-Type': 'application/json', Origin: origin },
+      })
+    const www = await from('https://www.budget.example.fr')
+    expect(www.headers.get('Access-Control-Allow-Origin')).toBe('https://www.budget.example.fr')
+    const other = await from('https://ailleurs.example')
+    expect(other.headers.get('Access-Control-Allow-Origin')).toBe('https://budget.example.fr')
+  })
 })
