@@ -208,9 +208,9 @@
     }
 }
 
-/* Attente d'une réponse de Gemini : la courbe du logo se trace en violet de bas à gauche vers
-   le haut à droite, puis repart, en pulsant légèrement. */
-@keyframes ai-curve {
+/* Chargement, partout dans l'app : la courbe du logo se trace de bas à gauche vers le haut à
+   droite, puis repart, en pulsant légèrement. */
+@keyframes loader-curve {
     0% {
         stroke-dashoffset: 1;
     }
@@ -221,7 +221,7 @@
         stroke-dashoffset: -1;
     }
 }
-@keyframes ai-pulse {
+@keyframes loader-pulse {
     0%, 100% {
         opacity: 0.55;
     }
@@ -229,15 +229,35 @@
         opacity: 1;
     }
 }
-.ai-curve {
+.loader-curve {
     stroke-dasharray: 1;
     animation:
-        ai-curve 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite,
-        ai-pulse 0.8s ease-in-out infinite;
+        loader-curve 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite,
+        loader-pulse 0.8s ease-in-out infinite;
 }
+
+/* Attente d'une réponse de Gemini : trois points violets qui rebondissent l'un après l'autre. */
+@keyframes ai-dot {
+    0%, 60%, 100% {
+        opacity: 0.4;
+        transform: translateY(0);
+    }
+    30% {
+        opacity: 1;
+        transform: translateY(-4px);
+    }
+}
+.ai-dot {
+    animation: ai-dot 1.1s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .ai-curve {
+    .loader-curve {
         stroke-dashoffset: 0;
-        animation: ai-pulse 2.4s ease-in-out infinite;
+        animation: loader-pulse 2.4s ease-in-out infinite;
+    }
+    .ai-dot {
+        animation-duration: 2.2s;
+        transform: none;
     }
 }
