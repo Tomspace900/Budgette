@@ -5,6 +5,8 @@ import type { ProjectionPoint } from '@/domain/projection'
 
 const HEIGHT = 220
 const PAD = { top: 20, right: 12, bottom: 22, left: 12 }
+/** Largeur du libellé « Aujourd'hui » et de la moitié du repère suivant, en pixels. */
+const TODAY_LABEL_WIDTH = 90
 
 /** Valeur projetée du PEA face aux versements cumulés ; l'écart entre les deux est le gain. */
 export function ProjectionChart({ points }: { points: ProjectionPoint[] }) {
@@ -35,7 +37,10 @@ export function ProjectionChart({ points }: { points: ProjectionPoint[] }) {
 
   const years = last / 12
   const step = years <= 5 ? 1 : years <= 10 ? 2 : 5
-  const ticks = Array.from({ length: Math.floor(years / step) + 1 }, (_, k) => k * step)
+  // « Aujourd'hui » est long : les repères trop proches de lui sont omis plutôt que superposés.
+  const ticks = Array.from({ length: Math.floor(years / step) + 1 }, (_, k) => k * step).filter(
+    (year) => year === 0 || x(year * 12) - x(0) >= TODAY_LABEL_WIDTH,
+  )
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()

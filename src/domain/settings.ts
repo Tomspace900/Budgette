@@ -174,7 +174,7 @@ export function targetsFor(settings: Settings, month: string): Targets {
   return (history.findLast((h) => h.from <= month) ?? history[0]).targets
 }
 
-/** Coussin cible : salaire moins tout ce qui est planifié sur le compte courant. */
+/** Marge cible : salaire moins tout ce qui est planifié sur le compte courant. */
 export function cushionTarget(settings: Settings, targets: Targets): number {
   const planned = settings.lines.reduce((s, l) => s + (targets.lines[l.id] ?? 0), 0)
   return targets.salary - planned - targets.livretProvision - targets.envelope - targets.dca

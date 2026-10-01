@@ -98,7 +98,7 @@ export function OverviewView({ month }: { month: string }) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardTitle title="Coussin BoursoBank" caption={`Reste du mois, prévu ${formatEur(b.cushion.target)}`} />
+          <CardTitle title="Marge BoursoBank" caption={`Ce qui reste du mois, prévu ${formatEur(b.cushion.target)}`} />
           <Amount
             cents={b.cushion.left}
             className={cn('block text-3xl font-medium', b.cushion.left < 0 && 'text-loss')}
@@ -107,7 +107,7 @@ export function OverviewView({ month }: { month: string }) {
           {b.cushion.left < 0 && (
             <p className="flex items-start gap-2 text-xs text-loss">
               <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-              Coussin dépassé de {formatEur(-b.cushion.left)} : le compte courant est à découvert
+              Marge dépassée de {formatEur(-b.cushion.left)} : le compte courant est à découvert
               sur le mois.
             </p>
           )}
@@ -135,7 +135,7 @@ export function OverviewView({ month }: { month: string }) {
           <Stat label="Exceptionnel, hors budget">
             <Amount cents={b.exceptional.total} tone="muted" />
           </Stat>
-          <Stat label="Réserve cumulée">
+          <Stat label="Marge cumulée">
             {b.cushion.cumulative === null ? (
               <span className="text-xs text-muted-foreground">dès {startLabel}</span>
             ) : (
@@ -225,14 +225,16 @@ export function OverviewView({ month }: { month: string }) {
 
       <section>
         <h2 className="mb-2 text-sm font-medium">Réel et prévu</h2>
-        <div className="overflow-x-auto rounded-xl border bg-card">
+        <div className="rounded-xl border bg-card">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-xs text-muted-foreground">
-                <th className="px-4 py-2.5 text-left font-normal">Ligne du budget</th>
-                <th className="px-4 py-2.5 text-right font-normal">Réel</th>
-                <th className="px-4 py-2.5 text-right font-normal">Prévu</th>
-                <th className="px-4 py-2.5 text-right font-normal">Écart</th>
+                <th className="px-3 py-2.5 text-left font-normal sm:px-4">Ligne du budget</th>
+                <th className="px-3 py-2.5 text-right font-normal sm:px-4">
+                  Réel<span className="sm:hidden"> / prévu</span>
+                </th>
+                <th className="hidden px-4 py-2.5 text-right font-normal sm:table-cell">Prévu</th>
+                <th className="px-3 py-2.5 text-right font-normal sm:px-4">Écart</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -256,19 +258,21 @@ function LineRow({ line, onOpen }: { line: LineResult; onOpen: () => void }) {
   const bad = wantsMore ? gap < 0 : gap > 0
   return (
     <tr className="transition-colors hover:bg-accent">
-      <th scope="row" className="p-0 text-left font-normal whitespace-nowrap">
-        <button type="button" onClick={onOpen} className="w-full px-4 py-2.5 text-left">
+      <th scope="row" className="p-0 text-left font-normal">
+        <button type="button" onClick={onOpen} className="w-full px-3 py-2.5 text-left sm:px-4">
           {line.name}
           <span className="num ml-2 text-xs text-muted-foreground">{line.transactions.length}</span>
         </button>
       </th>
-      <td className="px-4 py-2.5 text-right">
+      <td className="px-3 py-2.5 text-right sm:px-4">
         <Amount cents={line.actual} />
+        {/* Sur téléphone, le prévu passe sous le réel plutôt que dans sa propre colonne. */}
+        <Amount cents={line.target} tone="muted" className="block text-xs sm:hidden" />
       </td>
-      <td className="px-4 py-2.5 text-right">
+      <td className="hidden px-4 py-2.5 text-right sm:table-cell">
         <Amount cents={line.target} tone="muted" />
       </td>
-      <td className="px-4 py-2.5 text-right">
+      <td className="px-3 py-2.5 text-right sm:px-4">
         <Amount
           cents={gap}
           sign

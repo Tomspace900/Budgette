@@ -124,6 +124,24 @@ function syncedPart(state: Settings): SyncedSettings {
   return { startMonth, livretFloor, tranches, categories, lines, rules, targetHistory, projection }
 }
 
+/** État des réglages à un instant donné, pour pouvoir défaire une suppression. */
+export function snapshotSettings(): Settings {
+  const state = useSettings.getState()
+  return { ...syncedPart(state), assignments: state.assignments }
+}
+
+/**
+ * Remet les réglages d'un instantané. Les classements manuels effacés entre-temps sont
+ * réécrits un par un ; ceux venus de Gemini reviennent comme des classements manuels.
+ */
+export function restoreSettings(snapshot: Settings): void {
+  const { assignments } = useSettings.getState()
+  useSettings.setState(syncedPart(snapshot))
+  for (const [txId, targetId] of Object.entries(snapshot.assignments)) {
+    if (assignments[txId] !== targetId) useSettings.getState().assign(txId, targetId)
+  }
+}
+
 // Synchronisation avec Convex. Une modification locale est envoyée après un court délai
 // (un curseur en produit des dizaines) ; tant qu'un envoi est en attente ou en cours, ce
 // qui arrive du serveur est mis de côté pour ne pas écraser la saisie.

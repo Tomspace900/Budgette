@@ -39,7 +39,7 @@ export interface MonthBudget {
     /** Débits et crédits du compte courant hors postes planifiés, hors exceptionnels. */
     unplanned: Transaction[]
     unplannedNet: number
-    /** Réserve cumulée depuis le démarrage, ou null pendant le rodage. */
+    /** Marge cumulée depuis le démarrage, ou null pendant le rodage. */
     cumulative: number | null
   }
   /**
@@ -103,7 +103,7 @@ function computeBase(
 
   for (const t of bourso) {
     if (t.flow === 'internal') {
-      // Seuls les virements vers Trade Republic sortent du coussin ; les
+      // Seuls les virements vers Trade Republic sortent de la marge ; les
       // mouvements avec le Livret A sont suivis à part.
       if (t.pairedWith?.startsWith('tr:') && !isTrancheOut(t)) toTradeRepublic.push(t)
     } else if (t.isSalary) salary.push(t)
@@ -151,8 +151,8 @@ function computeBase(
     { id: 'livret', name: 'Épargne Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
   ]
 
-  // Coussin = ce qui reste sur BoursoBank une fois tout le planifié et l'imprévu passés.
-  // La provision Livret A est comptée à sa cible : puiser dans le livret ne regonfle pas le coussin.
+  // Marge = ce qui reste sur BoursoBank une fois tout le planifié et l'imprévu passés.
+  // La provision Livret A est comptée à sa cible : puiser dans le livret ne regonfle pas la marge.
   const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
   const cushionLeft =
     sum(salary) - planned + sum(toTradeRepublic) - targets.livretProvision + sum(unplanned)

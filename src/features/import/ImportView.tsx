@@ -1,10 +1,11 @@
-import { CircleAlert, CircleCheck, Download, FileUp, Save, Trash2, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { CircleAlert, Download, FileUp, Save, Trash2, Upload } from 'lucide-react'
+import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { ACCOUNTS } from '@/domain/accounts'
 import { exportTransactionsCsv, restoreBackup, saveBackup } from '@/lib/dataActions'
-import { cn } from '@/lib/utils'
+import { confirm } from '@/store/confirm'
 import { type ImportFailure, type ImportRecord, useLedger } from '@/store/ledger'
+import { toast } from '@/store/toast'
 
 const BANK_NAME = { boursobank: 'BoursoBank', traderepublic: 'Trade Republic' }
 
@@ -19,7 +20,6 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
   const clear = useLedger((s) => s.clear)
   const input = useRef<HTMLInputElement>(null)
   const backupInput = useRef<HTMLInputElement>(null)
-  const [restored, setRestored] = useState<{ error: boolean; text: string } | null>(null)
 
   return (
     <div className="space-y-6">
@@ -71,8 +71,13 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
               variant="ghost"
               size="sm"
               className="text-muted-foreground"
-              onClick={() => {
-                if (window.confirm('Effacer tous les relevés importés, sur tous vos appareils ? Vos classements sont conservés.')) clear()
+              onClick={async () => {
+                const confirmed = await confirm({
+                  title: 'Effacer tous les relevés importés ?',
+                  description: 'Les opérations disparaissent sur tous vos appareils. Vos catégories, règles et classements sont conservés : réimporter les relevés les retrouve.',
+                  confirmLabel: 'Tout effacer',
+                })
+                if (confirmed) clear()
               }}
             >
               <Trash2 /> Tout effacer
@@ -114,20 +119,24 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
             const file = e.target.files?.[0]
             e.target.value = ''
             if (!file) return
-            if (count > 0 && !window.confirm('Restaurer cette sauvegarde remplace les relevés et réglages actuels. Continuer ?')) return
+            if (
+              count > 0 &&
+              !(await confirm({
+                title: 'Restaurer cette sauvegarde ?',
+                description: 'Elle remplace les relevés et réglages actuels, sur tous vos appareils.',
+                confirmLabel: 'Restaurer',
+              }))
+            ) {
+              return
+            }
             try {
               const restoredCount = await restoreBackup(file)
-              setRestored({ error: false, text: `Sauvegarde restaurée : ${restoredCount} opérations.` })
+              toast(`Sauvegarde restaurée : ${restoredCount} opérations.`)
             } catch (error) {
-              setRestored({ error: true, text: error instanceof Error ? error.message : String(error) })
+              toast(error instanceof Error ? error.message : String(error), { tone: 'error' })
             }
           }}
         />
-        {restored && (
-          <p role="status" className={cn('text-xs', restored.error ? 'text-loss' : 'text-gain')}>
-            {restored.text}
-          </p>
-        )}
       </section>
     </div>
   )
@@ -160,15 +169,7 @@ function ImportRow({ record }: { record: ImportRecord }) {
             {record.duplicates > 1 ? 's' : ''}
           </span>
         )}
-        {check && check.mismatches.length === 0 && (
-          <span
-            className="flex items-center gap-1 text-gain"
-            title="Ce relevé indique le solde du compte : jour après jour, il suit bien la somme des montants lus."
-          >
-            <CircleCheck className="size-3.5" aria-hidden /> Montants cohérents avec le solde du
-            relevé, sur <span className="num">{check.checkedDays}</span> jours
-          </span>
-        )}
+        {/* Le solde du relevé ne sert qu'à détecter une lecture fautive : on ne parle que des écarts. */}
         {check && check.mismatches.length > 0 && (
           <span
             className="flex items-center gap-1 text-warn"
@@ -176,14 +177,6 @@ function ImportRow({ record }: { record: ImportRecord }) {
           >
             <CircleAlert className="size-3.5" aria-hidden /> Montants et solde du relevé ne
             concordent pas le {check.mismatches.map(shortDate).join(', ')}
-          </span>
-        )}
-        {!check && (
-          <span
-            className="text-muted-foreground"
-            title="Les exports Trade Republic ne contiennent pas le solde du compte : ce contrôle ne peut pas être fait."
-          >
-            Pas de solde dans cet export, contrôle de cohérence impossible
           </span>
         )}
       </p>

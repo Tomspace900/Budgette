@@ -7,7 +7,8 @@ import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
-import { useSettings } from '@/store/settings'
+import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
+import { toastUndo } from '@/store/toast'
 
 const KIND_LABEL: Record<Transaction['kind'], string> = {
   card: 'Carte',
@@ -24,7 +25,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
   const internal = t.flow === 'internal'
   const exceptional = useLedger((s) => s.exceptionalIds.includes(t.id))
   const toggleExceptional = useLedger((s) => s.toggleExceptional)
-  // Seules les opérations réelles du compte courant pèsent sur le coussin.
+  // Seules les opérations réelles du compte courant pèsent sur la marge.
   const canFlag = t.account === 'bourso' && !internal
   const settings = useSettings()
   const resolution = resolveCategory(t, settings)
@@ -104,6 +105,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
               <button
                 type="button"
                 onClick={() => {
+                  const snapshot = snapshotSettings()
                   settings.addRule({
                     contains: t.label,
                     ...(resolution.lineId
@@ -111,6 +113,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
                       : { categoryId: resolution.categoryId }),
                   })
                   settings.assign(t.id, null)
+                  toastUndo(`Règle créée pour « ${t.label} »`, () => restoreSettings(snapshot))
                 }}
                 className="flex h-6 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >

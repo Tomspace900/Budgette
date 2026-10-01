@@ -27,7 +27,9 @@ import { isDemo } from '@/lib/convex'
 import { hapticsSupported } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
-import { useSettings } from '@/store/settings'
+import { confirm } from '@/store/confirm'
+import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
+import { toastUndo } from '@/store/toast'
 import { useUi } from '@/store/ui'
 
 const TABS = [
@@ -125,7 +127,7 @@ function BudgetTab({ month }: { month: string }) {
           onChange={(v) => setTarget((t) => ({ ...t, livretProvision: v }))}
         />
       </Step>
-      <Step sign="=" label="Reste sur le compte courant" note="Le coussin : tout débit imprévu l'entame" strong>
+      <Step sign="=" label="Marge" note="Ce qui reste sur le compte courant ; tout débit imprévu l'entame" strong>
         <Amount cents={cushion} className={cn('pr-3 text-sm font-medium', cushion < 0 && 'text-loss')} />
       </Step>
     </Section>
@@ -189,9 +191,7 @@ function LineRow({
         size="icon"
         aria-label={`Supprimer ${line.name}`}
         className="text-muted-foreground"
-        onClick={() => {
-          if (window.confirm(`Supprimer la dépense prévue « ${line.name} » et ses règles ?`)) remove(line.id)
-        }}
+        onClick={() => removeWithUndo(`« ${line.name} » supprimée`, () => remove(line.id))}
       >
         <Trash2 />
       </Button>
@@ -271,9 +271,7 @@ function CategoryRow({ category }: { category: Category }) {
           aria-label={`Supprimer ${category.name}`}
           disabled={category.builtin}
           className="text-muted-foreground"
-          onClick={() => {
-            if (window.confirm(`Supprimer « ${category.name} » et ses règles ?`)) remove(category.id)
-          }}
+          onClick={() => removeWithUndo(`« ${category.name} » supprimée`, () => remove(category.id))}
         >
           <Trash2 />
         </Button>
@@ -489,7 +487,7 @@ function RuleRow({ rule }: { rule: Rule }) {
         size="icon"
         aria-label="Supprimer la règle"
         className="text-muted-foreground"
-        onClick={() => remove(rule.id)}
+        onClick={() => removeWithUndo('Règle supprimée', () => remove(rule.id))}
       >
         <Trash2 />
       </Button>
@@ -600,11 +598,15 @@ function AccountTab() {
             variant="ghost"
             size="sm"
             disabled={manualCount === 0}
-            onClick={() => {
-              if (window.confirm(`Effacer les ${manualCount} classements manuels ? Les règles restent en place.`)) {
-                settings.clearAssignments()
-                useAi.getState().forgetReviewed()
-              }
+            onClick={async () => {
+              const confirmed = await confirm({
+                title: `Effacer les ${manualCount} classements manuels ?`,
+                description: 'Les règles restent en place. Les opérations reprennent la catégorie que leur donnent les règles.',
+                confirmLabel: 'Effacer',
+              })
+              if (!confirmed) return
+              settings.clearAssignments()
+              useAi.getState().forgetReviewed()
             }}
           >
             Effacer
@@ -615,11 +617,15 @@ function AccountTab() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
-              if (window.confirm('Tout rétablir par défaut ? Le budget repart de zéro et les classements manuels seront perdus.')) {
-                settings.reset()
-                useAi.getState().forgetReviewed()
-              }
+            onClick={async () => {
+              const confirmed = await confirm({
+                title: 'Tout rétablir par défaut ?',
+                description: 'Le budget repart de zéro, les catégories et règles reprennent leur état d’origine et les classements manuels sont perdus.',
+                confirmLabel: 'Tout rétablir',
+              })
+              if (!confirmed) return
+              settings.reset()
+              useAi.getState().forgetReviewed()
             }}
           >
             Tout rétablir par défaut
@@ -628,6 +634,13 @@ function AccountTab() {
       </Section>
     </div>
   )
+}
+
+/** Supprime tout de suite et propose de revenir en arrière, plutôt que de demander confirmation. */
+function removeWithUndo(message: string, remove: () => void) {
+  const snapshot = snapshotSettings()
+  remove()
+  toastUndo(message, () => restoreSettings(snapshot))
 }
 
 /** Champ de texte validé à la sortie ; un champ vidé reprend sa valeur. */

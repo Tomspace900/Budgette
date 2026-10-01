@@ -180,7 +180,7 @@ export function SavingsView({ month }: { month: string }) {
           <thead>
             <tr className="border-b text-xs text-muted-foreground">
               <th className="py-2 text-left font-normal">Échéance</th>
-              <th className="py-2 text-right font-normal">Versé</th>
+              <th className="hidden py-2 text-right font-normal sm:table-cell">Versé</th>
               <th className="py-2 text-right font-normal">Gains</th>
               <th className="py-2 text-right font-normal">Valeur</th>
             </tr>
@@ -193,7 +193,7 @@ export function SavingsView({ month }: { month: string }) {
                   <th scope="row" className="num py-2 text-left font-normal">
                     {h} ans
                   </th>
-                  <td className="py-2 text-right">
+                  <td className="hidden py-2 text-right sm:table-cell">
                     <Amount cents={p.contributed} tone="muted" />
                   </td>
                   <td className="py-2 text-right">
@@ -247,9 +247,9 @@ export function SavingsView({ month }: { month: string }) {
           />
 
           <div className="space-y-1.5 border-t pt-3">
-            <Result label="Coussin mensuel" value={cushionSim} delta={cushionSim - cushionNow} negativeIsBad />
+            <Result label="Marge mensuelle" value={cushionSim} delta={cushionSim - cushionNow} negativeIsBad />
             <Result
-              label="Coussin sur un an"
+              label="Marge sur un an"
               value={cushionSim * 12}
               delta={(cushionSim - cushionNow) * 12}
               negativeIsBad

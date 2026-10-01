@@ -18,7 +18,9 @@ import {
 import { useAuthActions } from '@convex-dev/auth/react'
 import { useEffect, useRef, useState } from 'react'
 import { type Command, CommandPalette } from '@/components/CommandPalette'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { MonthSwitcher } from '@/components/MonthSwitcher'
+import { Toaster } from '@/components/Toaster'
 import { Button } from '@/components/ui/button'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
@@ -36,6 +38,7 @@ import { navigation, type View } from '@/lib/useBackToClose'
 import { cn } from '@/lib/utils'
 import { type ImportFailure, useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
+import { toast } from '@/store/toast'
 import { useUi } from '@/store/ui'
 
 const NAV: { view: View; label: string; icon: LucideIcon }[] = [
@@ -75,6 +78,14 @@ export default function App() {
     const result = await importFiles(files)
     setFailures(result.failures)
     haptic(result.failures.length > 0 ? 'error' : 'success')
+    if (result.records.length > 0) {
+      const added = result.records.reduce((n, r) => n + r.added, 0)
+      const known = result.records.reduce((n, r) => n + r.duplicates, 0)
+      toast(
+        `${added} opération${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''}` +
+          (known > 0 ? `, ${known} déjà connue${known > 1 ? 's' : ''}` : ''),
+      )
+    }
     setView(result.failures.length > 0 ? 'import' : 'overview')
   }
 
@@ -264,6 +275,9 @@ export default function App() {
         commands={commands}
         search={empty ? undefined : searchOperations}
       />
+
+      <Toaster />
+      <ConfirmDialog />
 
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm">

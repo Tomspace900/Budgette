@@ -3,6 +3,7 @@ import { useMutation, useQuery } from 'convex/react'
 import { Fingerprint, LoaderCircle, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { confirm } from '@/store/confirm'
 import { api } from '../../../convex/_generated/api'
 import { authErrorMessage, usePasskeys } from './usePasskeys'
 
@@ -40,10 +41,13 @@ export function PasskeySection() {
               size="icon"
               aria-label={`Supprimer la clé ${passkey.name}`}
               className="text-muted-foreground"
-              onClick={() => {
-                if (window.confirm(`Supprimer la clé d'accès « ${passkey.name} » ?`)) {
-                  void remove({ passkeyId: passkey._id })
-                }
+              onClick={async () => {
+                const confirmed = await confirm({
+                  title: `Supprimer la clé d'accès « ${passkey.name} » ?`,
+                  description: "Cet appareil ne pourra plus s'en servir pour se connecter.",
+                  confirmLabel: 'Supprimer',
+                })
+                if (confirmed) void remove({ passkeyId: passkey._id })
               }}
             >
               <Trash2 />

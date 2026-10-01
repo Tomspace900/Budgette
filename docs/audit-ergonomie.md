@@ -406,47 +406,39 @@ basse. Le même principe s'applique ailleurs :
 
 ### 10.2 Une seule barre : rechercher ou demander
 
-Le chat fusionne avec la palette ⌘K. C'est un schéma éprouvé (Raycast, Linear, Notion), mais il
-faut traiter trois difficultés :
+Le chat fusionne avec la palette ⌘K. Règle retenue, volontairement simple : **si le texte saisi
+ne donne aucun résultat (commande ou opération), la barre propose de le demander au copilote**,
+et `Entrée` envoie la question. Une phrase ne correspond presque jamais à une opération : le cas
+courant est couvert. Pour le cas où une question trouve quand même des résultats, garder une
+entrée « Demander au copilote » en fin de liste ne coûte rien.
 
-1. **L'intention est ambiguë.** « courses » est une recherche, « pourquoi j'ai dépensé autant en
-   courses ? » est une question. Règle proposée : la liste montre commandes et opérations ; la
-   dernière entrée est toujours « Demander au copilote : « … » » (raccourci `Tab` ou `⌘Entrée`).
-   Si le texte finit par « ? » ou commence par un mot interrogatif (pourquoi, combien, où,
-   comment, est-ce que…), cette entrée passe **en premier** et devient l'action d'`Entrée`.
-2. **Coût et confidentialité.** Chaque question envoie le mois à Google. L'envoi ne se fait donc
-   que sur action explicite, jamais pendant la frappe, et l'entrée le rappelle discrètement
-   (icône ✦ violette, couleur déjà réservée à l'IA).
-3. **La conversation a besoin de place.** Une fois la question envoyée, la palette s'agrandit en
-   vue de conversation (même fenêtre, hauteur max, plein écran sur téléphone). `Échap` ou retour
-   revient à la recherche. Une entrée « Reprendre la conversation » apparaît quand la palette
-   s'ouvre vide et qu'un historique existe.
-
-Sur téléphone, la loupe de l'en-tête ouvre cette même barre, avec le texte indicatif
-« Rechercher ou demander… ». L'onglet Copilote disparaît ; le classement Gemini va dans
-Opérations (filtre « À classer »), la connexion Gemini dans Réglages → Compte.
+- L'envoi à Google ne part que sur `Entrée` ou un appui, jamais pendant la frappe.
+- Une fois la question envoyée, la fenêtre s'agrandit en conversation (plein écran sur
+  téléphone) ; `Échap` ou retour revient à la recherche.
+- **Point d'entrée : bouton flottant en bas à droite**, sur toute l'app. Deux précautions :
+  sur téléphone, il doit se placer **au-dessus de la barre de navigation**, et il recouvrira la
+  colonne de droite des listes, celle des montants. Il faut donc une marge basse supplémentaire
+  sur les listes pour que la dernière ligne reste visible, et éviter qu'il cache le montant de la
+  ligne qu'on regarde (le réduire ou le masquer pendant le défilement vers le bas, comme le font
+  les applications Google). Sur ordinateur, `⌘K` reste le raccourci et le bouton peut être plus
+  discret.
+- L'onglet Copilote disparaît ; le classement Gemini va dans Opérations (filtre « À classer »),
+  la connexion Gemini dans Réglages → Compte.
 
 ### 10.3 Autres décisions
 
 - **« Et si… »** quitte Épargne et devient le mode simulation de Réglages → Budget (§ 4.2).
 - **Virements internes masqués par défaut** dans Opérations, affichables par un interrupteur.
-- **« Coussin » est remplacé par un mot court.** Proposition : **« Marge »** (« Marge du mois »,
-  « Marge cumulée » à la place de « Réserve cumulée »). Écartés : « Reste », déjà pris par
-  « Reste pour courses et sorties » ; « Réserve », qui fait penser à l'épargne ; « Disponible »,
-  qui fait penser au solde bancaire.
-- **Contrôle de cohérence des imports.** Demande : le supprimer. Réserve : il ne vérifie pas que
-  la banque a tout exporté, il vérifie que **notre lecteur de CSV** a bien lu les montants
-  (séparateur décimal, ligne coupée, format changé par la banque). C'est le seul garde-fou contre
-  un changement de format qui fausserait les montants sans rien dire, et son calcul ne coûte
-  rien. Proposition : **supprimer tout l'affichage en cas de succès**, n'afficher qu'un
-  avertissement si les soldes ne concordent pas. Si l'avertissement n'apparaît jamais en
-  quelques mois, le supprimer pour de bon.
+- **« Coussin » devient « Marge »** (« Marge cumulée » à la place de « Réserve cumulée »). Fait au
+  lot 1 ; les identifiants du code (`cushion`) ne changent pas.
+- **Contrôle de cohérence des imports** : seul l'avertissement en cas d'écart reste affiché ; le
+  calcul est conservé. Fait au lot 1.
 
 ### 10.4 Plan révisé
 
 | Lot | Contenu |
 | --- | --- |
-| **1. Corrections rapides** | Inchangé, plus : affichage du contrôle de cohérence réduit à l'avertissement, « coussin » → « marge » partout (interface, copilote, export) |
+| **1. Corrections rapides** | **Fait** : zoom iOS, tableaux sur téléphone, axe de la projection, toasts avec « Annuler », boîte de confirmation à la place de `window.confirm`, contrôle de cohérence réduit à l'avertissement, « coussin » → « marge » |
 | **2. Navigation** | 4 onglets sur téléphone, 5 sur ordinateur (Import gardé) ; Réglages → Données ; sélecteur de mois retiré d'Épargne et Réglages ; écran de premier lancement sur téléphone |
-| **2 bis. Barre unique** | Fusion palette + chat ; classement Gemini dans Opérations ; connexion Gemini dans Réglages → Compte ; suppression de l'onglet Copilote |
+| **2 bis. Barre unique** | Fusion palette + chat (sans résultat → copilote), bouton flottant ; classement Gemini dans Opérations ; connexion Gemini dans Réglages → Compte ; suppression de l'onglet Copilote |
 | **3 à 7** | Inchangés ; le lot 3 masque les flux internes par défaut, le lot 6 accueille « Et si… » |
