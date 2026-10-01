@@ -13,7 +13,7 @@ codée.
 | Q3 | Où part mon argent, qu'est-ce qui dérape par rapport à d'habitude ? | Dépenses par catégorie et moyenne |
 | Q4 | Combien j'ai réellement mis de côté ce mois-ci, et cette année ? | Épargne réelle, taux, depuis janvier |
 | Q5 | Mes dépenses annuelles sont-elles couvertes ? | Réserve de chaque dépense annuelle |
-| Q6 | Combien m'ont coûté les exceptionnelles cette année ? | Total et liste depuis janvier ; lissées sur 12 mois dans la marge |
+| Q6 | Combien m'ont coûté les exceptionnelles cette année ? | Total et liste depuis janvier ; les grosses dépenses se lissent sur N mois dans la marge |
 | Q7 | Où en est mon épargne (Livret A, PEA) ? | Écran Épargne |
 
 ## Questions ouvertes

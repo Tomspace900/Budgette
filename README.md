@@ -53,7 +53,7 @@ Toutes les catégories sont dans Réglages → Catégories et se choisissent par
 
 | Nature | Catégories fournies | Dans le budget |
 | --- | --- | --- |
-| Dépense | Courses, Restos et sorties… Divers | budget quotidien, dépense prévue ou exceptionnelle |
+| Dépense | Courses, Restos et sorties… Divers | budget quotidien, dépense prévue, lissée ou exceptionnelle |
 | Salaire | Salaire | le revenu du budget |
 | Revenu | Intérêts, Autres revenus, Cadeaux reçus | autre revenu : bonus hors marge, dans l'épargne réelle |
 | Épargne | Épargne, Investissement | ni dépense ni revenu |
@@ -87,7 +87,7 @@ Une opération peut en plus être rattachée à une **dépense prévue** (choix 
 | Salaire | salaires reçus | salaire net |
 | Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
 | Dépenses prévues annuelles | opérations rattachées ; réserve | 1/12 du montant annuel |
-| Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, avant tout le plaisir (restos, bars, loisirs, culture) | courses + hors courses |
+| Budget quotidien | toutes les autres dépenses, ni prévues, ni lissées, ni exceptionnelles ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, avant tout le plaisir (restos, bars, loisirs, culture) | courses + hors courses |
 | Investissement (PEA) | achats du plan d'épargne | versement mensuel |
 | Épargne Livret A | mouvement net du livret, hors tranches vers le PEA et intérêts | provision mensuelle |
 
@@ -99,11 +99,16 @@ mois suivi ni avant les relevés), moins ce qui lui a été payé ; négative, c
 les mois suivants rattrapent. Passer une dépense de mensuelle à annuelle multiplie ses cibles
 par 12 (et l'inverse les divise) : sa part mensuelle ne change pas.
 
-Une dépense **exceptionnelle** est **lissée sur 12 mois** : elle garde sa catégorie (comptée et
-signalée dans « Dépenses par catégorie »), sort du budget quotidien et des dépenses prévues, et
-pèse sur la marge pour 1/12 de son montant pendant douze mois, du mois où elle passe aux onze
-suivants (parts arrondies au centime, leur somme fait le montant). Elle compte au réel dans
-l'épargne réelle du mois où elle passe. Les autres revenus n'entrent ni dans le budget ni dans la marge : ce sont des bonus,
+Dans la fiche d'une dépense, « Dans le budget » choisit sa place :
+
+- **Dans le budget du mois** (par défaut) : budget quotidien ou dépense prévue.
+- **Lissée sur N mois** (2 à 60, 12 proposé) : elle sort du budget de son mois et pèse sur la
+  marge pour 1/N de son montant pendant N mois, du mois où elle passe aux N − 1 suivants (parts
+  arrondies au centime, leur somme fait le montant).
+- **Exceptionnelle**, pour le vraiment rare (acompte de logement…) : hors budget et hors marge.
+
+Lissée ou exceptionnelle, elle garde sa catégorie (comptée dans « Dépenses par catégorie »,
+signalée « hors mois ») et compte au réel dans l'épargne réelle du mois où elle passe. Les autres revenus n'entrent ni dans le budget ni dans la marge : ce sont des bonus,
 comptés dans l'épargne réelle.
 
 Les cibles sont datées : une modification vaut à partir d'un mois et ne réécrit pas les
@@ -115,7 +120,7 @@ choisi ; l'effet sur la marge et le PEA s'affiche sous la soustraction.
 - **Cible** : salaire − dépenses prévues mensuelles − 1/12 des annuelles − budget quotidien −
   Livret A − PEA, toutes cibles.
 - **Réelle** : salaire reçu − dépenses prévues mensuelles réelles − 1/12 des annuelles − budget
-  quotidien réel − 1/12 des exceptionnelles des douze derniers mois − cibles Livret A et PEA. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
+  quotidien réel − part du mois des dépenses lissées − cibles Livret A et PEA. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
   ressent. L'épargne est comptée à sa cible : puiser dans le livret pour dépenser ne regonfle pas
   la marge, la dépense se voit dans le budget quotidien.
 - **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le
@@ -127,7 +132,7 @@ choisi ; l'effet sur la marge et le PEA s'affiche sous la soustraction.
 ### Épargne réelle
 
 ```
-salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + budget quotidien + exceptionnelles), au réel
+salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + budget quotidien + lissées + exceptionnelles), au réel
 ```
 
 - Affichée avec le **taux d'épargne** (épargne réelle / revenus), pour le mois et depuis janvier

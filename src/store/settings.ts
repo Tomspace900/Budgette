@@ -25,6 +25,8 @@ interface SettingsState extends Settings {
    * `null` rend la main aux règles.
    */
   linkPlanned: (transactionId: string, plannedId: string | null) => void
+  /** Lisse une dépense sur `months` mois ; `null` la remet dans le budget de son mois. */
+  smooth: (transactionId: string, months: number | null) => void
   addRule: (rule: Omit<Rule, 'id'>) => void
   updateRule: (id: string, patch: Partial<Rule>) => void
   removeRule: (id: string) => void
@@ -62,6 +64,13 @@ export const useSettings = create<SettingsState>()((set) => ({
         set(({ assignments }) => ({ assignments: withChoice(assignments, transactionId, categoryId) }))
         mutate(api.annotations.assign, { txId: transactionId, categoryId, fromAi: options?.fromAi })
           .catch(reportSyncError)
+      },
+      smooth: (transactionId, months) => {
+        set(({ smoothing }) => {
+          const { [transactionId]: _, ...rest } = smoothing
+          return { smoothing: months === null ? rest : { ...rest, [transactionId]: months } }
+        })
+        mutate(api.annotations.setSmoothing, { txId: transactionId, months }).catch(reportSyncError)
       },
       linkPlanned: (transactionId, plannedId) => {
         set(({ plannedLinks }) => ({ plannedLinks: withChoice(plannedLinks, transactionId, plannedId) }))
@@ -163,7 +172,12 @@ function syncedPart(state: Settings): SyncedSettings {
 /** État des réglages à un instant donné, pour pouvoir défaire une suppression. */
 export function snapshotSettings(): Settings {
   const state = useSettings.getState()
-  return { ...syncedPart(state), assignments: state.assignments, plannedLinks: state.plannedLinks }
+  return {
+    ...syncedPart(state),
+    assignments: state.assignments,
+    plannedLinks: state.plannedLinks,
+    smoothing: state.smoothing,
+  }
 }
 
 /**

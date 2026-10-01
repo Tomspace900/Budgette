@@ -103,6 +103,11 @@ export interface Settings {
    * `NOT_PLANNED` détache une opération qu'une règle rattacherait.
    */
   plannedLinks: Record<string, string>
+  /**
+   * Dépenses lissées dans la marge : nombre de mois (à partir du mois où elle passe) par
+   * opération. Choix fait sur l'opération, comme une exceptionnelle.
+   */
+  smoothing: Record<string, number>
   /** Hypothèses de la projection du PEA. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */
@@ -116,7 +121,7 @@ export interface Settings {
 }
 
 /** Réglages enregistrés d'un bloc ; les choix faits sur les opérations ont leur propre table. */
-export type StoredSettings = Omit<Settings, 'assignments' | 'plannedLinks'>
+export type StoredSettings = Omit<Settings, 'assignments' | 'plannedLinks' | 'smoothing'>
 
 /** Rattachement manuel qui détache une opération de toute dépense prévue. */
 export const NOT_PLANNED = ''
@@ -277,6 +282,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   assignments: {},
   plannedLinks: {},
+  smoothing: {},
   projection: { annualRate: 0.05, years: 10, peaValue: null },
 }
 

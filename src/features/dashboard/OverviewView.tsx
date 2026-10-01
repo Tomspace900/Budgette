@@ -203,9 +203,9 @@ export function OverviewView({
               </p>
             )}
             {cushion.smoothed.charge !== 0 && (
-              <RowButton onClick={() => openDrill('Exceptionnelles lissées', cushion.smoothed.transactions)}>
+              <RowButton onClick={() => openDrill('Dépenses lissées', cushion.smoothed.transactions)}>
                 <span>
-                  <span className="num">{cushion.smoothed.transactions.length}</span> exceptionnelle
+                  <span className="num">{cushion.smoothed.transactions.length}</span> dépense
                   {cushion.smoothed.transactions.length > 1 ? 's' : ''} lissée
                   {cushion.smoothed.transactions.length > 1 ? 's' : ''}, part du mois
                 </span>
@@ -253,7 +253,7 @@ export function OverviewView({
                 )}
                 {b.exceptional.transactions.length > 0 && (
                   <RowButton onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
-                    <span>dont exceptionnelles</span>
+                    <span>dont exceptionnelles, hors budget</span>
                     <Amount cents={b.exceptional.total} sign tone="muted" />
                   </RowButton>
                 )}
@@ -279,7 +279,7 @@ export function OverviewView({
 
         {trend.length >= 2 && (
           <Card>
-            <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles" />
+            <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles et lissées" />
             <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
           </Card>
         )}
@@ -327,7 +327,7 @@ export function OverviewView({
                     {!live && <Versus actual={c.actual - (c.exceptional ?? 0)} average={averages.get(c.id)} />}
                     {c.exceptional ? (
                       <span className="block text-[11px] text-warn">
-                        dont <Amount cents={c.exceptional} /> except.
+                        dont <Amount cents={c.exceptional} /> hors mois
                       </span>
                     ) : null}
                   </span>

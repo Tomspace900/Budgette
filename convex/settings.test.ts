@@ -7,7 +7,7 @@ import { api } from './_generated/api'
 import schema from './schema'
 
 const modules = import.meta.glob('./**/*.ts')
-const { assignments: _assignments, plannedLinks: _plannedLinks, ...defaults } = DEFAULT_SETTINGS
+const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
 
 async function setup() {
   const t = convexTest(schema, modules)

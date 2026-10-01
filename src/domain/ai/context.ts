@@ -84,7 +84,8 @@ export function buildChatContext(
     if (nature === 'income') return `${category} (autre revenu, hors budget)`
     if (nature !== 'expense') return category
     const planned = settings.planned.find((p) => p.id === resolution.plannedId)
-    if (exceptionalIds.has(t.id)) return `${category} (exceptionnelle, lissée sur 12 mois)`
+    if (exceptionalIds.has(t.id)) return `${category} (exceptionnelle, hors budget)`
+    if (settings.smoothing[t.id] !== undefined) return `${category} (lissée sur ${settings.smoothing[t.id]} mois)`
     if (planned) return `${category} (dépense prévue : ${planned.name})`
     return `${category} (budget quotidien)`
   }
@@ -119,7 +120,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles), une épargne vers le Livret A et un investissement vers le PEA. Ce qui reste est la « marge » : tout dépassement l'entame. Les autres revenus (cadeaux reçus, ventes, intérêts, Saveback) sont hors budget. Une dépense exceptionnelle sort du budget du mois et pèse sur la marge pour 1/12 de son montant pendant douze mois. L'« épargne réelle » compte tous les revenus moins toutes les dépenses, au réel.
+Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles), une épargne vers le Livret A et un investissement vers le PEA. Ce qui reste est la « marge » : tout dépassement l'entame. Les autres revenus (cadeaux reçus, ventes, intérêts, Saveback) sont hors budget. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Une dépense lissée sort du budget de son mois et pèse sur la marge pour 1/N de son montant pendant les N mois choisis, à partir de son mois. L'« épargne réelle » compte tous les revenus moins toutes les dépenses, au réel.
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 
@@ -140,7 +141,7 @@ ${b.categories.map((c) => `- ${c.name} : ${euros(c.actual)}`).join('\n')}
 Budget quotidien : ${euros(b.envelope.spent)} dépensés sur ${euros(b.envelope.target)}, reste ${euros(b.envelope.left)}.
 ${b.envelope.parts.map((p) => `- ${p.name} : ${euros(p.actual)} / ${euros(p.target)}`).join('\n')}
 
-Marge : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Exceptionnelles du mois : ${euros(b.exceptional.total)} ; part lissée des exceptionnelles des douze derniers mois dans la marge : ${euros(b.cushion.smoothed.charge)}.
+Marge : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Exceptionnelles du mois (hors budget) : ${euros(b.exceptional.total)} ; part du mois des dépenses lissées : ${euros(b.cushion.smoothed.charge)}.
 Épargne réelle du mois : ${euros(b.realSavings.net)} (salaire ${euros(b.realSavings.salary)}, autres revenus ${euros(b.realSavings.otherIncome.total)}, dépenses ${euros(b.realSavings.spent)})${b.realSavings.year ? ` ; depuis janvier : ${euros(b.realSavings.year.net)}, dont ${euros(b.realSavings.year.exceptional.total)} d'exceptionnelles` : ''}.
 Livret A : net du mois ${euros(b.livret.net)}, matelas sanctuarisé ${euros(settings.livretFloor)}.
 Tranches Livret A vers PEA : ${b.tranches.map((t) => `${t.label} ${t.month} ${t.done ? 'faite' : 'à faire'}`).join(', ')}.
