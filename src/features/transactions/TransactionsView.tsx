@@ -25,6 +25,8 @@ interface TransactionsViewProps {
   /** Filtre « À classer », tenu par l'application pour que l'Aperçu puisse l'activer. */
   toClassify: boolean
   onToClassify: (on: boolean) => void
+  /** Analyse Gemini demandée après un import, sur ces mois. */
+  autoClassify?: { id: number; months: string[] } | null
 }
 
 export function TransactionsView({
@@ -34,6 +36,7 @@ export function TransactionsView({
   geminiAvailable,
   toClassify,
   onToClassify,
+  autoClassify,
 }: TransactionsViewProps) {
   const transactions = useLedger((s) => s.transactions)
   const settings = useSettings()
@@ -143,7 +146,7 @@ export function TransactionsView({
         </Chip>
       </div>
 
-      {(classifying || reviewing) && <Classifier month={month} available={geminiAvailable} />}
+      {(classifying || reviewing) && <Classifier month={month} available={geminiAvailable} autoRun={autoClassify} />}
 
       <p className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
         <span>

@@ -24,7 +24,7 @@ import { MonthSwitcher } from '@/components/MonthSwitcher'
 import { Toaster } from '@/components/Toaster'
 import { TransactionSheet } from '@/components/TransactionSheet'
 import { Button } from '@/components/ui/button'
-import { formatMonth } from '@/domain/budgetMonth'
+import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { monthsOf } from '@/domain/months'
 import { searchTransactions } from '@/domain/search'
@@ -76,6 +76,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [txQuery, setTxQuery] = useState('')
   const [toClassify, setToClassify] = useState(false)
+  const [autoClassify, setAutoClassify] = useState<{ id: number; months: string[] } | null>(null)
   const discreet = useUi((s) => s.discreet)
   const toggleDiscreet = useUi((s) => s.toggleDiscreet)
   const filePicker = useRef<HTMLInputElement>(null)
@@ -108,9 +109,23 @@ export default function App() {
     if (result.records.length > 0) {
       const added = result.records.reduce((n, r) => n + r.added, 0)
       const known = result.records.reduce((n, r) => n + r.duplicates, 0)
+      // Les nouvelles opérations se classent dans la foulée : Gemini analyse les mois importés.
+      const dated = result.records.filter((r) => /^\d{4}-\d{2}/.test(r.from) && /^\d{4}-\d{2}/.test(r.to))
+      const first = dated.map((r) => r.from.slice(0, 7)).sort()[0]
+      const last = dated.map((r) => r.to.slice(0, 7)).sort().at(-1)
+      const classifyImported = () => {
+        const covered: string[] = []
+        for (let m = first!; m <= last!; m = shiftMonth(m, 1)) covered.push(m)
+        setSelectedMonth(last)
+        setTxQuery('')
+        setToClassify(true)
+        setAutoClassify({ id: Date.now(), months: covered })
+        setView('transactions')
+      }
       toast(
         `${added} opération${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''}` +
           (known > 0 ? `, ${known} déjà connue${known > 1 ? 's' : ''}` : ''),
+        added > 0 && geminiAvailable && first && last ? { action: { label: 'Classer avec Gemini', run: classifyImported } } : {},
       )
     }
     if (result.failures.length === 0) setView('overview')
@@ -319,6 +334,7 @@ export default function App() {
               geminiAvailable={geminiAvailable}
               toClassify={toClassify}
               onToClassify={setToClassify}
+              autoClassify={autoClassify}
             />
           )}
           {current === 'savings' && latestMonth && <SavingsView month={latestMonth} />}
