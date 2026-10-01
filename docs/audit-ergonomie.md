@@ -439,6 +439,7 @@ entrée « Demander au copilote » en fin de liste ne coûte rien.
 | Lot | Contenu |
 | --- | --- |
 | **1. Corrections rapides** | **Fait** : zoom iOS, tableaux sur téléphone, axe de la projection, toasts avec « Annuler », boîte de confirmation à la place de `window.confirm`, contrôle de cohérence réduit à l'avertissement, « coussin » → « marge » |
-| **2. Navigation** | 4 onglets sur téléphone, 5 sur ordinateur (Import gardé) ; Réglages → Données ; sélecteur de mois retiré d'Épargne et Réglages ; écran de premier lancement sur téléphone |
-| **2 bis. Barre unique** | Fusion palette + chat (sans résultat → copilote), bouton flottant ; classement Gemini dans Opérations ; connexion Gemini dans Réglages → Compte ; suppression de l'onglet Copilote |
+| **2. Navigation** | **Fait** : 4 onglets sur téléphone, 5 sur ordinateur (Import gardé) ; Réglages → Données (imports, sauvegarde, remise à zéro) et Compte (Gemini, déconnexion) ; sélecteur de mois retiré d'Épargne et Réglages, choix « à partir de » dans Budget ; accueil sur téléphone sans relevé |
+| **2 bis. Barre unique** | **Fait** : loupe de l'en-tête et ⌘K ouvrent une seule barre ; sans résultat, `Entrée` envoie la question au copilote, qui s'ouvre dans la même fenêtre ; classement Gemini dans Opérations (filtre « À classer ») ; onglet Copilote supprimé. Pas de bouton flottant : la loupe suffit et ne cache rien |
+| **Menus maison** | **Fait** : tous les `<select>` natifs remplacés par un menu avec icônes de catégorie (opérations, filtres, revue Gemini, réglages) |
 | **3 à 7** | Inchangés ; le lot 3 masque les flux internes par défaut, le lot 6 accueille « Et si… » |

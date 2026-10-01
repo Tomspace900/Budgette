@@ -1,6 +1,6 @@
-import { ArrowLeftRight, Flag, Plus, Sparkles } from 'lucide-react'
+import { ArrowLeftRight, Flag, Plus, RotateCcw, Sparkles } from 'lucide-react'
 import { Amount } from '@/components/Amount'
-import { CategoryIcon } from '@/components/CategoryIcon'
+import { CategoryPicker } from '@/components/CategoryPicker'
 import { ACCOUNTS } from '@/domain/accounts'
 import { FALLBACK, resolveCategory } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
@@ -67,39 +67,27 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
         </p>
         {resolution && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            {/* Icône et sélecteur restent sur la même ligne, même quand le reste passe dessous. */}
-            <span className="flex min-w-0 items-center gap-1.5">
-              <CategoryIcon category={settings.categories.find((c) => c.id === resolution.categoryId)} />
-              <select
-                aria-label={`Catégorie de ${t.label}`}
-                value={resolution.lineId ?? resolution.categoryId}
-                onChange={(e) => settings.assign(t.id, e.target.value === AUTO ? null : e.target.value)}
-                className={cn(
-                  'h-6 max-w-44 cursor-pointer truncate rounded-md border bg-transparent px-1.5 text-xs transition-colors hover:bg-accent',
-                  resolution.categoryId === FALLBACK && !resolution.lineId
-                    ? 'text-muted-foreground'
-                    : 'text-foreground',
-                )}
-              >
-                <optgroup label="Catégories">
-                  {settings.categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </optgroup>
-                {t.account === 'bourso' && (
-                  <optgroup label="Dépenses prévues">
-                    {settings.lines.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {resolution.source === 'manual' && <option value={AUTO}>Revenir aux règles</option>}
-              </select>
-            </span>
+            <CategoryPicker
+              size="sm"
+              label={`Catégorie de ${t.label}`}
+              value={resolution.lineId ?? resolution.categoryId}
+              onChange={(id) => settings.assign(t.id, id === AUTO ? null : id)}
+              withLines={t.account === 'bourso'}
+              muted={resolution.categoryId === FALLBACK && !resolution.lineId}
+              className="max-w-52"
+              after={
+                resolution.source === 'manual'
+                  ? [
+                      {
+                        value: AUTO,
+                        label: 'Revenir aux règles',
+                        icon: <RotateCcw className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+                        group: 'Classement',
+                      },
+                    ]
+                  : []
+              }
+            />
             {fromAi && <Sparkles className="size-3 shrink-0 text-ai" aria-label="Classée par Gemini" />}
             {resolution.source === 'manual' && (
               <button

@@ -1,12 +1,16 @@
-import { Search } from 'lucide-react'
+import { Search, Sparkles, Tag } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
+import { CategoryPicker } from '@/components/CategoryPicker'
 import { TransactionRow } from '@/components/TransactionRow'
 import { ACCOUNTS } from '@/domain/accounts'
+import { classificationCandidates } from '@/domain/ai/classify'
 import { searchTransactions } from '@/domain/search'
 import { resolveCategory } from '@/domain/settings'
+import { Classifier } from '@/features/copilot/Classifier'
 import type { AccountId, Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
+import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 
@@ -15,15 +19,25 @@ interface TransactionsViewProps {
   /** Recherche en cours ; elle est tenue par l'application pour que la palette puisse la remplir. */
   query: string
   onQuery: (query: string) => void
+  /** Gemini est configuré : le classement automatique est proposé. */
+  geminiAvailable: boolean
 }
 
-export function TransactionsView({ month, query, onQuery }: TransactionsViewProps) {
+export function TransactionsView({ month, query, onQuery, geminiAvailable }: TransactionsViewProps) {
   const transactions = useLedger((s) => s.transactions)
   const settings = useSettings()
   const [account, setAccount] = useState<AccountId | 'all'>('all')
   const [categoryId, setCategoryId] = useState('all')
-  const [hideInternal, setHideInternal] = useState(false)
+  // Les virements entre ses propres comptes ne sont ni des dépenses ni des revenus : masqués d'office.
+  const [hideInternal, setHideInternal] = useState(true)
+  const [toClassify, setToClassify] = useState(false)
+  const reviewing = useAi((s) => s.suggestions.length > 0)
   const searching = query.trim() !== ''
+  const unclassified = useMemo(
+    () => new Set(classificationCandidates(transactions, month, settings, new Set()).map((t) => t.id)),
+    [transactions, month, settings],
+  )
+  const classifying = toClassify && !searching
 
   // Une recherche porte sur tous les mois ; sans recherche, on reste sur le mois affiché.
   const scope = useMemo(
@@ -42,11 +56,12 @@ export function TransactionsView({ month, query, onQuery }: TransactionsViewProp
       .filter((t) => account === 'all' || t.account === account)
       .filter((t) => categoryId === 'all' || resolveCategory(t, settings)?.categoryId === categoryId)
       .filter((t) => !hideInternal || t.flow !== 'internal')
+      .filter((t) => !classifying || unclassified.has(t.id))
       .sort((a, b) => b.date.localeCompare(a.date) || a.amount - b.amount)
     const groups = new Map<string, Transaction[]>()
     for (const t of visible) groups.set(t.date, [...(groups.get(t.date) ?? []), t])
     return [...groups]
-  }, [scope, account, categoryId, hideInternal, settings])
+  }, [scope, account, categoryId, hideInternal, classifying, unclassified, settings])
 
   const count = days.reduce((n, [, list]) => n + list.length, 0)
   const total = days.reduce((sum, [, list]) => sum + list.reduce((s, t) => s + t.amount, 0), 0)
@@ -74,26 +89,33 @@ export function TransactionsView({ month, query, onQuery }: TransactionsViewProp
             {ACCOUNTS[a].name}
           </Chip>
         ))}
-        <select
-          aria-label="Filtrer par catégorie"
+        <CategoryPicker
+          label="Filtrer par catégorie"
+          size="chip"
           value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
-          className={cn(
-            'h-8 cursor-pointer rounded-full border bg-transparent px-3 text-xs transition-colors',
-            categoryId === 'all' ? 'text-muted-foreground hover:text-foreground' : 'border-foreground/20 bg-secondary text-foreground',
-          )}
-        >
-          <option value="all">Toutes les catégories</option>
-          {settings.categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <Chip active={hideInternal} onClick={() => setHideInternal((v) => !v)} className="sm:ml-auto">
-          Masquer les flux internes
+          onChange={setCategoryId}
+          muted={categoryId === 'all'}
+          className={cn('max-w-56', categoryId !== 'all' && 'border-foreground/20 bg-secondary')}
+          before={[
+            {
+              value: 'all',
+              label: 'Toutes les catégories',
+              icon: <Tag className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+            },
+          ]}
+        />
+        {!searching && unclassified.size > 0 && (
+          <Chip active={toClassify} onClick={() => setToClassify((v) => !v)}>
+            <Sparkles className="mr-1 inline size-3 text-ai" aria-hidden />À classer ·{' '}
+            <span className="num">{unclassified.size}</span>
+          </Chip>
+        )}
+        <Chip active={!hideInternal} onClick={() => setHideInternal((v) => !v)} className="sm:ml-auto">
+          Afficher les virements internes
         </Chip>
       </div>
+
+      {(classifying || reviewing) && <Classifier month={month} available={geminiAvailable} />}
 
       <p className="text-xs text-muted-foreground">
         <span className="num">{count}</span> opération{count > 1 ? 's' : ''}

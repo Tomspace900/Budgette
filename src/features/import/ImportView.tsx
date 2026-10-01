@@ -15,11 +15,7 @@ interface ImportViewProps {
 }
 
 export function ImportView({ failures, onFiles }: ImportViewProps) {
-  const imports = useLedger((s) => s.imports)
-  const count = useLedger((s) => s.transactions.length)
-  const clear = useLedger((s) => s.clear)
   const input = useRef<HTMLInputElement>(null)
-  const backupInput = useRef<HTMLInputElement>(null)
 
   return (
     <div className="space-y-6">
@@ -61,84 +57,101 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
         </div>
       ))}
 
-      {imports.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium">
-              Imports <span className="num text-muted-foreground">· {count} opérations</span>
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              onClick={async () => {
-                const confirmed = await confirm({
-                  title: 'Effacer tous les relevés importés ?',
-                  description: 'Les opérations disparaissent sur tous vos appareils. Vos catégories, règles et classements sont conservés : réimporter les relevés les retrouve.',
-                  confirmLabel: 'Tout effacer',
-                })
-                if (confirmed) clear()
-              }}
-            >
-              <Trash2 /> Tout effacer
-            </Button>
-          </div>
-          <ul className="divide-y rounded-xl border bg-card">
-            {imports.map((record) => (
-              <ImportRow key={record.id} record={record} />
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section className="space-y-3">
-        <div>
-          <h2 className="text-sm font-medium">Sauvegarde et export</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Vos relevés sont synchronisés entre vos appareils. Une sauvegarde en garde une copie
-            hors ligne ; la clé Gemini n'y figure jamais.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" disabled={count === 0} onClick={saveBackup}>
-            <Save /> Enregistrer une sauvegarde
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => backupInput.current?.click()}>
-            <Upload /> Restaurer une sauvegarde
-          </Button>
-          <Button variant="ghost" size="sm" disabled={count === 0} onClick={() => exportTransactionsCsv()}>
-            <Download /> Exporter les opérations en CSV
-          </Button>
-        </div>
-        <input
-          ref={backupInput}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={async (e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (!file) return
-            if (
-              count > 0 &&
-              !(await confirm({
-                title: 'Restaurer cette sauvegarde ?',
-                description: 'Elle remplace les relevés et réglages actuels, sur tous vos appareils.',
-                confirmLabel: 'Restaurer',
-              }))
-            ) {
-              return
-            }
-            try {
-              const restoredCount = await restoreBackup(file)
-              toast(`Sauvegarde restaurée : ${restoredCount} opérations.`)
-            } catch (error) {
-              toast(error instanceof Error ? error.message : String(error), { tone: 'error' })
-            }
-          }}
-        />
-      </section>
+      <ImportHistory />
     </div>
+  )
+}
+
+/** Relevés importés, du plus récent au plus ancien, avec de quoi tout effacer. */
+export function ImportHistory() {
+  const imports = useLedger((s) => s.imports)
+  const count = useLedger((s) => s.transactions.length)
+  const clear = useLedger((s) => s.clear)
+  if (imports.length === 0) return null
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-medium">
+          Imports <span className="num text-muted-foreground">· {count} opérations</span>
+        </h2>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground"
+          onClick={async () => {
+            const confirmed = await confirm({
+              title: 'Effacer tous les relevés importés ?',
+              description:
+                'Les opérations disparaissent sur tous vos appareils. Vos catégories, règles et classements sont conservés : réimporter les relevés les retrouve.',
+              confirmLabel: 'Tout effacer',
+            })
+            if (confirmed) clear()
+          }}
+        >
+          <Trash2 /> Tout effacer
+        </Button>
+      </div>
+      <ul className="divide-y rounded-xl border bg-card">
+        {imports.map((record) => (
+          <ImportRow key={record.id} record={record} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Sauvegarde complète, restauration et export CSV. */
+export function BackupSection() {
+  const count = useLedger((s) => s.transactions.length)
+  const backupInput = useRef<HTMLInputElement>(null)
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="text-sm font-medium">Sauvegarde et export</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Vos relevés sont synchronisés entre vos appareils. Une sauvegarde en garde une copie
+          hors ligne ; la clé Gemini n'y figure jamais.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" disabled={count === 0} onClick={saveBackup}>
+          <Save /> Enregistrer une sauvegarde
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => backupInput.current?.click()}>
+          <Upload /> Restaurer une sauvegarde
+        </Button>
+        <Button variant="ghost" size="sm" disabled={count === 0} onClick={() => exportTransactionsCsv()}>
+          <Download /> Exporter les opérations en CSV
+        </Button>
+      </div>
+      <input
+        ref={backupInput}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          if (
+            count > 0 &&
+            !(await confirm({
+              title: 'Restaurer cette sauvegarde ?',
+              description: 'Elle remplace les relevés et réglages actuels, sur tous vos appareils.',
+              confirmLabel: 'Restaurer',
+            }))
+          ) {
+            return
+          }
+          try {
+            const restoredCount = await restoreBackup(file)
+            toast(`Sauvegarde restaurée : ${restoredCount} opérations.`)
+          } catch (error) {
+            toast(error instanceof Error ? error.message : String(error), { tone: 'error' })
+          }
+        }}
+      />
+    </section>
   )
 }
 

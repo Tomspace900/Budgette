@@ -1,10 +1,13 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { useAuthActions } from '@convex-dev/auth/react'
+import { CalendarDays, LogOut, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon, ICON_COMPONENTS } from '@/components/CategoryIcon'
+import { CategoryPicker } from '@/components/CategoryPicker'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
+import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { formatMonth } from '@/domain/budgetMonth'
+import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import {
   CATEGORY_COLORS,
   CATEGORY_ICONS,
@@ -12,6 +15,8 @@ import {
   categoryColor,
   categoryStyle,
 } from '@/domain/categoryStyle'
+import { monthsOf } from '@/domain/months'
+import { todayIso } from '@/domain/pace'
 import { normalize } from '@/domain/search'
 import {
   type Category,
@@ -23,11 +28,14 @@ import {
   targetsFor,
 } from '@/domain/settings'
 import { PasskeySection } from '@/features/auth/PasskeySection'
+import { GeminiConnection } from '@/features/copilot/GeminiConnection'
+import { BackupSection, ImportHistory } from '@/features/import/ImportView'
 import { isDemo } from '@/lib/convex'
 import { hapticsSupported } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
 import { confirm } from '@/store/confirm'
+import { useLedger } from '@/store/ledger'
 import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
 import { toastUndo } from '@/store/toast'
 import { useUi } from '@/store/ui'
@@ -36,11 +44,12 @@ const TABS = [
   { id: 'budget', label: 'Budget' },
   { id: 'categories', label: 'Catégories' },
   { id: 'rules', label: 'Règles' },
+  { id: 'data', label: 'Données' },
   { id: 'account', label: 'Compte' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
 
-export function SettingsView({ month }: { month: string }) {
+export function SettingsView() {
   const [tab, setTab] = useState<Tab>('budget')
   return (
     <div className="space-y-6">
@@ -53,7 +62,7 @@ export function SettingsView({ month }: { month: string }) {
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              'h-8 flex-1 rounded-lg text-sm transition-colors active:scale-[0.98]',
+              'h-8 flex-auto rounded-lg px-2 text-[13px] whitespace-nowrap transition-colors active:scale-[0.98] sm:flex-1 sm:text-sm',
               tab === t.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -61,17 +70,32 @@ export function SettingsView({ month }: { month: string }) {
           </button>
         ))}
       </div>
-      {tab === 'budget' && <BudgetTab month={month} />}
+      {tab === 'budget' && <BudgetTab />}
       {tab === 'categories' && <CategoriesTab />}
       {tab === 'rules' && <RulesTab />}
+      {tab === 'data' && <DataTab />}
       {tab === 'account' && <AccountTab />}
     </div>
   )
 }
 
+/**
+ * Mois proposés pour dater une modification du budget : ceux des relevés, le mois en cours et
+ * les deux suivants, du plus récent au plus ancien.
+ */
+function budgetMonths(dataMonths: string[], current: string): string[] {
+  const all = new Set([...dataMonths, current, shiftMonth(current, 1), shiftMonth(current, 2)])
+  return [...all].sort().reverse()
+}
+
 /** Le budget du mois, lu comme une soustraction : du salaire à ce qui reste sur le compte courant. */
-function BudgetTab({ month }: { month: string }) {
+function BudgetTab() {
   const settings = useSettings()
+  const transactions = useLedger((s) => s.transactions)
+  const current = todayIso().slice(0, 7)
+  // Une modification vaut à partir du mois en cours, sauf choix explicite d'un autre mois.
+  const [month, setMonth] = useState(current)
+  const months = budgetMonths(monthsOf(transactions), current)
   const targets = targetsFor(settings, month)
   const setTarget = (change: (t: Targets) => Targets) => settings.setTargets(month, change)
   const cushion = cushionTarget(settings, targets)
@@ -82,7 +106,20 @@ function BudgetTab({ month }: { month: string }) {
   return (
     <Section
       title="Budget du mois"
-      hint={`Toute modification s'applique à partir de ${formatMonth(month).toLowerCase()} ; les mois antérieurs gardent leur budget.`}
+      hint="Une modification vaut pour le mois choisi et les suivants ; les mois antérieurs gardent leur budget."
+      action={
+        <Picker
+          label="Mois à partir duquel le budget s'applique"
+          value={month}
+          onChange={setMonth}
+          options={months.map((m) => ({
+            value: m,
+            label: `À partir de ${formatMonth(m).toLowerCase()}`,
+            icon: <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+          }))}
+          className="w-auto"
+        />
+      }
     >
       <Step sign="+" label="Salaire net">
         <MoneyInput label="Salaire net" value={targets.salary} onChange={(v) => setTarget((t) => ({ ...t, salary: v }))} />
@@ -180,10 +217,11 @@ function LineRow({
         onChange={(name) => update(line.id, { name })}
         className="basis-full sm:basis-0"
       />
-      <TargetSelect
-        categoriesOnly
+      <CategoryPicker
+        label={`Catégorie de ${line.name}`}
         value={line.categoryId}
         onChange={(categoryId) => update(line.id, { categoryId })}
+        className="min-w-0 flex-1 sm:w-44 sm:flex-none"
       />
       <MoneyInput value={target} onChange={onTarget} label={`Montant prévu pour ${line.name}`} />
       <Button
@@ -220,7 +258,12 @@ function AddLine() {
         onChange={(e) => setName(e.target.value)}
         className={cn(inputClass, 'min-w-0 flex-1 basis-full sm:basis-0')}
       />
-      <TargetSelect categoriesOnly value={categoryId} onChange={setCategoryId} />
+      <CategoryPicker
+        label="Catégorie de la nouvelle dépense prévue"
+        value={categoryId}
+        onChange={setCategoryId}
+        className="min-w-0 flex-1 sm:w-44 sm:flex-none"
+      />
       <Button type="submit" variant="secondary" size="sm" disabled={!name.trim()}>
         <Plus /> Ajouter
       </Button>
@@ -347,48 +390,6 @@ function AddCategory() {
   )
 }
 
-/** Choix d'une catégorie, ou d'une dépense prévue quand `categoriesOnly` est absent. */
-function TargetSelect({
-  value,
-  onChange,
-  categoriesOnly,
-}: {
-  value: string
-  onChange: (id: string) => void
-  categoriesOnly?: boolean
-}) {
-  const categories = useSettings((s) => s.categories)
-  const lines = useSettings((s) => s.lines)
-  const options = categories.map((c) => (
-    <option key={c.id} value={c.id}>
-      {c.name}
-    </option>
-  ))
-  return (
-    <select
-      aria-label={categoriesOnly ? 'Catégorie' : 'Catégorie ou dépense prévue'}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className={cn(inputClass, 'min-w-0 flex-1 cursor-pointer sm:w-44 sm:flex-none')}
-    >
-      {categoriesOnly ? (
-        options
-      ) : (
-        <>
-          <optgroup label="Catégories">{options}</optgroup>
-          <optgroup label="Dépenses prévues">
-            {lines.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-              </option>
-            ))}
-          </optgroup>
-        </>
-      )}
-    </select>
-  )
-}
-
 /** Une règle vise une dépense prévue ou une catégorie, jamais les deux. */
 function ruleTarget(id: string, lines: Line[]): Pick<Rule, 'lineId' | 'categoryId'> {
   return lines.some((l) => l.id === id)
@@ -478,9 +479,12 @@ function RuleRow({ rule }: { rule: Rule }) {
         />
       )}
       {rule.amount !== undefined && <Amount cents={rule.amount} tone="muted" className="text-xs" />}
-      <TargetSelect
+      <CategoryPicker
+        withLines
+        label="Catégorie ou dépense prévue de la règle"
         value={rule.lineId ?? rule.categoryId ?? FALLBACK}
         onChange={(id) => update(rule.id, ruleTarget(id, lines))}
+        className="min-w-0 flex-1 sm:w-44 sm:flex-none"
       />
       <Button
         variant="ghost"
@@ -518,7 +522,13 @@ function AddRule() {
         onChange={(e) => setContains(e.target.value)}
         className={cn(inputClass, 'min-w-0 flex-1 basis-full sm:basis-0')}
       />
-      <TargetSelect value={target} onChange={setTarget} />
+      <CategoryPicker
+        withLines
+        label="Catégorie ou dépense prévue de la nouvelle règle"
+        value={target}
+        onChange={setTarget}
+        className="min-w-0 flex-1 sm:w-44 sm:flex-none"
+      />
       <Button type="submit" variant="secondary" size="sm" disabled={!contains.trim()}>
         <Plus /> Ajouter
       </Button>
@@ -526,66 +536,14 @@ function AddRule() {
   )
 }
 
-function AccountTab() {
+/** Relevés importés, sauvegardes et remise à zéro. */
+function DataTab() {
   const settings = useSettings()
   const manualCount = Object.keys(settings.assignments).length
-  const ui = useUi()
-  const [updating, setUpdating] = useState(false)
-  // Récupère la dernière version publiée et recharge l'app dessus.
-  const checkForUpdate = async () => {
-    setUpdating(true)
-    try {
-      const registration = await navigator.serviceWorker?.getRegistration()
-      await registration?.update()
-    } finally {
-      window.location.reload()
-    }
-  }
   return (
     <div className="space-y-8">
-      {!isDemo && <PasskeySection />}
-      <Section title="Cet appareil" hint="Préférences propres à ce téléphone ou cet ordinateur, non synchronisées.">
-        <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-          <span>
-            Retours haptiques
-            <span className="block text-xs text-muted-foreground">
-              {hapticsSupported
-                ? 'Une vibration brève à chaque appui, plus marquée pour un import réussi ou une erreur.'
-                : 'Indisponibles ici : ce navigateur ne permet pas aux sites de faire vibrer l’appareil.'}
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            disabled={!hapticsSupported}
-            checked={hapticsSupported && ui.haptics}
-            onChange={(e) => ui.setHaptics(e.target.checked)}
-            className="size-4 accent-foreground"
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-          <span>
-            Mode discret
-            <span className="block text-xs text-muted-foreground">Floute tous les montants à l'écran.</span>
-          </span>
-          <input
-            type="checkbox"
-            checked={ui.discreet}
-            onChange={ui.toggleDiscreet}
-            className="size-4 accent-foreground"
-          />
-        </label>
-        <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-          <span>
-            Version
-            <span className="num block text-xs text-muted-foreground">
-              {__BUILD__.commit} · {new Date(__BUILD__.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
-            </span>
-          </span>
-          <Button variant="ghost" size="sm" disabled={updating} onClick={checkForUpdate}>
-            {updating ? 'Vérification…' : 'Mettre à jour'}
-          </Button>
-        </div>
-      </Section>
+      <ImportHistory />
+      <BackupSection />
       <Section
         title="Données enregistrées"
         hint="Classements, catégories et règles sont conservés à part des relevés : effacer puis réimporter un relevé les retrouve intacts."
@@ -636,6 +594,73 @@ function AccountTab() {
   )
 }
 
+function AccountTab() {
+  const ui = useUi()
+  const { signOut } = useAuthActions()
+  const [updating, setUpdating] = useState(false)
+  // Récupère la dernière version publiée et recharge l'app dessus.
+  const checkForUpdate = async () => {
+    setUpdating(true)
+    try {
+      const registration = await navigator.serviceWorker?.getRegistration()
+      await registration?.update()
+    } finally {
+      window.location.reload()
+    }
+  }
+  return (
+    <div className="space-y-8">
+      {!isDemo && <PasskeySection />}
+      {!isDemo && <GeminiConnection />}
+      <Section title="Cet appareil" hint="Préférences propres à ce téléphone ou cet ordinateur, non synchronisées.">
+        <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <span>
+            Retours haptiques
+            <span className="block text-xs text-muted-foreground">
+              {hapticsSupported
+                ? 'Une vibration brève à chaque appui, plus marquée pour un import réussi ou une erreur.'
+                : 'Indisponibles ici : ce navigateur ne permet pas aux sites de faire vibrer l’appareil.'}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            disabled={!hapticsSupported}
+            checked={hapticsSupported && ui.haptics}
+            onChange={(e) => ui.setHaptics(e.target.checked)}
+            className="size-4 accent-foreground"
+          />
+        </label>
+        <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <span>
+            Mode discret
+            <span className="block text-xs text-muted-foreground">Floute tous les montants à l'écran.</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={ui.discreet}
+            onChange={ui.toggleDiscreet}
+            className="size-4 accent-foreground"
+          />
+        </label>
+        <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <span>
+            Version
+            <span className="num block text-xs text-muted-foreground">
+              {__BUILD__.commit} · {new Date(__BUILD__.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
+            </span>
+          </span>
+          <Button variant="ghost" size="sm" disabled={updating} onClick={checkForUpdate}>
+            {updating ? 'Vérification…' : 'Mettre à jour'}
+          </Button>
+        </div>
+      </Section>
+      <Button variant="secondary" onClick={() => void signOut()}>
+        <LogOut /> Se déconnecter
+      </Button>
+    </div>
+  )
+}
+
 /** Supprime tout de suite et propose de revenir en arrière, plutôt que de demander confirmation. */
 function removeWithUndo(message: string, remove: () => void) {
   const snapshot = snapshotSettings()
@@ -674,16 +699,24 @@ function NameInput({
 function Section({
   title,
   hint,
+  action,
   children,
 }: {
   title: string
   hint?: string
+  /** Contrôle aligné à droite du titre. */
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
     <section>
-      <h2 className="text-sm font-medium">{title}</h2>
-      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-56">
+          <h2 className="text-sm font-medium">{title}</h2>
+          {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+        </div>
+        {action}
+      </div>
       <div className="mt-2 divide-y rounded-xl border bg-card py-1">{children}</div>
     </section>
   )
