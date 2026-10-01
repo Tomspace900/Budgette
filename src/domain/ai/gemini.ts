@@ -3,6 +3,8 @@ const BASE = 'https://generativelanguage.googleapis.com/v1beta'
 export interface GeminiConfig {
   apiKey: string
   model: string
+  /** Niveau de réflexion du modèle ; à défaut, celui du modèle (« medium » pour 3.8 Flash). */
+  thinking?: 'minimal' | 'low' | 'medium' | 'high'
   /** Remplaçable dans les tests. */
   fetch?: typeof fetch
 }
@@ -127,9 +129,16 @@ export async function streamChat(
   }))
   let full = ''
   for (let round = 0; ; round++) {
-    const parts = await streamTurn(config, request.system, contents, request.tools, request.signal, (delta) => {
-      full += delta
-      onDelta(delta)
+    const turn = (c: GeminiConfig) =>
+      streamTurn(c, request.system, contents, request.tools, request.signal, (delta) => {
+        full += delta
+        onDelta(delta)
+      })
+    // Un modèle qui n'accepte pas ce niveau de réflexion répond quand même, avec le sien.
+    const parts = await turn(config).catch((error: unknown) => {
+      if (!config.thinking || !/thinking/i.test(String(error))) throw error
+      config = { ...config, thinking: undefined }
+      return turn(config)
     })
     const calls = parts.filter((p) => p.functionCall)
     if (calls.length === 0 || !request.onToolCall || round >= MAX_TOOL_ROUNDS) return full
@@ -165,6 +174,7 @@ async function streamTurn(
         systemInstruction: { parts: [{ text: system }] },
         contents,
         ...(tools ? { tools: [{ functionDeclarations: tools }] } : {}),
+        ...(config.thinking ? { generationConfig: { thinkingConfig: { thinkingLevel: config.thinking } } } : {}),
       }),
     },
   )

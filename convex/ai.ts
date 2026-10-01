@@ -27,6 +27,12 @@ export function models(): { chat: string; classify: string } {
   }
 }
 
+/** Réflexion du copilote : « high » par défaut, la justesse des chiffres passant avant la vitesse. */
+export function chatThinking(): 'minimal' | 'low' | 'medium' | 'high' {
+  const level = process.env.GEMINI_CHAT_THINKING
+  return level === 'minimal' || level === 'low' || level === 'medium' ? level : 'high'
+}
+
 /** La clé ne quitte jamais le serveur : elle vit dans la variable `GEMINI_API_KEY`. */
 export function apiKey(): string {
   const key = process.env.GEMINI_API_KEY
