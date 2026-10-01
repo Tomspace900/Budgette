@@ -3,6 +3,7 @@ import {
   type Category,
   DEFAULT_SETTINGS,
   FALLBACK,
+  merchantKey,
   type Line,
   type Rule,
   type Settings,
@@ -206,3 +207,15 @@ useSettings.subscribe((state, previous) => {
   clearTimeout(pushTimer)
   pushTimer = setTimeout(() => void push(), PUSH_DELAY_MS)
 })
+
+/**
+ * Mémorise le classement validé d'un marchand : une règle « marchand exact », visible et
+ * supprimable dans Réglages, remplace celle qu'il avait déjà. « Divers » n'est pas mémorisé.
+ */
+export function rememberMerchant(label: string, categoryId: string) {
+  if (categoryId === FALLBACK || !label.trim()) return
+  const state = useSettings.getState()
+  const existing = state.rules.find((r) => r.merchant !== undefined && merchantKey(r.merchant) === merchantKey(label))
+  if (existing) state.updateRule(existing.id, { categoryId, lineId: undefined })
+  else state.addRule({ merchant: label.trim(), categoryId })
+}

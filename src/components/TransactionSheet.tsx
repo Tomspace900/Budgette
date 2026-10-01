@@ -186,6 +186,7 @@ function formatLongDate(date: string): string {
 
 /** Ce qui a déclenché la règle, pour comprendre un classement inattendu. */
 function ruleReason(rule: Rule | undefined, t: Transaction): string {
+  if (rule?.merchant !== undefined) return 'classement mémorisé pour ce marchand'
   if (rule?.contains) return `libellé contenant « ${rule.contains} »`
   if (rule?.mcc && t.mcc) return `code marchand ${t.mcc}`
   return 'par une règle'
