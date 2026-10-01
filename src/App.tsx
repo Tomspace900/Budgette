@@ -63,7 +63,7 @@ const NAV: { view: View; label: string; icon: LucideIcon; desktopOnly?: boolean 
 ]
 
 /** Le sélecteur de mois n'a de sens que sur ces écrans ; les autres ne dépendent pas du mois affiché. */
-const MONTHLY: View[] = ['overview', 'transactions']
+const MONTHLY: View[] = ['overview']
 
 export default function App() {
   const transactions = useLedger((s) => s.transactions)
@@ -388,7 +388,6 @@ export default function App() {
           )}
           {current === 'transactions' && month && (
             <TransactionsView
-              month={month}
               query={txQuery}
               onQuery={setTxQuery}
               geminiAvailable={geminiAvailable}

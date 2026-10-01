@@ -60,11 +60,12 @@ Certaines opérations ont une catégorie "actuelle", déduite du seul code march
  */
 export function classificationCandidates(
   transactions: Transaction[],
-  month: string,
+  /** Sans mois, sur tout l'historique. */
+  month: string | undefined,
   settings: Settings,
 ): Transaction[] {
   return transactions.filter((t) => {
-    if (t.budgetMonth !== month) return false
+    if (month !== undefined && t.budgetMonth !== month) return false
     const resolution = resolveCategory(t, settings)
     if (resolution.source === 'default') return true
     return resolution.source === 'rule' && isWeakRule(settings.rules.find((r) => r.id === resolution.ruleId))
