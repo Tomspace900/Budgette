@@ -132,7 +132,7 @@ export function Classifier({
       <li key={s.transactionId} className="flex items-center gap-3 py-2.5">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm">{t.label}</p>
-          <p className="truncate text-xs text-muted-foreground" title={s.reason}>
+          <p className="line-clamp-2 text-xs text-muted-foreground sm:line-clamp-1" title={s.reason}>
             <Amount cents={t.amount} />
             {s.reason && <> · {s.reason}</>}
           </p>
