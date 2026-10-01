@@ -14,8 +14,8 @@ import { DEFAULT_SETTINGS, type Settings } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api, internal } from './_generated/api'
 import { action, internalQuery, query, type QueryCtx } from './_generated/server'
-import { currentChoices, currentSettings, settingsDoc } from './legacy'
 import { ownerId, requireOwner } from './lib'
+import { settingsDoc } from './settings'
 
 /** Taille d'un lot de classification : assez petit pour une réponse JSON fiable. */
 const BATCH_SIZE = 60
@@ -68,14 +68,13 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
     ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
     settingsDoc(ctx, userId),
   ])
-  const choices = annotations.map((a) => ({ txId: a.txId, ...currentChoices(saved, a) }))
   return {
     transactions: docs.map(({ _id, _creationTime, userId: _owner, txId, ...rest }) => ({ id: txId, ...rest })),
     settings: {
-      ...(saved ? currentSettings(saved) : DEFAULT_SETTINGS),
-      assignments: Object.fromEntries(choices.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
+      ...(saved ? (({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved) : DEFAULT_SETTINGS),
+      assignments: Object.fromEntries(annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
       plannedLinks: Object.fromEntries(
-        choices.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
+        annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
       ),
     },
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),

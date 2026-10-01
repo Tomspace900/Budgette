@@ -1,7 +1,6 @@
-import { useMutation, useQuery } from 'convex/react'
+import { useQuery } from 'convex/react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { reportSyncError } from '@/lib/convex'
 import { useAi } from '@/store/ai'
 import { Loading } from './AuthGate'
 import { useLedger } from '@/store/ledger'
@@ -20,12 +19,6 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
   const meta = useQuery(api.ledger.meta)
   const annotations = useQuery(api.annotations.list)
   const settings = useQuery(api.settings.get)
-
-  // Une base encore à l'ancien format est convertie une fois pour toutes ; sans effet sinon.
-  const migrate = useMutation(api.settings.migrate)
-  useEffect(() => {
-    migrate().catch(reportSyncError)
-  }, [migrate])
 
   useEffect(() => {
     if (transactions) useLedger.setState({ transactions })

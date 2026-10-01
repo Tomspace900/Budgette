@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { isLegacySettings, type LegacySettings, migrateAssignment, migrateSettings } from './migrate'
 import {
   DEFAULT_SETTINGS,
   INTERNAL,
@@ -10,7 +9,6 @@ import {
   SALARY,
   SAVINGS,
   type Settings,
-  type StoredSettings,
 } from './settings'
 import type { Transaction } from './types'
 
@@ -74,58 +72,5 @@ describe('catégorie de chaque opération', () => {
     const t = tx({ account: 'tr', kind: 'card', rawLabel: 'EDF' })
     expect(resolveCategory(t, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'housing' })
     expect(resolveCategory(t, DEFAULT_SETTINGS).plannedId).toBeUndefined()
-  })
-})
-
-describe('conversion du format précédent', () => {
-  const { assignments: _a, plannedLinks: _p, ...current } = DEFAULT_SETTINGS
-  const legacy: LegacySettings = {
-    ...current,
-    categories: current.categories.filter((c) => c.id !== SALARY && c.id !== INTERNAL),
-    planned: undefined,
-    lines: [
-      { id: 'rent', name: 'Loyer', categoryId: 'housing' },
-      { id: 'old', name: 'Poste sans catégorie', categoryId: 'deleted' },
-    ],
-    rules: [
-      { id: 'u1', lineId: 'rent', contains: 'MARTIN' },
-      { id: 'u2', categoryId: 'outings', contains: 'BISTROT' },
-      { id: 'u3', lineId: 'gone', contains: 'FANTOME' },
-    ],
-    targetHistory: [{ from: '2026-01', targets: { ...current.targetHistory[0].targets, planned: undefined, lines: { rent: 80000 } } }],
-  }
-
-  it('reconnaît l’ancien format', () => {
-    expect(isLegacySettings(legacy)).toBe(true)
-    expect(isLegacySettings(current)).toBe(false)
-  })
-
-  it('les postes deviennent des dépenses prévues, leurs règles gardent leur catégorie', () => {
-    const migrated = migrateSettings(legacy)
-    expect(migrated.planned).toEqual([
-      { id: 'rent', name: 'Loyer' },
-      { id: 'old', name: 'Poste sans catégorie' },
-    ])
-    expect(migrated.rules).toEqual([
-      { id: 'u1', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN' },
-      { id: 'u2', categoryId: 'outings', contains: 'BISTROT' },
-    ])
-    expect(migrated.targetHistory[0].targets.planned).toEqual({ rent: 80000 })
-    expect(migrated.targetHistory[0].targets).not.toHaveProperty('lines')
-    expect(migrated).not.toHaveProperty('lines')
-    expect(migrated.categories.map((c) => c.id)).toEqual(expect.arrayContaining([SALARY, INTERNAL]))
-  })
-
-  it('des réglages déjà convertis ressortent à l’identique', () => {
-    const migrated: StoredSettings = migrateSettings(legacy)
-    expect(migrateSettings(migrated)).toEqual(migrated)
-    expect(migrateSettings(current)).toEqual(current)
-  })
-
-  it('un classement manuel sur un poste devient sa catégorie plus le rattachement', () => {
-    expect(migrateAssignment(legacy, 'rent')).toEqual({ assignment: 'housing', planned: 'rent' })
-    expect(migrateAssignment(legacy, 'old')).toEqual({ assignment: 'misc', planned: 'old' })
-    expect(migrateAssignment(legacy, 'outings')).toEqual({ assignment: 'outings' })
-    expect(migrateAssignment(legacy, undefined)).toEqual({ assignment: undefined })
   })
 })

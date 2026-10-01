@@ -1,7 +1,6 @@
 import { v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
-import { currentChoices, migrateStored, settingsDoc } from './legacy'
 import { requireOwner } from './lib'
 
 type Patch = Partial<Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'aiReviewed' | 'aiAccepted'>>
@@ -24,14 +23,14 @@ export const list = query({
   ),
   handler: async (ctx) => {
     const userId = await requireOwner(ctx)
-    const settings = await settingsDoc(ctx, userId)
     const docs = await ctx.db
       .query('annotations')
       .withIndex('by_user_txId', (q) => q.eq('userId', userId))
       .collect()
     return docs.map((a) => ({
       txId: a.txId,
-      ...currentChoices(settings, a),
+      assignment: a.assignment,
+      planned: a.planned,
       exceptional: a.exceptional,
       aiReviewed: a.aiReviewed,
       aiAccepted: a.aiAccepted,
@@ -91,7 +90,6 @@ export const clearChoices = mutation({
   returns: v.null(),
   handler: async (ctx, { field, id }) => {
     const userId = await requireOwner(ctx)
-    await migrateStored(ctx, userId)
     const docs = await ctx.db
       .query('annotations')
       .withIndex('by_user_txId', (q) => q.eq('userId', userId))
@@ -108,8 +106,6 @@ export const clearChoices = mutation({
 })
 
 async function patch(ctx: MutationCtx, userId: Id<'users'>, txId: string, change: Patch): Promise<void> {
-  // Un choix s'écrit au format courant : la base est convertie d'abord si besoin.
-  await migrateStored(ctx, userId)
   const doc = await ctx.db
     .query('annotations')
     .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId))

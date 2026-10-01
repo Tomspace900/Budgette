@@ -13,7 +13,6 @@ import type * as annotations from "../annotations.js";
 import type * as auth from "../auth.js";
 import type * as chat from "../chat.js";
 import type * as http from "../http.js";
-import type * as legacy from "../legacy.js";
 import type * as ledger from "../ledger.js";
 import type * as lib from "../lib.js";
 import type * as passkeys from "../passkeys.js";
@@ -32,7 +31,6 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   chat: typeof chat;
   http: typeof http;
-  legacy: typeof legacy;
   ledger: typeof ledger;
   lib: typeof lib;
   passkeys: typeof passkeys;
