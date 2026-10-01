@@ -10,6 +10,7 @@ import {
 } from './classify'
 import { buildChatContext } from './context'
 import { checkModel, generateJson, streamChat } from './gemini'
+import { indexByRef, parseChart, parseRefs, txRef } from './refs'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -138,6 +139,32 @@ describe('contexte du copilote', () => {
     expect(context).toContain('2026-08-15 sam | BoursoBank | Le Perchoir | -10.00 | Restos et sorties (imprévu) | mcc 5813 · Bars')
     expect(context.indexOf('### Septembre 2026')).toBeLessThan(context.indexOf('### Août 2026'))
     expect(context).not.toContain('Trop vieux')
+  })
+})
+
+describe('blocs du copilote', () => {
+  it('donne à chaque opération une référence courte, stable et présente dans le contexte', () => {
+    expect(txRef('cafe')).toMatch(/^[0-9a-z]{7}$/)
+    expect(txRef('cafe')).toBe(txRef('cafe'))
+    expect(new Set(all.map((t) => txRef(t.id))).size).toBe(all.length)
+    expect(indexByRef(all).get(txRef('bar'))?.id).toBe('bar')
+    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30')
+    expect(context).toContain(`${txRef('cafe')} | 2026-09-10 jeu | BoursoBank | Café Dupont`)
+  })
+
+  it('lit les références citées, sans doublon', () => {
+    expect(parseRefs('abc1234\n  xyz9876\nabc1234\n')).toEqual(['abc1234', 'xyz9876'])
+  })
+
+  it('valide les graphiques et écarte les blocs mal formés', () => {
+    expect(parseChart('{"type":"pie","title":"T","data":[{"label":"A","value":"12.5"},{"label":3,"value":1}]}')).toEqual({
+      type: 'pie',
+      title: 'T',
+      data: [{ label: 'A', value: 12.5 }],
+    })
+    expect(parseChart('{"type":"line","data":[{"label":"A","value":1}]}')).toBeNull()
+    expect(parseChart('{"type":"bar","data":[]}')).toBeNull()
+    expect(parseChart('{"type":"bar","data":[{"lab')).toBeNull()
   })
 })
 

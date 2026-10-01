@@ -9,6 +9,7 @@ import { todayIso } from '@/domain/pace'
 import { convexSiteUrl } from '@/lib/convex'
 import { api } from '../../../convex/_generated/api'
 import { errorMessage } from './errors'
+import { renderBlock } from './Blocks'
 import { Markdown } from './Markdown'
 
 const CHAT_URL = `${convexSiteUrl}/api/chat`
@@ -124,9 +125,9 @@ export function Chat({
               <Sparkles className="size-5" aria-hidden />
             </div>
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">Que voulez-vous savoir ?</h2>
+              <h2 className="text-lg font-semibold">Salut ! On regarde quoi ? 👋</h2>
               <p className="text-sm text-muted-foreground">
-                Le copilote connaît vos opérations des {HISTORY_MONTHS} derniers mois et l'état de{' '}
+                Je connais tes opérations des {HISTORY_MONTHS} derniers mois et l'état de{' '}
                 {formatMonth(month).toLowerCase()}.
               </p>
             </div>
@@ -158,7 +159,7 @@ export function Chat({
                     <Sparkles className="size-3.5" aria-hidden />
                   </div>
                   <div className="min-w-0 flex-1 pt-0.5 text-sm leading-relaxed text-foreground/90">
-                    {m.text ? <Markdown text={m.text} /> : <Thinking />}
+                    {m.text ? <Markdown text={m.text} renderFence={renderBlock} /> : <Thinking />}
                   </div>
                 </div>
               ),
@@ -197,7 +198,7 @@ export function Chat({
                 void send(draft)
               }
             }}
-            placeholder="Demandez au copilote…"
+            placeholder="Demande-moi ce que tu veux…"
             className="max-h-40 min-h-8 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none field-sizing-content placeholder:text-muted-foreground/60"
           />
           {busy ? (
@@ -224,7 +225,7 @@ export function Chat({
           )}
         </div>
         <p className="mt-1.5 text-center text-[11px] text-muted-foreground/70">
-          Le copilote peut se tromper : vérifiez les chiffres importants.
+          Je peux me tromper : vérifie les chiffres importants.
         </p>
       </form>
     </div>
