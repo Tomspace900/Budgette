@@ -1,18 +1,20 @@
 import { useAuthToken } from '@convex-dev/auth/react'
 import { useMutation, useQuery } from 'convex/react'
-import { ArrowLeft, ArrowUp, LoaderCircle, Sparkles, Square } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Sparkles, Square, SquarePen } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { HISTORY_MONTHS } from '@/domain/ai/context'
 import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
 import { convexSiteUrl } from '@/lib/convex'
-import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { errorMessage } from './errors'
+import { Markdown } from './Markdown'
 
 const CHAT_URL = `${convexSiteUrl}/api/chat`
 
 const STARTERS = [
+  'Combien ai-je dépensé en bars ce mois-ci ?',
   'Audite mes dépenses du mois.',
   'Repère les anomalies et les doublons.',
   'Où puis-je économiser 100 € le mois prochain ?',
@@ -101,93 +103,145 @@ export function Chat({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b px-1.5">
+      <div className="flex h-12 shrink-0 items-center gap-1 px-1.5">
         <Button variant="ghost" size="icon" aria-label="Revenir à la recherche" onClick={onBack}>
           <ArrowLeft />
         </Button>
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-sm font-medium">
-            <Sparkles className="size-3.5 text-ai" aria-hidden /> Copilote
-          </p>
-          <p className="truncate text-[11px] text-muted-foreground">
-            Connaît l'état et les opérations de {formatMonth(month).toLowerCase()}
-          </p>
-        </div>
+        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium">
+          <Sparkles className="size-3.5 text-ai" aria-hidden /> Copilote
+        </p>
         {messages.length > 0 && !busy && (
-          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => void clear()}>
-            Effacer
+          <Button variant="ghost" size="icon" aria-label="Nouvelle conversation" title="Nouvelle conversation" onClick={() => void clear()}>
+            <SquarePen />
           </Button>
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3" aria-live="polite">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live="polite">
         {messages.length === 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {STARTERS.map((starter) => (
-              <button
-                key={starter}
-                type="button"
-                onClick={() => send(starter)}
-                className="rounded-full border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-ai/50 hover:text-foreground active:scale-[0.98]"
-              >
-                {starter}
-              </button>
-            ))}
+          <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center gap-6 px-4 py-8 text-center">
+            <div className="flex size-11 items-center justify-center rounded-full bg-ai/15 text-ai">
+              <Sparkles className="size-5" aria-hidden />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold">Que voulez-vous savoir ?</h2>
+              <p className="text-sm text-muted-foreground">
+                Le copilote connaît vos opérations des {HISTORY_MONTHS} derniers mois et l'état de{' '}
+                {formatMonth(month).toLowerCase()}.
+              </p>
+            </div>
+            <div className="grid w-full gap-2 sm:grid-cols-2">
+              {STARTERS.map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  onClick={() => send(starter)}
+                  className="rounded-xl border bg-card px-3.5 py-3 text-left text-sm text-muted-foreground transition-colors hover:border-ai/50 hover:bg-ai/5 hover:text-foreground active:scale-[0.99]"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
-          <div className="space-y-3">
-            {messages.map((m, i) => (
-              <div
-                key={i}
-                className={cn(
-                  'max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap',
-                  m.role === 'user' ? 'ml-auto bg-secondary' : 'border border-ai/25 bg-card',
-                )}
-              >
-                {m.text || <LoaderCircle className="size-4 animate-spin text-ai" aria-label="Réponse en cours" />}
-              </div>
-            ))}
+          <div className="mx-auto max-w-2xl space-y-6 px-4 py-4">
+            {messages.map((m, i) =>
+              m.role === 'user' ? (
+                <div key={i} className="flex justify-end">
+                  <div className="max-w-[85%] rounded-3xl bg-secondary px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+                    {m.text}
+                  </div>
+                </div>
+              ) : (
+                <div key={i} className="flex gap-3">
+                  <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-ai/15 text-ai">
+                    <Sparkles className="size-3.5" aria-hidden />
+                  </div>
+                  <div className="min-w-0 flex-1 pt-0.5 text-sm leading-relaxed text-foreground/90">
+                    {m.text ? <Markdown text={m.text} /> : <Thinking />}
+                  </div>
+                </div>
+              ),
+            )}
+            {error && (
+              <p role="alert" className="text-xs text-loss">
+                {error}
+              </p>
+            )}
             <div ref={end} />
           </div>
         )}
-        {error && (
-          <p role="alert" className="mt-3 text-xs text-loss">
+        {messages.length === 0 && error && (
+          <p role="alert" className="px-4 pb-4 text-center text-xs text-loss">
             {error}
           </p>
         )}
       </div>
 
       <form
-        className="flex shrink-0 items-end gap-2 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:pb-2"
+        className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3"
         onSubmit={(e) => {
           e.preventDefault()
           void send(draft)
         }}
       >
-        <textarea
-          aria-label="Message au copilote"
-          rows={1}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              void send(draft)
-            }
-          }}
-          placeholder="Posez une question sur votre mois…"
-          className="max-h-40 min-h-8 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none field-sizing-content placeholder:text-muted-foreground/60"
-        />
-        {busy ? (
-          <Button type="button" size="icon" variant="secondary" aria-label="Arrêter" onClick={() => abort.current?.abort()}>
-            <Square />
-          </Button>
-        ) : (
-          <Button type="submit" size="icon" aria-label="Envoyer" disabled={!draft.trim()} className="bg-ai text-ai-foreground hover:bg-ai/85">
-            <ArrowUp />
-          </Button>
-        )}
+        <div className="flex items-end gap-2 rounded-3xl border bg-card py-1.5 pr-1.5 pl-4 shadow-sm transition-colors focus-within:border-ai/50">
+          <textarea
+            aria-label="Message au copilote"
+            rows={1}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                void send(draft)
+              }
+            }}
+            placeholder="Demandez au copilote…"
+            className="max-h-40 min-h-8 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none field-sizing-content placeholder:text-muted-foreground/60"
+          />
+          {busy ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="secondary"
+              aria-label="Arrêter"
+              className="rounded-full"
+              onClick={() => abort.current?.abort()}
+            >
+              <Square className="fill-current" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              aria-label="Envoyer"
+              disabled={!draft.trim()}
+              className="rounded-full bg-ai text-ai-foreground hover:bg-ai/85"
+            >
+              <ArrowUp />
+            </Button>
+          )}
+        </div>
+        <p className="mt-1.5 text-center text-[11px] text-muted-foreground/70">
+          Le copilote peut se tromper : vérifiez les chiffres importants.
+        </p>
       </form>
     </div>
+  )
+}
+
+/** Trois points qui pulsent, le temps que la réponse commence. */
+function Thinking() {
+  return (
+    <span className="flex h-6 items-center gap-1" role="status" aria-label="Réponse en cours">
+      {[0, 150, 300].map((delay) => (
+        <span
+          key={delay}
+          className="size-1.5 animate-pulse rounded-full bg-ai"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </span>
   )
 }

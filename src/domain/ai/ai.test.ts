@@ -118,12 +118,26 @@ describe('nouvelles catégories', () => {
 describe('contexte du copilote', () => {
   it("résume l'état du mois et liste les opérations avec leur catégorie", () => {
     const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30')
-    expect(context).toContain('Mois analysé : Septembre 2026.')
-    expect(context).toContain('2026-09-10 | BoursoBank | Café Dupont | -46.89 | Divers (imprévu)')
+    expect(context).toContain("Mois affiché dans l'application : Septembre 2026.")
+    expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (imprévu)\n')
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (dépense prévue : Box et mobile)')
     expect(context).toContain('- Divers : 56.89')
     expect(context).toContain('| flux interne')
     expect(context).toContain('- Salaire : 2500.00 / 0.00')
+  })
+
+  it('donne les indices du commerce et les mois précédents, mais pas au-delà de douze mois', () => {
+    const history = [
+      ...all,
+      tx('older', { date: '2026-08-15', budgetMonth: '2026-08', label: 'Le Perchoir', mcc: '5813', bankCategory: 'Bars' }),
+      tx('ancient', { date: '2025-09-15', budgetMonth: '2025-09', label: 'Trop vieux' }),
+    ]
+    // Le mois affiché est septembre, mais on est en octobre : l'historique part du mois en cours.
+    const context = buildChatContext(history, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-10-02')
+    expect(context).toContain('### Septembre 2026 (mois analysé)')
+    expect(context).toContain('2026-08-15 sam | BoursoBank | Le Perchoir | -10.00 | Restos et sorties (imprévu) | mcc 5813 · Bars')
+    expect(context.indexOf('### Septembre 2026')).toBeLessThan(context.indexOf('### Août 2026'))
+    expect(context).not.toContain('Trop vieux')
   })
 })
 
