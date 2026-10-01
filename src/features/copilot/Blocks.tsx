@@ -1,15 +1,17 @@
-import { useMemo } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { TransactionRow } from '@/components/TransactionRow'
 import { type ChartSpec, indexByRef, parseChart, parseRefs } from '@/domain/ai/refs'
 import { formatEur } from '@/domain/money'
+import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import type { FenceRenderer } from './Markdown'
 
 /** Blocs spéciaux du copilote : opérations citées et graphiques. */
-export const renderBlock: FenceRenderer = (lang, body, closed) => {
+export const renderBlock: FenceRenderer = (lang, body, closed, info) => {
   if (lang !== 'operations' && lang !== 'chart') return null
   if (!closed) return <Placeholder />
-  if (lang === 'operations') return <Operations refs={parseRefs(body)} />
+  if (lang === 'operations') return <Operations refs={parseRefs(body)} title={info} />
   const spec = parseChart(body)
   return spec ? <Chart spec={spec} /> : <p className="text-xs text-muted-foreground">Graphique illisible.</p>
 }
@@ -18,17 +20,43 @@ function Placeholder() {
   return <div className="h-24 animate-pulse rounded-xl border border-ai/20 bg-ai/5" role="status" aria-label="Chargement" />
 }
 
-function Operations({ refs }: { refs: string[] }) {
+/** Lignes montrées avant « Voir les autres ». */
+const FOLDED = 5
+
+/** Opérations retenues par le copilote : en-tête calculé par l'appli, liste repliée au-delà de cinq. */
+function Operations({ refs, title }: { refs: string[]; title: string }) {
   const transactions = useLedger((s) => s.transactions)
   const byRef = useMemo(() => indexByRef(transactions), [transactions])
+  const [expanded, setExpanded] = useState(false)
   const found = refs.flatMap((ref) => byRef.get(ref) ?? [])
   if (found.length === 0) return <p className="text-xs text-muted-foreground">Opérations introuvables.</p>
+  const total = found.reduce((s, t) => s + t.amount, 0)
+  const shown = expanded ? found : found.slice(0, FOLDED)
   return (
-    <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-      {found.map((t) => (
-        <TransactionRow key={t.id} t={t} showDate />
-      ))}
-    </ul>
+    <div className="overflow-hidden rounded-xl border bg-card">
+      <div className="flex items-baseline justify-between gap-3 border-b px-4 py-2.5 text-xs">
+        <span className="min-w-0 truncate font-medium text-foreground">{title || 'Opérations'}</span>
+        <span className="shrink-0 text-muted-foreground">
+          {found.length} opération{found.length > 1 ? 's' : ''} ·{' '}
+          <span className="num amount text-foreground">{formatEur(total)}</span>
+        </span>
+      </div>
+      <ul className="divide-y">
+        {shown.map((t) => (
+          <TransactionRow key={t.id} t={t} showDate />
+        ))}
+      </ul>
+      {found.length > FOLDED && (
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          className="flex w-full items-center justify-center gap-1 border-t py-2.5 text-xs text-ai transition-colors hover:bg-ai/5"
+        >
+          {expanded ? 'Replier' : `Voir les ${found.length - FOLDED} autres`}
+          <ChevronDown className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} aria-hidden />
+        </button>
+      )}
+    </div>
   )
 }
 

@@ -3,7 +3,7 @@ import { computeMonth } from '../budget'
 import { formatMonth, shiftMonth } from '../budgetMonth'
 import { resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
-import { txRef } from './refs'
+import type { SelectionRow } from './selection'
 
 const euros = (cents: number) => (cents / 100).toFixed(2)
 
@@ -25,7 +25,7 @@ Comment raisonner :
 - Les catégories de l'appli sont larges (« Restos et sorties » mêle bars, restaurants, cafés…). Quand une question vise un type de dépense plus fin (bars, livraisons, taxis, cadeaux…), ne réponds jamais « tu n'as pas de catégorie X » : parcours les opérations et identifie toi-même celles qui correspondent, d'après le nom du marchand (tes connaissances des enseignes et lieux), le code MCC (ex. 5813 = bars, 5812 = restaurants, 5814 = restauration rapide), la catégorie de la banque, le montant, le jour et le contexte.
 - Distingue ce qui est certain de ce qui est probable (« 6 sûres, 2 probables »). Une hypothèse raisonnable vaut mieux qu'un refus.
 - Pour un mois cité sans année, prends le plus récent jusqu'à la date du jour. Si la période demandée sort de l'historique fourni, dis-le.
-- Calcule soigneusement : nombre d'opérations, total, montant moyen, et quand c'est parlant la répartition par jour de la semaine, les lieux récurrents, la comparaison avec les mois précédents. Les relevés n'ont pas d'heure : n'en invente pas.
+- Donne ce qui éclaire : nombre d'opérations, total, moyenne, et quand c'est parlant la répartition par jour de la semaine, les lieux récurrents, la comparaison avec les mois précédents. Ces chiffres viennent de l'outil ou des totaux déjà calculés ci-dessous, jamais de tes propres additions. Les relevés n'ont pas d'heure : n'en invente pas.
 - Les flux internes entre comptes sont neutres : ne les compte jamais comme des dépenses.
 
 Comment répondre :
@@ -34,19 +34,25 @@ Comment répondre :
 - Montants au format français (« 42,50 € »).
 - Tu ne donnes pas de conseil en investissement.
 
-Blocs spéciaux, affichés joliment par l'appli (utilise-les quand ils apportent quelque chose, pas systématiquement) :
-- Pour montrer des opérations précises, un bloc qui liste leurs références (première colonne des opérations), une par ligne ; l'appli affiche les vraies lignes, cliquables. Au plus 12 ; s'il y en a plus, montre les plus parlantes et dis combien il en reste.
-\`\`\`operations
-k3f9a20
-08bz1qd
-\`\`\`
-- Pour une répartition ou une évolution, un graphique : "bar" pour comparer des montants (mois, jours de la semaine, lieux…), "pie" pour les parts d'un total (6 parts au plus). Valeurs en euros, positives, sans signe. Le JSON doit être valide et tenir dans le bloc.
+Outil de sélection — c'est lui qui compte, pas toi :
+- Dès que tu réponds sur un ensemble d'opérations que tu choisis toi-même (bars, livraisons, un marchand, un week-end…), appelle l'outil selectionner_operations avec les numéros # de TOUTES les opérations retenues. Il renvoie le nombre, le total, la moyenne et les répartitions exactes : cite ces chiffres tels quels, ne fais jamais l'addition toi-même.
+- Avant d'appeler l'outil, passe en revue chaque opération de la période, une par une : ne t'arrête pas aux premières trouvées. Exemple pour les bars : MCC 5813, noms de bars, pubs, brasseries, rooftops, guinguettes, terrasses, montants typiques d'une ou plusieurs consommations (souvent 4 à 30 €), plusieurs paiements le même soir au même endroit. Écarte ce qui est clairement autre chose (restaurant pour un vrai repas, sport, magasin…).
+- L'outil te renvoie le libellé de chaque opération retenue : relis-les, et si l'une n'a rien à faire là ou s'il en manque, rappelle l'outil avec la liste corrigée.
+- L'appli affiche ta sélection finale sous ta réponse, avec son total : n'écris pas toi-même la liste des opérations, mentionne seulement les plus parlantes.
+- Les blocs \`\`\`operations de l'historique ont été ajoutés par l'appli : ne les recopie pas.
+
+Graphiques : pour une répartition ou une évolution, ajoute un bloc chart, avec des valeurs tirées de l'outil ou du contexte, jamais estimées. "bar" pour comparer des montants (mois, jours de la semaine, lieux…), "pie" pour les parts d'un total (6 parts au plus). Valeurs en euros, positives, sans signe ; JSON valide.
 \`\`\`chart
 {"type":"bar","title":"Bars par jour de la semaine","data":[{"label":"ven","value":42.5},{"label":"sam","value":88}]}
 \`\`\`
-- Les références ne servent qu'à ces blocs : ne les écris jamais dans le texte.
 
 Fonctionnement de l'appli : le salaire arrive sur BoursoBank. En début de mois partent les dépenses prévues (loyer, abonnements…), une épargne vers le Livret A, un budget courses et sorties viré vers la carte Trade Republic, et un investissement vers le PEA. Ce qui reste sur BoursoBank est la « marge » : tout débit imprévu l'entame.`
+
+export interface ChatContext {
+  system: string
+  /** Opérations numérotées du contexte : la n-ième porte le numéro #n. */
+  rows: SelectionRow[]
+}
 
 /** État financier du mois et historique des derniers mois, fournis au copilote comme contexte. */
 export function buildChatContext(
@@ -55,7 +61,7 @@ export function buildChatContext(
   settings: Settings,
   exceptionalIds: ReadonlySet<string>,
   today: string,
-): string {
+): ChatContext {
   const b = computeMonth(transactions, month, settings, exceptionalIds)
   const names = new Map(settings.categories.map((c) => [c.id, c.name]))
   const categoryOf = (t: Transaction) => {
@@ -72,8 +78,10 @@ export function buildChatContext(
   // Indices laissés au modèle pour reconnaître le type de commerce.
   const hintsOf = (t: Transaction) =>
     [t.mcc && `mcc ${t.mcc}`, t.bankCategory, t.note && t.note !== t.label ? t.note : ''].filter(Boolean).join(' · ')
+  // Chaque opération reçoit un numéro, facile à recopier sans erreur pour l'outil de sélection.
+  const rows: SelectionRow[] = []
   const row = (t: Transaction) =>
-    [txRef(t.id), `${t.date} ${weekday(t.date)}`, ACCOUNTS[t.account].name, t.label, euros(t.amount), categoryOf(t), hintsOf(t)]
+    [`#${rows.push({ id: t.id, date: t.date, label: t.label, amount: t.amount })}`, `${t.date} ${weekday(t.date)}`, ACCOUNTS[t.account].name, t.label, euros(t.amount), categoryOf(t), hintsOf(t)]
       .join(' | ')
       .replace(/( \| )+$/, '')
 
@@ -95,7 +103,7 @@ Dépenses par catégorie : ${totals || 'aucune'}
 ${inMonth.map(row).join('\n')}`
   })
 
-  return `${INSTRUCTIONS}
+  const system = `${INSTRUCTIONS}
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 
@@ -116,7 +124,8 @@ Tranches Livret A vers PEA : ${b.tranches.map((t) => `${t.label} ${t.month} ${t.
 
 ## Opérations des ${HISTORY_MONTHS} derniers mois, du plus récent au plus ancien
 
-Format : référence | date jour | compte | libellé | montant (négatif = débit) | catégorie Budgette | indices (code MCC, catégorie de la banque, description)
+Format : #numéro | date jour | compte | libellé | montant (négatif = débit) | catégorie Budgette | indices (code MCC, catégorie de la banque, description)
 
 ${history.join('\n\n')}`
+  return { system, rows }
 }

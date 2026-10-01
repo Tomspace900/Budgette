@@ -8,7 +8,7 @@ import {
   parseClassification,
   type Suggestion,
 } from '../src/domain/ai/classify'
-import { buildChatContext } from '../src/domain/ai/context'
+import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { DEFAULT_SETTINGS, type Settings } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
@@ -93,7 +93,7 @@ export const classifyInput = internalQuery({
 /** Consigne du copilote : état et opérations du mois, calculés à partir des données du serveur. */
 export const chatContext = internalQuery({
   args: { month: v.string(), today: v.string() },
-  handler: async (ctx, { month, today }): Promise<string | null> => {
+  handler: async (ctx, { month, today }): Promise<ChatContext | null> => {
     const data = await snapshot(ctx)
     if (!data) return null
     return buildChatContext(data.transactions, month, data.settings, new Set(data.exceptionalIds), today)

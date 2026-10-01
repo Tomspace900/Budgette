@@ -14,6 +14,11 @@ export interface ChatMessage {
 
 interface GeminiPart {
   text?: string
+  /** Résumé de réflexion : jamais montré à l'utilisateur. */
+  thought?: boolean
+  functionCall?: { name: string; args?: Record<string, unknown> }
+  /** Signature de réflexion, à renvoyer telle quelle avec l'appel d'outil qui la porte. */
+  thoughtSignature?: string
 }
 interface GeminiResponse {
   candidates?: { content?: { parts?: GeminiPart[] }; finishReason?: string }[]
@@ -52,7 +57,7 @@ function textOf(body: GeminiResponse): string {
   if (body.promptFeedback?.blockReason) {
     throw new Error(`Gemini a bloqué la demande (${body.promptFeedback.blockReason}).`)
   }
-  return body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
+  return body.candidates?.[0]?.content?.parts?.map((p) => (p.thought ? '' : (p.text ?? ''))).join('') ?? ''
 }
 
 /** Vérifie que la clé donne accès au modèle. */
@@ -85,35 +90,96 @@ export async function generateJson<T>(
   }
 }
 
-/** Conversation en flux : `onDelta` reçoit chaque fragment de texte. Renvoie le texte complet. */
+/** Outil proposé au modèle, au format des déclarations de fonctions Gemini. */
+export interface ToolDeclaration {
+  name: string
+  description: string
+  parameters: unknown
+}
+
+export interface ToolCall {
+  name: string
+  args: Record<string, unknown>
+}
+
+/** Tours d'appels d'outils au-delà desquels on cesse de répondre aux appels. */
+const MAX_TOOL_ROUNDS = 4
+
+/**
+ * Conversation en flux : `onDelta` reçoit chaque fragment de texte. Renvoie le texte complet.
+ * Si le modèle appelle un outil, `onToolCall` calcule la réponse, qui lui est renvoyée avant
+ * qu'il poursuive ; le texte des tours successifs s'enchaîne dans le même flux.
+ */
 export async function streamChat(
   config: GeminiConfig,
-  request: { system: string; messages: ChatMessage[]; signal?: AbortSignal },
+  request: {
+    system: string
+    messages: ChatMessage[]
+    tools?: ToolDeclaration[]
+    onToolCall?: (call: ToolCall) => unknown
+    signal?: AbortSignal
+  },
   onDelta: (text: string) => void,
 ): Promise<string> {
+  const contents: { role: string; parts: unknown[] }[] = request.messages.map((m) => ({
+    role: m.role,
+    parts: [{ text: m.text }],
+  }))
+  let full = ''
+  for (let round = 0; ; round++) {
+    const parts = await streamTurn(config, request.system, contents, request.tools, request.signal, (delta) => {
+      full += delta
+      onDelta(delta)
+    })
+    const calls = parts.filter((p) => p.functionCall)
+    if (calls.length === 0 || !request.onToolCall || round >= MAX_TOOL_ROUNDS) return full
+    contents.push({ role: 'model', parts })
+    contents.push({
+      role: 'user',
+      parts: calls.map(({ functionCall }) => ({
+        functionResponse: {
+          name: functionCall!.name,
+          response: { resultat: request.onToolCall!({ name: functionCall!.name, args: functionCall!.args ?? {} }) },
+        },
+      })),
+    })
+  }
+}
+
+/** Un tour du modèle, lu en flux ; renvoie toutes ses parties (texte, appels d'outils, signatures). */
+async function streamTurn(
+  config: GeminiConfig,
+  system: string,
+  contents: unknown[],
+  tools: ToolDeclaration[] | undefined,
+  signal: AbortSignal | undefined,
+  onDelta: (text: string) => void,
+): Promise<GeminiPart[]> {
   const response = await call(
     config,
     `models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`,
     {
       method: 'POST',
-      signal: request.signal,
+      signal,
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: request.system }] },
-        contents: request.messages.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
+        systemInstruction: { parts: [{ text: system }] },
+        contents,
+        ...(tools ? { tools: [{ functionDeclarations: tools }] } : {}),
       }),
     },
   )
 
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
+  const parts: GeminiPart[] = []
   let buffer = ''
-  let full = ''
   const flush = (line: string) => {
     if (!line.startsWith('data:')) return
-    const delta = textOf(JSON.parse(line.slice(5)) as GeminiResponse)
-    if (delta) {
-      full += delta
-      onDelta(delta)
+    const body = JSON.parse(line.slice(5)) as GeminiResponse
+    textOf(body) // signale une demande bloquée
+    for (const part of body.candidates?.[0]?.content?.parts ?? []) {
+      parts.push(part)
+      if (part.text && !part.thought) onDelta(part.text)
     }
   }
   for (;;) {
@@ -125,5 +191,5 @@ export async function streamChat(
     lines.forEach(flush)
   }
   flush(buffer)
-  return full
+  return parts
 }
