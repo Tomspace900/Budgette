@@ -11,6 +11,7 @@ import {
 import { buildChatContext } from './context'
 import { checkModel, generateJson, streamChat } from './gemini'
 import { indexByRef, parseChart, parseRefs, txRef } from './refs'
+import { selectionBlock, summarizeSelection } from './selection'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -47,7 +48,7 @@ describe('classification', () => {
   })
 
   it('une dépense exceptionnelle garde sa catégorie dans le contexte du copilote', () => {
-    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(['bouygues']), '2026-09-30')
+    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(['bouygues']), '2026-09-30').system
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (exceptionnel, hors budget)')
   })
 
@@ -118,7 +119,7 @@ describe('nouvelles catégories', () => {
 
 describe('contexte du copilote', () => {
   it("résume l'état du mois et liste les opérations avec leur catégorie", () => {
-    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30')
+    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30').system
     expect(context).toContain("Mois affiché dans l'application : Septembre 2026.")
     expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (imprévu)\n')
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (dépense prévue : Box et mobile)')
@@ -134,7 +135,7 @@ describe('contexte du copilote', () => {
       tx('ancient', { date: '2025-09-15', budgetMonth: '2025-09', label: 'Trop vieux' }),
     ]
     // Le mois affiché est septembre, mais on est en octobre : l'historique part du mois en cours.
-    const context = buildChatContext(history, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-10-02')
+    const context = buildChatContext(history, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-10-02').system
     expect(context).toContain('### Septembre 2026 (mois analysé)')
     expect(context).toContain('2026-08-15 sam | BoursoBank | Le Perchoir | -10.00 | Restos et sorties (imprévu) | mcc 5813 · Bars')
     expect(context.indexOf('### Septembre 2026')).toBeLessThan(context.indexOf('### Août 2026'))
@@ -143,13 +144,28 @@ describe('contexte du copilote', () => {
 })
 
 describe('blocs du copilote', () => {
-  it('donne à chaque opération une référence courte, stable et présente dans le contexte', () => {
+  it('numérote les opérations du contexte pour l’outil de sélection', () => {
     expect(txRef('cafe')).toMatch(/^[0-9a-z]{7}$/)
-    expect(txRef('cafe')).toBe(txRef('cafe'))
     expect(new Set(all.map((t) => txRef(t.id))).size).toBe(all.length)
     expect(indexByRef(all).get(txRef('bar'))?.id).toBe('bar')
-    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30')
-    expect(context).toContain(`${txRef('cafe')} | 2026-09-10 jeu | BoursoBank | Café Dupont`)
+    const { system, rows } = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30')
+    const n = rows.findIndex((r) => r.id === 'cafe') + 1
+    expect(system).toContain(`#${n} | 2026-09-10 jeu | BoursoBank | Café Dupont`)
+    expect(rows[n - 1]).toEqual({ id: 'cafe', date: '2026-09-10', label: 'Café Dupont', amount: -4689 })
+  })
+
+  it('compte une sélection à la place du modèle et en fait un bloc stable', () => {
+    const rows = [
+      { id: 'a', date: '2026-09-25', label: 'LE MIROIR', amount: -1750 },
+      { id: 'b', date: '2026-09-22', label: 'ROSA BONHEUR', amount: -1850 },
+      { id: 'c', date: '2026-09-28', label: 'SOLUNA', amount: -800 },
+    ]
+    const summary = summarizeSelection({ title: 'Bars', rows }, [999])
+    expect(summary).toMatchObject({ nombre: 3, total: -44, moyenne: -14.67, numerosInconnus: [999] })
+    expect(summary.parJour).toEqual({ ven: { nombre: 1, total: -17.5 }, mar: { nombre: 1, total: -18.5 }, lun: { nombre: 1, total: -8 } })
+    expect(selectionBlock({ title: 'Bars  de\nseptembre', rows })).toBe(
+      `\n\n\`\`\`operations Bars de septembre\n${[txRef('b'), txRef('a'), txRef('c')].join('\n')}\n\`\`\`\n\n`,
+    )
   })
 
   it('lit les références citées, sans doublon', () => {
@@ -209,5 +225,39 @@ describe('client Gemini', () => {
     const full = await streamChat({ apiKey: 'k', model: 'm', fetch: fetchMock }, { system: 's', messages: [{ role: 'user', text: 'salut' }] }, (d) => deltas.push(d))
     expect(full).toBe('Bonjour Camille')
     expect(deltas).toEqual(['Bon', 'jour', ' Camille'])
+  })
+
+  it("exécute les appels d'outils et renvoie la signature de réflexion avec l'appel", async () => {
+    const sse = (parts: unknown[]) => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts } }] })}\n\n`)
+    const bodies: { contents: { role: string; parts: Record<string, unknown>[] }[]; tools?: unknown }[] = []
+    const replies = [
+      sse([{ functionCall: { name: 'compter', args: { n: [1, 2] } }, thoughtSignature: 'sig' }]),
+      sse([{ text: 'Réflexion', thought: true }, { text: 'Total : 3' }]),
+    ]
+    const fetchMock: typeof fetch = async (_url, init) => {
+      bodies.push(JSON.parse(init!.body as string))
+      return replies.shift()!
+    }
+    const calls: unknown[] = []
+    const full = await streamChat(
+      { apiKey: 'k', model: 'm', fetch: fetchMock },
+      {
+        system: 's',
+        messages: [{ role: 'user', text: 'combien ?' }],
+        tools: [{ name: 'compter', description: 'd', parameters: {} }],
+        onToolCall: (call) => {
+          calls.push(call)
+          return { total: 3 }
+        },
+      },
+      () => {},
+    )
+    expect(full).toBe('Total : 3')
+    expect(calls).toEqual([{ name: 'compter', args: { n: [1, 2] } }])
+    expect(bodies[0].tools).toEqual([{ functionDeclarations: [{ name: 'compter', description: 'd', parameters: {} }] }])
+    expect(bodies[1].contents.slice(1)).toEqual([
+      { role: 'model', parts: [{ functionCall: { name: 'compter', args: { n: [1, 2] } }, thoughtSignature: 'sig' }] },
+      { role: 'user', parts: [{ functionResponse: { name: 'compter', response: { resultat: { total: 3 } } } }] },
+    ])
   })
 })

@@ -1,5 +1,7 @@
 import { v } from 'convex/values'
-import { type ChatMessage, streamChat } from '../src/domain/ai/gemini'
+import type { ChatContext } from '../src/domain/ai/context'
+import { type ChatMessage, streamChat, type ToolCall } from '../src/domain/ai/gemini'
+import { type Selection, SELECTION_TOOL, selectionBlock, summarizeSelection } from '../src/domain/ai/selection'
 import { internal } from './_generated/api'
 import { httpAction, internalMutation, mutation, query } from './_generated/server'
 import { apiKey, models } from './ai'
@@ -82,8 +84,9 @@ export const ask = httpAction(async (ctx, request) => {
       return fail(400, 'Demande invalide.')
     }
 
-    const system = await ctx.runQuery(internal.ai.chatContext, { month, today })
-    if (system === null) return fail(403, 'Accès refusé.')
+    const context: ChatContext | null = await ctx.runQuery(internal.ai.chatContext, { month, today })
+    if (context === null) return fail(403, 'Accès refusé.')
+    const { system, rows } = context
     let key: string
     try {
       key = apiKey()
@@ -99,11 +102,29 @@ export const ask = httpAction(async (ctx, request) => {
     // La réponse part tout de suite ; le flux Gemini y est recopié au fil de l'eau.
     void (async () => {
       let answer = ''
+      const emit = (text: string) => {
+        answer += text
+        void writer.write(encoder.encode(text))
+      }
+      // Sélections faites par le modèle. Une correction (même titre, ou en grande partie les mêmes
+      // opérations) remplace la sélection d'avant : seule la version finale s'affiche.
+      const selections = new Map<string, Selection>()
+      const onToolCall = ({ name, args }: ToolCall) => {
+        if (name !== SELECTION_TOOL.name) return { erreur: `Outil inconnu : ${name}` }
+        const title = typeof args.titre === 'string' && args.titre.trim() ? args.titre.trim() : 'Sélection'
+        const numbers = [...new Set((Array.isArray(args.numeros) ? args.numeros : []).map(Number))]
+        const unknown = numbers.filter((n) => !rows[n - 1])
+        const selection = { title, rows: numbers.flatMap((n) => rows[n - 1] ?? []) }
+        const ids = new Set(selection.rows.map((r) => r.id))
+        for (const [key, previous] of selections) {
+          const shared = previous.rows.filter((r) => ids.has(r.id)).length
+          if (key === title || shared * 2 >= Math.min(previous.rows.length, ids.size)) selections.delete(key)
+        }
+        selections.set(title, selection)
+        return summarizeSelection(selection, unknown)
+      }
       const stream = (model: string) =>
-        streamChat({ apiKey: key, model }, { system, messages }, (delta) => {
-          answer += delta
-          void writer.write(encoder.encode(delta))
-        })
+        streamChat({ apiKey: key, model }, { system, messages, tools: [SELECTION_TOOL], onToolCall }, emit)
       try {
         try {
           await stream(chat)
@@ -111,6 +132,8 @@ export const ask = httpAction(async (ctx, request) => {
           if (answer || chat === classify) throw error
           await stream(classify)
         }
+        // Les opérations retenues s'affichent sous la réponse, d'après les données et non le modèle.
+        for (const selection of selections.values()) if (selection.rows.length) emit(selectionBlock(selection))
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await writer.write(encoder.encode(answer ? `\n\n[${message}]` : message))

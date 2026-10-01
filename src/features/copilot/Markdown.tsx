@@ -23,7 +23,7 @@ function inline(text: string): ReactNode[] {
 }
 
 type Block =
-  | { kind: 'fence'; lang: string; body: string[]; closed: boolean }
+  | { kind: 'fence'; lang: string; info: string; body: string[]; closed: boolean }
   | { kind: 'heading'; text: string }
   | { kind: 'list'; ordered: boolean; items: string[] }
   | { kind: 'paragraph'; lines: string[] }
@@ -35,14 +35,14 @@ function blocks(text: string): Block[] {
   const result: Block[] = []
   for (const line of text.split('\n')) {
     const last = result.at(-1)
-    const fence = /^\s*```\s*([\w-]*)\s*$/.exec(line)
+    const fence = /^\s*```\s*([\w-]*)(?:\s+(.*?))?\s*$/.exec(line)
     if (last?.kind === 'fence' && !last.closed) {
-      if (fence && !fence[1]) last.closed = true
+      if (fence && !fence[1] && !fence[2]) last.closed = true
       else last.body.push(line)
       continue
     }
     if (fence) {
-      result.push({ kind: 'fence', lang: fence[1].toLowerCase(), body: [], closed: false })
+      result.push({ kind: 'fence', lang: fence[1].toLowerCase(), info: fence[2] ?? '', body: [], closed: false })
       continue
     }
     const heading = /^#{1,6}\s+(.*)$/.exec(line)
@@ -69,8 +69,11 @@ function blocks(text: string): Block[] {
   return result.filter((b) => b.kind !== 'paragraph' || b.lines.length > 0)
 }
 
-/** Bloc ``` : `closed` est faux tant que la réponse est en train d'arriver. */
-export type FenceRenderer = (lang: string, body: string, closed: boolean) => ReactNode
+/**
+ * Bloc ``` : `info` est le texte qui suit le langage sur la ligne d'ouverture ;
+ * `closed` est faux tant que la réponse est en train d'arriver.
+ */
+export type FenceRenderer = (lang: string, body: string, closed: boolean, info: string) => ReactNode
 
 /**
  * Rendu du Markdown léger produit par le copilote, sans passer par du HTML brut.
@@ -84,7 +87,7 @@ export function Markdown({ text, renderFence }: { text: string; renderFence?: Fe
           const body = block.body.join('\n')
           return (
             <div key={i}>
-              {renderFence?.(block.lang, body, block.closed) ?? (
+              {renderFence?.(block.lang, body, block.closed, block.info) ?? (
                 <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs">{body}</pre>
               )}
             </div>
