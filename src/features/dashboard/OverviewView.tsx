@@ -216,7 +216,10 @@ export function OverviewView({
               {cushion.cumulative === null ? (
                 <span className="text-muted-foreground">dès {startLabel}</span>
               ) : (
-                <Amount cents={cushion.cumulative} className={cn('text-sm', cushion.cumulative < 0 && 'text-loss')} />
+                <Amount
+                  cents={cushion.cumulative + margin}
+                  className={cn('text-sm', cushion.cumulative + margin < 0 && 'text-loss')}
+                />
               )}
             </div>
           </Card>

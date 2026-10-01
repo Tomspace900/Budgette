@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeMonth } from './budget'
+import { computeBase, computeMonth } from './budget'
 import { BOURSO, LIVRET, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { reconcile } from './reconcile'
@@ -123,6 +123,16 @@ describe('rapprochement et budget', () => {
     expect(s.cushion.left).toBe(b.cushion.left)
     expect(s.lines).toEqual(b.lines.map((l) => ({ ...l, transactions: expect.any(Array) })))
     expect(s.envelope.parts.map((p) => p.actual)).toEqual(b.envelope.parts.map((p) => p.actual))
+  })
+
+  it('la marge cumulée ne compte que les mois précédents', () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, startMonth: '2026-02' }
+    expect(computeMonth(all, '2026-02', settings, new Set()).cushion.cumulative).toBe(0)
+    // Mars en cours n'y entre pas : son budget quotidien pas encore dépensé n'est pas un gain.
+    expect(computeMonth(all, '2026-03', settings, new Set()).cushion.cumulative).toBe(
+      computeBase(all, '2026-02', settings, new Set()).cushion.left,
+    )
+    expect(computeMonth(all, '2026-01', settings, new Set()).cushion.cumulative).toBeNull()
   })
 
   it('anticipe ce qui doit encore passer ce mois-ci', () => {
