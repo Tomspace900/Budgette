@@ -6,7 +6,7 @@ export interface MonthSpending {
   month: string
   /** Dépenses nettes du mois, toutes catégories, hors dépenses exceptionnelles (positif). */
   spent: number
-  /** Budget de dépenses : dépenses prévues plus budget carte. */
+  /** Budget de dépenses : dépenses prévues plus budget quotidien. */
   budget: number
 }
 
