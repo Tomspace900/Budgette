@@ -22,16 +22,25 @@ interface TransactionsViewProps {
   onQuery: (query: string) => void
   /** Gemini est configuré : le classement automatique est proposé. */
   geminiAvailable: boolean
+  /** Filtre « À classer », tenu par l'application pour que l'Aperçu puisse l'activer. */
+  toClassify: boolean
+  onToClassify: (on: boolean) => void
 }
 
-export function TransactionsView({ month, query, onQuery, geminiAvailable }: TransactionsViewProps) {
+export function TransactionsView({
+  month,
+  query,
+  onQuery,
+  geminiAvailable,
+  toClassify,
+  onToClassify,
+}: TransactionsViewProps) {
   const transactions = useLedger((s) => s.transactions)
   const settings = useSettings()
   const [account, setAccount] = useState<AccountId | 'all'>('all')
   const [categoryId, setCategoryId] = useState('all')
   // Les virements entre ses propres comptes ne sont ni des dépenses ni des revenus : masqués d'office.
   const [hideInternal, setHideInternal] = useState(true)
-  const [toClassify, setToClassify] = useState(false)
   const [onlyExceptional, setOnlyExceptional] = useState(false)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const reviewing = useAi((s) => s.suggestions.length > 0)
@@ -117,7 +126,7 @@ export function TransactionsView({ month, query, onQuery, geminiAvailable }: Tra
           ]}
         />
         {!searching && unclassified.size > 0 && (
-          <Chip active={toClassify} onClick={() => setToClassify((v) => !v)}>
+          <Chip active={toClassify} onClick={() => onToClassify(!toClassify)}>
             <Sparkles className="size-3 text-ai" aria-hidden />À classer ·{' '}
             <span className="num">{unclassified.size}</span>
           </Chip>

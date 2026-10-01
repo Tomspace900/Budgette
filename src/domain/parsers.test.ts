@@ -97,6 +97,32 @@ describe('rapprochement et budget', () => {
     expect(b.cushion.target).toBe(250000 - 80000 - 3000 - 25000 - 40000 - 30000)
     expect(b.cushion.left).toBe(250000 - 80000 - 2999 - 30000 - 25000 - 640)
     expect(b.cushion.unplanned).toHaveLength(2)
+    // Tout ce qui était prévu est passé ce mois-ci : rien n'est plus attendu.
+    expect(b.cushion.toCome).toEqual([])
+    expect(b.cushion.salaryToCome).toBe(0)
+    expect(b.cushion.projected).toBe(b.cushion.left)
+  })
+
+  it('anticipe ce qui doit encore passer sur le compte courant', () => {
+    const settings: Settings = {
+      ...DEFAULT_SETTINGS,
+      targetHistory: [
+        {
+          from: '2026-01',
+          targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, lines: { rent: 80000, gas: 6000 } },
+        },
+      ],
+    }
+    // Un mois sans aucune opération : tout reste à venir, salaire compris.
+    const b = computeMonth(all, '2026-04', settings, new Set())
+    expect(b.cushion.salaryToCome).toBe(250000)
+    expect(b.cushion.toCome).toEqual([
+      { id: 'rent', name: expect.any(String), amount: 80000 },
+      { id: 'gas', name: expect.any(String), amount: 6000 },
+      { id: 'toTradeRepublic', name: 'Virement vers Trade Republic', amount: 70000 },
+    ])
+    // On retombe sur la marge prévue au budget.
+    expect(b.cushion.projected).toBe(b.cushion.target)
   })
 
   it('une dépense exceptionnelle garde sa catégorie mais sort du budget du mois', () => {

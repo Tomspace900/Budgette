@@ -72,6 +72,7 @@ export default function App() {
   const [dragging, setDragging] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [txQuery, setTxQuery] = useState('')
+  const [toClassify, setToClassify] = useState(false)
   const discreet = useUi((s) => s.discreet)
   const toggleDiscreet = useUi((s) => s.toggleDiscreet)
   const filePicker = useRef<HTMLInputElement>(null)
@@ -280,10 +281,27 @@ export default function App() {
           {welcome && <MobileWelcome onPick={() => filePicker.current?.click()} />}
           {current === 'import' && !welcome && <ImportView failures={failures} onFiles={handleFiles} />}
           {current === 'overview' && month && (
-            <OverviewView month={month} months={months} onSelectMonth={setSelectedMonth} />
+            <OverviewView
+              month={month}
+              months={months}
+              onSelectMonth={setSelectedMonth}
+              onImport={isDesktop ? () => filePicker.current?.click() : undefined}
+              onReview={() => {
+                setTxQuery('')
+                setToClassify(true)
+                setView('transactions')
+              }}
+            />
           )}
           {current === 'transactions' && month && (
-            <TransactionsView month={month} query={txQuery} onQuery={setTxQuery} geminiAvailable={geminiAvailable} />
+            <TransactionsView
+              month={month}
+              query={txQuery}
+              onQuery={setTxQuery}
+              geminiAvailable={geminiAvailable}
+              toClassify={toClassify}
+              onToClassify={setToClassify}
+            />
           )}
           {current === 'savings' && latestMonth && <SavingsView month={latestMonth} />}
           {current === 'settings' && !empty && <SettingsView />}
