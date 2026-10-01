@@ -154,7 +154,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
 
       {canFlag && (
         <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border px-3 py-2.5">
-          <span className="text-sm">Dépense exceptionnelle</span>
+          <span className="text-sm">Exceptionnelle, lissée sur 12 mois</span>
           <input
             type="checkbox"
             checked={exceptional}

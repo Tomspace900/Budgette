@@ -53,9 +53,11 @@ partir du 25 finance le mois suivant.
    « Salaire fixe » ou « Revenus du travail »), Intérêts, Investissement (PEA, ordres, Saveback),
    Épargne (Livret A).
 2. Sinon, dans l'ordre : le choix manuel, puis la première règle qui correspond (marchand
-   mémorisé, ou libellé qui contient un texte), puis « Divers ».
-3. Une opération en « Divers » sans règle est « à classer » : Gemini la classe mois par mois,
-   marchand par marchand, et la validation mémorise le marchand en règle.
+   mémorisé, ou libellé qui contient un texte), puis la catégorie de repli : « Divers » pour une
+   dépense, « Autres revenus » pour une rentrée d'argent (la catégorie de revenu de ce nom, à
+   défaut « Divers »).
+3. Une opération qu'aucun choix ni règle ne classe est « à classer » : Gemini la classe mois par
+   mois, marchand par marchand, et la validation mémorise le marchand en règle.
 
 Une catégorie créée par l'utilisateur a une **nature** : dépense (par défaut) ou revenu
 (« Cadeaux reçus », « Autres revenus »…). Une opération positive dans une catégorie de dépense
@@ -82,20 +84,25 @@ cible par an, lissée : la marge lui réserve 1/12 chaque mois, y compris le moi
 **réserve** cumule ces parts depuis le premier mois où elle a une cible (pas avant le premier
 mois suivi ni avant les relevés), moins ce qui lui a été payé ; négative, c'est une avance que
 les mois suivants rattrapent. Passer une dépense de mensuelle à annuelle multiplie ses cibles
-par 12 (et l'inverse les divise) : sa part mensuelle ne change pas. Une dépense **exceptionnelle** garde sa catégorie (comptée et signalée dans
-« Dépenses par catégorie ») mais sort du budget et de la marge ; elle compte dans l'épargne
-réelle. Les autres revenus n'entrent ni dans le budget ni dans la marge : ce sont des bonus,
+par 12 (et l'inverse les divise) : sa part mensuelle ne change pas.
+
+Une dépense **exceptionnelle** est **lissée sur 12 mois** : elle garde sa catégorie (comptée et
+signalée dans « Dépenses par catégorie »), sort du budget quotidien et des dépenses prévues, et
+pèse sur la marge pour 1/12 de son montant pendant douze mois, du mois où elle passe aux onze
+suivants (parts arrondies au centime, leur somme fait le montant). Elle compte au réel dans
+l'épargne réelle du mois où elle passe. Les autres revenus n'entrent ni dans le budget ni dans la marge : ce sont des bonus,
 comptés dans l'épargne réelle.
 
 Les cibles sont datées : une modification vaut à partir d'un mois et ne réécrit pas les
-précédents.
+précédents. Dans Réglages → Budget, une modification s'enregistre aussitôt, à partir du mois
+choisi ; l'effet sur la marge et le PEA s'affiche sous la soustraction.
 
 ### Marge
 
 - **Cible** : salaire − dépenses prévues mensuelles − 1/12 des annuelles − budget quotidien −
   Livret A − PEA, toutes cibles.
 - **Réelle** : salaire reçu − dépenses prévues mensuelles réelles − 1/12 des annuelles − budget
-  quotidien réel − cibles Livret A et PEA. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
+  quotidien réel − 1/12 des exceptionnelles des douze derniers mois − cibles Livret A et PEA. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
   ressent. L'épargne est comptée à sa cible : puiser dans le livret pour dépenser ne regonfle pas
   la marge, la dépense se voit dans le budget quotidien.
 - **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le

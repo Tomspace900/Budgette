@@ -13,13 +13,11 @@ codée.
 | Q3 | Où part mon argent, qu'est-ce qui dérape par rapport à d'habitude ? | Dépenses par catégorie et moyenne |
 | Q4 | Combien j'ai réellement mis de côté ce mois-ci, et cette année ? | Épargne réelle, taux, depuis janvier |
 | Q5 | Mes dépenses annuelles sont-elles couvertes ? | Réserve de chaque dépense annuelle |
-| Q6 | Combien m'ont coûté les exceptionnelles cette année ? | Total et liste depuis janvier |
+| Q6 | Combien m'ont coûté les exceptionnelles cette année ? | Total et liste depuis janvier ; lissées sur 12 mois dans la marge |
 | Q7 | Où en est mon épargne (Livret A, PEA) ? | Écran Épargne |
 
 ## Questions ouvertes
 
-- Une enveloppe annuelle pour les exceptionnelles (« je m'autorise 3 000 € par an »), maintenant
-  que leur total de l'année est visible.
 - « Hors courses » vise le plaisir (bars, restos, loisirs, culture) mais contient aussi des
   dépenses contraintes qui ne sont pas des dépenses prévues (santé, transports ponctuels). Si la
   part plaisir doit être mesurée seule, il faudra dire, catégorie par catégorie, ce qui est

@@ -49,7 +49,7 @@ describe('classification', () => {
 
   it('une dépense exceptionnelle garde sa catégorie dans le contexte du copilote', () => {
     const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(['bouygues']), '2026-09-30').system
-    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (exceptionnel, hors budget)')
+    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (exceptionnelle, lissée sur 12 mois)')
   })
 
   it('soumet chaque marchand une fois, avec ses indices et les marchands déjà classés', () => {

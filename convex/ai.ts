@@ -11,7 +11,7 @@ import {
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
-import { DEFAULT_SETTINGS, isRetiredRule, merchantKey, type Settings } from '../src/domain/settings'
+import { DEFAULT_SETTINGS, fallbackCategory, isRetiredRule, merchantKey, type Settings } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api, internal } from './_generated/api'
 import { action, internalQuery, query, type QueryCtx } from './_generated/server'
@@ -150,7 +150,14 @@ export const classify = action({
       found.push(...parseClassification(raw, batch, settings, allowNewCategories))
     }
     const merchant = new Map(candidates.map((t) => [t.id, merchantKey(t.label)]))
-    return { suggestions: dropRareNewCategories(found, (id) => merchant.get(id)!) }
+    const byId = new Map(candidates.map((t) => [t.id, t]))
+    return {
+      suggestions: dropRareNewCategories(
+        found,
+        (id) => merchant.get(id)!,
+        (id) => fallbackCategory(byId.get(id)!, settings),
+      ),
+    }
   },
 })
 

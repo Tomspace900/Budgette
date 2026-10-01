@@ -63,8 +63,22 @@ describe('autres revenus et épargne réelle', () => {
     expect(b.lines.find((l) => l.id === 'livret')!.actual).toBe(0)
   })
 
-  it('la marge suit le salaire réel, sans les bonus ni les exceptionnelles', () => {
-    expect(b.cushion.left).toBe(260000 - 14500 - 10000 - 20000)
+  it('la marge suit le salaire réel, sans les bonus, et lisse les exceptionnelles sur 12 mois', () => {
+    expect(b.cushion.left).toBe(260000 - 14500 - 90000 / 12 - 10000 - 20000)
+  })
+
+  it('une exceptionnelle pèse 1/12 par mois pendant douze mois, pour son montant exact', () => {
+    const odd = [tx('velo', { amount: -100001, budgetMonth: '2026-03' })]
+    const months = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 1 + i, 1))
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+    })
+    const charges = months.map((m) => computeMonth(odd, m, settings, new Set(['velo'])).cushion.smoothed.charge)
+    // Rien avant mars, douze parts de mars à février, plus rien ensuite.
+    expect(charges[0]).toBe(0)
+    expect(charges.slice(1, 13).every((c) => c === 8333 || c === 8334)).toBe(true)
+    expect(charges.slice(1, 13).reduce((s, c) => s + c, 0)).toBe(100001)
+    expect(charges[13]).toBe(0)
   })
 
   it("l'épargne réelle compte tous les revenus et toutes les dépenses", () => {

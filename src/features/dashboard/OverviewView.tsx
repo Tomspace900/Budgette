@@ -202,6 +202,16 @@ export function OverviewView({
                 <Amount cents={cushion.yearlyReserved} />
               </p>
             )}
+            {cushion.smoothed.charge !== 0 && (
+              <RowButton onClick={() => openDrill('Exceptionnelles lissées', cushion.smoothed.transactions)}>
+                <span>
+                  <span className="num">{cushion.smoothed.transactions.length}</span> exceptionnelle
+                  {cushion.smoothed.transactions.length > 1 ? 's' : ''} lissée
+                  {cushion.smoothed.transactions.length > 1 ? 's' : ''}, part du mois
+                </span>
+                <Amount cents={-cushion.smoothed.charge} sign />
+              </RowButton>
+            )}
 
             {margin < 0 && (
               <p className="flex items-start gap-2 text-xs text-loss">
@@ -243,7 +253,7 @@ export function OverviewView({
                 )}
                 {b.exceptional.transactions.length > 0 && (
                   <RowButton onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
-                    <span>dont exceptionnelles, hors budget</span>
+                    <span>dont exceptionnelles</span>
                     <Amount cents={b.exceptional.total} sign tone="muted" />
                   </RowButton>
                 )}

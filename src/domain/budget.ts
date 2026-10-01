@@ -66,6 +66,11 @@ export interface MonthBudget {
     toCome: { id: string; name: string; amount: number }[]
     /** Part de la marge réservée ce mois-ci aux dépenses prévues annuelles. */
     yearlyReserved: number
+    /**
+     * Dépenses exceptionnelles des douze derniers mois, mois affiché compris : chacune pèse sur la
+     * marge pour 1/12 de son montant pendant douze mois, à partir du mois où elle passe.
+     */
+    smoothed: { charge: number; transactions: Transaction[] }
     /** Salaire attendu mais pas encore arrivé (0 s'il est là). */
     salaryToCome: number
     /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
@@ -156,6 +161,41 @@ export function computeMonth(
     l.yearly ? { ...l, yearly: { ...l.yearly, reserve: yearlyReserve(transactions, l.id, month, settings, exceptionalIds) } } : l,
   )
   return { ...base, lines, cushion: { ...base.cushion, cumulative }, realSavings: { ...base.realSavings, year } }
+}
+
+/**
+ * Part du mois des dépenses exceptionnelles lissées : une dépense passée au mois `m` pèse sur les
+ * douze mois de `m` à `m + 11`. Les parts sont arrondies de sorte que leur somme fasse le montant.
+ */
+function smoothedExceptional(
+  transactions: Transaction[],
+  month: string,
+  settings: Settings,
+  exceptionalIds: ReadonlySet<string>,
+): MonthBudget['cushion']['smoothed'] {
+  if (exceptionalIds.size === 0) return { charge: 0, transactions: [] }
+  const first = shiftMonth(month, -11)
+  const list = transactions.filter(
+    (t) =>
+      exceptionalIds.has(t.id) &&
+      t.budgetMonth >= first &&
+      t.budgetMonth <= month &&
+      isClassifiable(t) &&
+      !isOtherIncome(t, settings),
+  )
+  let charge = 0
+  for (const t of list) {
+    const k = monthsBetween(t.budgetMonth, month)
+    const spent = -t.amount
+    charge += Math.round((spent * (k + 1)) / 12) - Math.round((spent * k) / 12)
+  }
+  return { charge, transactions: list }
+}
+
+function monthsBetween(from: string, to: string): number {
+  const [fy, fm] = from.split('-').map(Number)
+  const [ty, tm] = to.split('-').map(Number)
+  return (ty - fy) * 12 + (tm - fm)
 }
 
 /**
@@ -258,7 +298,9 @@ export function computeBase(
   const yearlyReserved = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : 0), 0)
   const plannedCharge = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : l.actual), 0)
   const spent = spentOf(daily)
-  const cushionLeft = sum(salary) - plannedCharge - spent - targets.livretProvision - targets.dca
+  const smoothed = smoothedExceptional(transactions, month, settings, exceptionalIds)
+  const cushionLeft =
+    sum(salary) - plannedCharge - spent - smoothed.charge - targets.livretProvision - targets.dca
 
   // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
   // diffère un peu : seules celles qui n'ont rien vu passer restent attendues.
@@ -287,6 +329,7 @@ export function computeBase(
       target: cushionTarget(settings, targets),
       left: cushionLeft,
       yearlyReserved,
+      smoothed,
       toCome,
       salaryToCome,
       projected,

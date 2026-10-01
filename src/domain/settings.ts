@@ -122,6 +122,8 @@ export const NOT_PLANNED = ''
 export const GROCERIES = 'daily'
 /** Catégorie de repli quand rien ne classe l'opération. */
 export const FALLBACK = 'misc'
+/** Catégorie de repli d'une rentrée d'argent que rien ne classe. */
+export const OTHER_INCOME = 'otherIncome'
 
 /** Catégories système : déduites de l'opération (compte, rapprochement, salaire), jamais choisies. */
 export const SALARY = 'salary'
@@ -218,7 +220,7 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'giftsOut', name: 'Cadeaux offerts' },
     { id: FALLBACK, name: 'Divers', builtin: true },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
-    { id: 'otherIncome', name: 'Autres revenus', nature: 'income' },
+    { id: OTHER_INCOME, name: 'Autres revenus', nature: 'income' },
     ...SYSTEM_CATEGORIES,
   ],
   planned: [
@@ -298,8 +300,21 @@ export interface Resolution {
 }
 
 /**
+ * Repli d'une opération que rien ne classe : « Divers » pour une dépense ; pour une rentrée
+ * d'argent, la catégorie de revenu « Autres revenus » (celle d'une base vierge, ou une catégorie
+ * de revenu créée sous ce nom), à défaut « Divers ».
+ */
+export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categories'>): string {
+  if (t.amount <= 0) return FALLBACK
+  const income = settings.categories.filter((c) => c.nature === 'income')
+  const named = (c: Category) => c.name.trim().toLowerCase() === 'autres revenus'
+  return (income.find((c) => c.id === OTHER_INCOME) ?? income.find(named))?.id ?? FALLBACK
+}
+
+/**
  * Catégorie d'une opération : catégorie système, sinon choix manuel, puis première règle, puis
- * « Divers ». Le rattachement à une dépense prévue se résout à part, selon le même ordre.
+ * la catégorie de repli. Le rattachement à une dépense prévue se résout à part, selon le même
+ * ordre.
  */
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
   const system = systemCategory(t)
@@ -315,7 +330,7 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
   if (usable(manual)) return { categoryId: manual, ...withPlanned, source: 'manual' }
   const rule = settings.rules.find((r) => usable(r.categoryId) && matchesRule(t, r))
   if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }
-  return { categoryId: FALLBACK, ...withPlanned, source: 'default' }
+  return { categoryId: fallbackCategory(t, settings), ...withPlanned, source: 'default' }
 }
 
 /** Rattachement à une dépense prévue, quel que soit le compte qui a payé. */
