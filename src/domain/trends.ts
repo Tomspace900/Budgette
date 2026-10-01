@@ -1,4 +1,4 @@
-import { computeMonth } from './budget'
+import { computeBase } from './budget'
 import type { Settings } from './settings'
 import type { AccountId, Transaction } from './types'
 
@@ -21,7 +21,7 @@ export function monthlySpending(
   exceptionalIds: ReadonlySet<string>,
 ): MonthSpending[] {
   return months.map((month) => {
-    const b = computeMonth(transactions, month, settings, exceptionalIds)
+    const b = computeBase(transactions, month, settings, exceptionalIds)
     const spent = b.categories.reduce((s, c) => s + c.actual - (c.exceptional ?? 0), 0)
     const budget = b.lines.filter((l) => l.group === 'expense').reduce((s, l) => s + l.target, 0)
     return { month, spent, budget }
@@ -43,7 +43,7 @@ export function categoryAverages(
   const previous = months.filter((m) => m < month).slice(-count)
   const totals = new Map<string, number>()
   for (const m of previous) {
-    for (const c of computeMonth(transactions, m, settings, exceptionalIds).categories) {
+    for (const c of computeBase(transactions, m, settings, exceptionalIds).categories) {
       totals.set(c.id, (totals.get(c.id) ?? 0) + c.actual - (c.exceptional ?? 0))
     }
   }

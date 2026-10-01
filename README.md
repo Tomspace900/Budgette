@@ -63,7 +63,7 @@ ne doivent pas écrire en production. Pour vérifier une branche, `pnpm dev` pui
 | `SITE_URL` | Adresse du front. Les clés d'accès et la route de l'assistante y sont liées. |
 | `JWT_PRIVATE_KEY`, `JWKS` | Clés de session de Convex Auth. |
 | `GEMINI_API_KEY` | Clé Google AI Studio, gardée côté serveur. |
-| `GEMINI_CHAT_MODEL`, `GEMINI_CLASSIFY_MODEL` | Facultatives, pour changer de modèle. |
+| `GEMINI_CHAT_MODEL`, `GEMINI_CLASSIFY_MODEL`, `GEMINI_FALLBACK_MODEL` | Facultatives, pour changer de modèle (le classement prend par défaut celui de la discussion ; le modèle de secours sert quand la discussion est saturée). |
 | `GEMINI_CHAT_THINKING` | Facultative : niveau de réflexion de l'assistante (`minimal`, `low`, `medium`, `high` par défaut). |
 
 Changer de nom de domaine demande de mettre à jour `SITE_URL` et de recréer les clés d'accès

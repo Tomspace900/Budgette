@@ -3,6 +3,7 @@ import {
   type Category,
   DEFAULT_SETTINGS,
   FALLBACK,
+  isRetiredRule,
   merchantKey,
   type PlannedExpense,
   type Rule,
@@ -175,7 +176,15 @@ let pushTimer: ReturnType<typeof setTimeout> | undefined
 let pushing = false
 let latestRemote: SyncedSettings | null = null
 
-/** D'anciens réglages peuvent contenir deux règles de même identifiant : on les distingue. */
+/**
+ * Remise au propre des réglages reçus : règles d'enseignes retirées de l'application, identifiants
+ * de règles en double (d'anciens réglages en contiennent).
+ */
+function cleaned(settings: SyncedSettings): SyncedSettings {
+  const rules = settings.rules.filter((rule) => !isRetiredRule(rule))
+  return withUniqueRuleIds(rules.length === settings.rules.length ? settings : { ...settings, rules })
+}
+
 function withUniqueRuleIds(settings: SyncedSettings): SyncedSettings {
   const seen = new Map<string, number>()
   let changed = false
@@ -190,9 +199,13 @@ function withUniqueRuleIds(settings: SyncedSettings): SyncedSettings {
 }
 
 function applyLatestRemote(): void {
+  const remote = latestRemote ?? syncedPart(DEFAULT_SETTINGS)
+  const next = cleaned(remote)
   applyingRemote = true
-  useSettings.setState(withUniqueRuleIds(latestRemote ?? syncedPart(DEFAULT_SETTINGS)))
+  useSettings.setState(next)
   applyingRemote = false
+  // Des réglages enregistrés remis au propre sont réenregistrés tels quels, une fois.
+  if (latestRemote && next !== remote) schedulePush()
 }
 
 /** Reçoit les réglages du serveur ; `null` signifie qu'aucun n'a encore été enregistré. */
@@ -224,10 +237,13 @@ useSettings.subscribe((state, previous) => {
   const before = syncedPart(previous)
   const after = syncedPart(state)
   const changed = (Object.keys(after) as (keyof SyncedSettings)[]).some((key) => after[key] !== before[key])
-  if (!changed) return
+  if (changed) schedulePush()
+})
+
+function schedulePush(): void {
   clearTimeout(pushTimer)
   pushTimer = setTimeout(() => void push(), PUSH_DELAY_MS)
-})
+}
 
 /**
  * Mémorise le classement validé d'un marchand : une règle « marchand exact », visible et
