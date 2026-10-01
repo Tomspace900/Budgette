@@ -227,6 +227,20 @@ describe('client Gemini', () => {
     expect(deltas).toEqual(['Bon', 'jour', ' Camille'])
   })
 
+  it('demande le niveau de réflexion, et s’en passe si le modèle le refuse', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const fetchMock: typeof fetch = async (_url, init) => {
+      const body = JSON.parse(init!.body as string)
+      bodies.push(body)
+      if (body.generationConfig) return new Response(JSON.stringify({ error: { message: 'thinking_level is not supported' } }), { status: 400 })
+      return new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })}\n\n`)
+    }
+    const full = await streamChat({ apiKey: 'k', model: 'm', thinking: 'high', fetch: fetchMock }, { system: 's', messages: [{ role: 'user', text: 'q' }] }, () => {})
+    expect(full).toBe('ok')
+    expect(bodies[0].generationConfig).toEqual({ thinkingConfig: { thinkingLevel: 'high' } })
+    expect(bodies[1]).not.toHaveProperty('generationConfig')
+  })
+
   it("exécute les appels d'outils et renvoie la signature de réflexion avec l'appel", async () => {
     const sse = (parts: unknown[]) => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts } }] })}\n\n`)
     const bodies: { contents: { role: string; parts: Record<string, unknown>[] }[]; tools?: unknown }[] = []
@@ -253,6 +267,7 @@ describe('client Gemini', () => {
       () => {},
     )
     expect(full).toBe('Total : 3')
+    expect(bodies[0]).not.toHaveProperty('generationConfig')
     expect(calls).toEqual([{ name: 'compter', args: { n: [1, 2] } }])
     expect(bodies[0].tools).toEqual([{ functionDeclarations: [{ name: 'compter', description: 'd', parameters: {} }] }])
     expect(bodies[1].contents.slice(1)).toEqual([

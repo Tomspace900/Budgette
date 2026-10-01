@@ -4,7 +4,7 @@ import { type ChatMessage, streamChat, type ToolCall } from '../src/domain/ai/ge
 import { type Selection, SELECTION_TOOL, selectionBlock, summarizeSelection } from '../src/domain/ai/selection'
 import { internal } from './_generated/api'
 import { httpAction, internalMutation, mutation, query } from './_generated/server'
-import { apiKey, models } from './ai'
+import { apiKey, chatThinking, models } from './ai'
 import { allowedOrigins, requireOwner } from './lib'
 
 const role = v.union(v.literal('user'), v.literal('model'))
@@ -124,7 +124,7 @@ export const ask = httpAction(async (ctx, request) => {
         return summarizeSelection(selection, unknown)
       }
       const stream = (model: string) =>
-        streamChat({ apiKey: key, model }, { system, messages, tools: [SELECTION_TOOL], onToolCall }, emit)
+        streamChat({ apiKey: key, model, thinking: chatThinking() }, { system, messages, tools: [SELECTION_TOOL], onToolCall }, emit)
       try {
         try {
           await stream(chat)
