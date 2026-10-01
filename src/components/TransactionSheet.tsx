@@ -53,8 +53,8 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const resolution = resolveCategory(t, settings)
   const internal = t.flow === 'internal'
   const system = resolution.source === 'system'
-  // Seules les opérations réelles du compte courant pèsent sur la marge.
-  const canFlag = t.account === 'bourso' && !system
+  // Toute dépense réelle pèse sur le budget, quel que soit le compte qui l'a payée.
+  const canFlag = !system
   const plannedManual = settings.plannedLinks[t.id] !== undefined
   const category = settings.categories.find((c) => c.id === resolution.categoryId)
 
@@ -121,7 +121,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
         )}
       </section>
 
-      {t.account === 'bourso' && !system && (
+      {!system && (
         <section className="space-y-2">
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
             Dépense prévue
@@ -133,7 +133,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             onChange={relink}
             className="h-10 w-full"
             options={[
-              { value: NOT_PLANNED, label: 'Aucune : imprévue', icon: plannedIcon },
+              { value: NOT_PLANNED, label: 'Aucune : budget quotidien', icon: plannedIcon },
               ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
               ...(plannedManual ? [backToRules] : []),
             ]}

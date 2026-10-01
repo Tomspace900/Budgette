@@ -84,7 +84,7 @@ export function buildChatContext(
     const planned = settings.planned.find((p) => p.id === resolution.plannedId)
     if (exceptionalIds.has(t.id)) return `${category} (exceptionnel, hors budget)`
     if (planned) return `${category} (dépense prévue : ${planned.name})`
-    return t.account === 'bourso' ? `${category} (imprévu)` : category
+    return `${category} (budget quotidien)`
   }
   // Indices laissés au modèle pour reconnaître le type de commerce.
   const hintsOf = (t: Transaction) =>
@@ -117,7 +117,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : le salaire arrive sur BoursoBank. En début de mois partent les dépenses prévues (loyer, abonnements…), une épargne vers le Livret A, le budget quotidien (courses et le reste) viré vers la carte Trade Republic, et un investissement vers le PEA. Le budget quotidien compte toutes les dépenses ni prévues ni exceptionnelles, quel que soit le compte qui paie. Ce qui reste sur BoursoBank est la « marge » : tout débit imprévu sur BoursoBank l'entame, même quand il compte aussi dans le budget quotidien.
+Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles), une épargne vers le Livret A et un investissement vers le PEA. Ce qui reste est la « marge » : tout dépassement l'entame. Les dépenses exceptionnelles sont hors budget.
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 
@@ -132,7 +132,7 @@ ${b.categories.map((c) => `- ${c.name} : ${euros(c.actual)}`).join('\n')}
 Budget quotidien : ${euros(b.envelope.spent)} dépensés sur ${euros(b.envelope.target)}, reste ${euros(b.envelope.left)}.
 ${b.envelope.parts.map((p) => `- ${p.name} : ${euros(p.actual)} / ${euros(p.target)}`).join('\n')}
 
-Marge BoursoBank : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Imprévus nets : ${euros(b.cushion.unplannedNet)} sur ${b.cushion.unplanned.length} opérations. Exceptionnel hors budget : ${euros(b.exceptional.total)}.
+Marge : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Exceptionnel hors budget : ${euros(b.exceptional.total)}.
 Livret A : net du mois ${euros(b.livret.net)}, matelas sanctuarisé ${euros(settings.livretFloor)}.
 Tranches Livret A vers PEA : ${b.tranches.map((t) => `${t.label} ${t.month} ${t.done ? 'faite' : 'à faire'}`).join(', ')}.
 

@@ -61,7 +61,8 @@ describe('classification', () => {
     expect(prompt).toContain('"montants":[-46.89,-3.2]')
     expect(prompt).toContain('"banque":"Loisirs > Restaurants, bars"')
     expect(prompt).toContain('"mcc":"7399"')
-    expect(prompt).toContain('"compte":"Trade Republic","type":"Carte"')
+    expect(prompt).toContain('"type":"Carte"')
+    expect(prompt).not.toContain('Trade Republic')
 
     const raw = [{ ref: 'm0', category: 'outings', reason: 'Café' }]
     expect(parseClassification(raw, [all[0], all[2], again], settings, false).map((s) => [s.transactionId, s.categoryId])).toEqual([
@@ -163,7 +164,7 @@ describe('contexte du copilote', () => {
   it("résume l'état du mois et liste les opérations avec leur catégorie", () => {
     const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30').system
     expect(context).toContain("Mois affiché dans l'application : Septembre 2026.")
-    expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (imprévu)\n')
+    expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (budget quotidien)\n')
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (dépense prévue : Box et mobile)')
     expect(context).toContain('- Divers : 66.89')
     expect(context).toContain('| Virement interne')
@@ -180,7 +181,7 @@ describe('contexte du copilote', () => {
     const settings = { ...DEFAULT_SETTINGS, assignments: { older: 'outings' } }
     const context = buildChatContext(history, '2026-09', settings, new Set(), '2026-10-02').system
     expect(context).toContain('### Septembre 2026 (mois analysé)')
-    expect(context).toContain('2026-08-15 sam | BoursoBank | Le Perchoir | -10.00 | Restos et sorties (imprévu) | mcc 5813 · Bars')
+    expect(context).toContain('2026-08-15 sam | BoursoBank | Le Perchoir | -10.00 | Restos et sorties (budget quotidien) | mcc 5813 · Bars')
     expect(context.indexOf('### Septembre 2026')).toBeLessThan(context.indexOf('### Août 2026'))
     expect(context).not.toContain('Trop vieux')
   })

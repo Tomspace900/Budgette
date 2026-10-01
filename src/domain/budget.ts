@@ -22,7 +22,7 @@ interface Tranche {
 
 export interface MonthBudget {
   month: string
-  /** Mois antérieur au démarrage du fonctionnement à trois comptes. */
+  /** Mois antérieur au démarrage du suivi budgétaire. */
   isTransition: boolean
   lines: LineResult[]
   envelope: {
@@ -34,15 +34,16 @@ export interface MonthBudget {
     /** Les deux parts du budget quotidien : courses, puis tout le reste. */
     parts: LineResult[]
   }
+  /**
+   * Marge du budget, tous comptes confondus : le salaire, moins les dépenses prévues et le budget
+   * quotidien réels, moins l'épargne comptée à sa cible. Le compte qui paie n'y change rien.
+   */
   cushion: {
     target: number
     left: number
-    /** Débits et crédits du compte courant hors dépenses prévues, hors exceptionnels. */
-    unplanned: Transaction[]
-    unplannedNet: number
     /**
-     * Ce qui doit encore passer sur le compte courant ce mois-ci : dépenses prévues sans aucune
-     * opération, virement vers Trade Republic pas encore fait. Montants positifs, à débiter.
+     * Ce qui doit encore passer ce mois-ci : dépenses prévues sans aucune opération, reste du
+     * budget quotidien. Montants positifs, à débiter.
      */
     toCome: { id: string; name: string; amount: number }[]
     /** Salaire attendu mais pas encore arrivé (0 s'il est là). */
@@ -62,6 +63,9 @@ export interface MonthBudget {
   saveback: number
   tranches: Tranche[]
 }
+
+/** Identifiant de la ligne du budget quotidien. */
+export const DAILY = 'envelope'
 
 const sum = (xs: Transaction[]) => xs.reduce((s, t) => s + t.amount, 0)
 /** Somme des débits exprimée en positif (sans produire de -0). */
@@ -101,46 +105,22 @@ export function computeBase(
 ): MonthBudget {
   const targets = targetsFor(settings, month)
   const inMonth = transactions.filter((t) => t.budgetMonth === month)
-  const bourso = inMonth.filter((t) => t.account === 'bourso')
-
-  // La tranche Livret A → PEA ne fait que transiter par le compte courant.
-  const trancheIn = bourso.filter((t) => t.rawLabel === 'VIR PEA' && t.amount > 0)
-  const isTrancheOut = (t: Transaction) =>
-    trancheIn.some((i) => i.amount === -t.amount && i.bookedOn === t.bookedOn)
 
   const byPlanned = new Map<string, Transaction[]>(settings.planned.map((p) => [p.id, []]))
   const byCategory = new Map<string, Transaction[]>(settings.categories.map((c) => [c.id, []]))
-  const salary: Transaction[] = []
-  const toTradeRepublic: Transaction[] = []
-  const unplanned: Transaction[] = []
+  const salary = inMonth.filter((t) => t.isSalary && t.flow !== 'internal')
   const exceptional: Transaction[] = []
   const daily: Transaction[] = []
 
-  for (const t of bourso) {
-    if (t.flow === 'internal') {
-      // Seuls les virements vers Trade Republic sortent de la marge ; les
-      // mouvements avec le Livret A sont suivis à part.
-      if (t.pairedWith?.startsWith('tr:') && !isTrancheOut(t)) toTradeRepublic.push(t)
-    } else if (t.isSalary) salary.push(t)
-    else if (!isClassifiable(t)) {
-      // Rare sur le compte courant (des intérêts…) : hors budget, mais la marge le voit passer.
-      byCategory.get(resolveCategory(t, settings).categoryId)?.push(t)
-      unplanned.push(t)
-    }
-  }
-
-  // Le budget quotidien se mesure aux catégories, quel que soit le compte qui a payé : tout ce
-  // qui n'est ni une dépense prévue ni exceptionnel. La marge, elle, reste le compte courant.
+  // Tout se mesure aux catégories, quel que soit le compte qui a payé : une dépense prévue,
+  // une exceptionnelle, sinon le budget quotidien.
   for (const t of inMonth.filter(isClassifiable)) {
     const { plannedId, categoryId } = resolveCategory(t, settings)
     byCategory.get(categoryId)!.push(t)
     // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois.
     if (exceptionalIds.has(t.id)) exceptional.push(t)
     else if (plannedId) byPlanned.get(plannedId)!.push(t)
-    else {
-      daily.push(t)
-      if (t.account === 'bourso') unplanned.push(t)
-    }
+    else daily.push(t)
   }
   const isDaily = new Set(daily)
   const groceries = byCategory.get(GROCERIES)!.filter((t) => isDaily.has(t))
@@ -167,29 +147,27 @@ export function computeBase(
   const lines: LineResult[] = [
     { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
     ...plannedLines,
-    expense('envelope', 'Budget quotidien', targets.envelope, daily),
+    expense(DAILY, 'Budget quotidien', targets.envelope, daily),
     { id: 'dca', name: 'Investissement (PEA)', group: 'savings', target: targets.dca, actual: spentOf(plan), transactions: plan },
     { id: 'livret', name: 'Épargne Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
   ]
 
-  // Marge = ce qui reste sur BoursoBank une fois tout le planifié et l'imprévu passés.
-  // La provision Livret A est comptée à sa cible : puiser dans le livret ne regonfle pas la marge.
+  // Marge = ce qui reste du salaire une fois les dépenses passées et l'épargne mise de côté.
+  // L'épargne est comptée à sa cible : puiser dans le livret pour dépenser ne regonfle pas la
+  // marge, la dépense se voit dans le budget quotidien.
   const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
-  const cushionLeft =
-    sum(salary) - planned + sum(toTradeRepublic) - targets.livretProvision + sum(unplanned)
+  const spent = spentOf(daily)
+  const cushionLeft = sum(salary) - planned - spent - targets.livretProvision - targets.dca
 
   // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
   // diffère un peu : seules celles qui n'ont rien vu passer restent attendues.
   const toCome = plannedLines
     .filter((l) => l.transactions.length === 0 && l.target > 0)
     .map((l) => ({ id: l.id, name: l.name, amount: l.target }))
-  if (toTradeRepublic.length === 0 && targets.envelope + targets.dca > 0) {
-    toCome.push({ id: 'toTradeRepublic', name: 'Virement vers Trade Republic', amount: targets.envelope + targets.dca })
-  }
+  if (targets.envelope > spent) toCome.push({ id: DAILY, name: 'Budget quotidien', amount: targets.envelope - spent })
   const salaryToCome = salary.length === 0 ? targets.salary : 0
   const projected = cushionLeft + salaryToCome - toCome.reduce((s, x) => s + x.amount, 0)
 
-  const spent = spentOf(daily)
   return {
     month,
     isTransition: month < settings.startMonth,
@@ -207,8 +185,6 @@ export function computeBase(
     cushion: {
       target: cushionTarget(settings, targets),
       left: cushionLeft,
-      unplanned,
-      unplannedNet: sum(unplanned),
       toCome,
       salaryToCome,
       projected,

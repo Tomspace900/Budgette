@@ -1,6 +1,7 @@
 # Budgette
 
-Pilotage budgétaire personnel à trois comptes (BoursoBank, Livret A, Trade Republic).
+Budget personnel global, tous comptes confondus, à partir des relevés BoursoBank, Livret A et
+Trade Republic : le compte qui paie ne change rien au budget.
 Front React + Vite, données et authentification sur Convex, hébergement sur Vercel.
 
 ## Développement
