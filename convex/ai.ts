@@ -11,6 +11,7 @@ import {
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
+import { withInferredSalaries } from '../src/domain/salary'
 import { DEFAULT_SETTINGS, fallbackCategory, isRetiredRule, merchantKey, type Settings } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api, internal } from './_generated/api'
@@ -76,7 +77,9 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
   ])
   const stored = saved ? (({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved) : DEFAULT_SETTINGS
   return {
-    transactions: docs.map(({ _id, _creationTime, userId: _owner, txId, ...rest }) => ({ id: txId, ...rest })),
+    transactions: withInferredSalaries(
+      docs.map(({ _id, _creationTime, userId: _owner, txId, ...rest }) => ({ id: txId, ...rest })),
+    ),
     settings: {
       ...stored,
       // Comme dans le navigateur, avant même que les réglages nettoyés soient réenregistrés.
