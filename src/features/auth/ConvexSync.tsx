@@ -1,5 +1,6 @@
 import { useQuery } from 'convex/react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { useAi } from '@/store/ai'
 import { Loading } from './AuthGate'
 import { useLedger } from '@/store/ledger'
@@ -75,6 +76,24 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
 /** Silhouette de l'Aperçu pendant le premier chargement : la page ne saute pas à l'arrivée des données. */
 function Skeleton() {
   const block = 'animate-pulse rounded-xl bg-secondary'
+  // Un chargement qui n'aboutit pas ne doit pas laisser une silhouette indéfiniment.
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 12_000)
+    return () => clearTimeout(timer)
+  }, [])
+  if (slow) {
+    return (
+      <main className="grid min-h-dvh place-items-center px-6 text-center">
+        <div className="flex max-w-xs flex-col items-center gap-3">
+          <p className="text-sm text-muted-foreground">Le chargement de vos données n'aboutit pas.</p>
+          <Button variant="secondary" onClick={() => window.location.reload()}>
+            Recharger
+          </Button>
+        </div>
+      </main>
+    )
+  }
   return (
     <div className="min-h-dvh md:flex" aria-busy="true" aria-label="Chargement">
       <div className="hidden w-52 shrink-0 border-r md:block" />

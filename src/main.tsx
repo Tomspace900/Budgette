@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { AuthGate } from './features/auth/AuthGate.tsx'
 import { ConvexSync } from './features/auth/ConvexSync.tsx'
 import { registerSW } from 'virtual:pwa-register'
@@ -41,13 +42,15 @@ if (import.meta.env.DEV && isDemo) {
 } else {
   root.render(
     <StrictMode>
-      <ConvexAuthProvider client={convex}>
-        <AuthGate>
-          <ConvexSync>
-            <App />
-          </ConvexSync>
-        </AuthGate>
-      </ConvexAuthProvider>
+      <ErrorBoundary>
+        <ConvexAuthProvider client={convex}>
+          <AuthGate>
+            <ConvexSync>
+              <App />
+            </ConvexSync>
+          </AuthGate>
+        </ConvexAuthProvider>
+      </ErrorBoundary>
     </StrictMode>,
   )
 }
