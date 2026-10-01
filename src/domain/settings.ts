@@ -21,8 +21,9 @@ export interface Category {
 export type CategoryKind = 'expense' | 'income' | 'savings' | 'transfer'
 
 /**
- * Dépense prévue sur le compte courant (loyer, abonnements…), avec une cible mensuelle. Ce n'est
- * pas un classement : une opération rattachée garde sa catégorie et porte en plus ce lien.
+ * Dépense prévue (loyer, abonnements…), quel que soit le compte qui la paie, avec une cible
+ * mensuelle. Ce n'est pas un classement : une opération rattachée garde sa catégorie et porte en
+ * plus ce lien.
  */
 export interface PlannedExpense {
   id: string
@@ -53,10 +54,7 @@ export interface Rule {
 /** Cibles mensuelles en centimes. */
 export interface Targets {
   salary: number
-  /**
-   * Budget quotidien : les dépenses ni prévues ni exceptionnelles, quel que soit le compte qui
-   * paie. Il est viré chaque mois sur la carte Trade Republic.
-   */
+  /** Budget quotidien : les dépenses ni prévues ni exceptionnelles, quel que soit le compte qui paie. */
   envelope: number
   /** Part du budget quotidien prévue pour les courses ; le reste va à tout ce qui n'en est pas. */
   envelopeGroceries: number
@@ -67,7 +65,7 @@ export interface Targets {
 }
 
 export interface Settings {
-  /** Premier mois où le fonctionnement à trois comptes s'applique ; avant, mois de rodage. */
+  /** Premier mois suivi avec ce budget ; avant, mois de rodage. */
   startMonth: string
   /** Matelas d'urgence sanctuarisé sur le Livret A. */
   livretFloor: number
@@ -237,7 +235,7 @@ export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: str
   return (history.findLast((h) => h.from <= month) ?? history[0]).targets
 }
 
-/** Marge cible : salaire moins tout ce qui est planifié sur le compte courant. */
+/** Marge cible : salaire moins tout ce qui est planifié. */
 export function cushionTarget(settings: Pick<Settings, 'planned'>, targets: Targets): number {
   const planned = settings.planned.reduce((s, p) => s + (targets.planned[p.id] ?? 0), 0)
   return targets.salary - planned - targets.livretProvision - targets.envelope - targets.dca
@@ -287,9 +285,8 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
   return { categoryId: FALLBACK, ...withPlanned, source: 'default' }
 }
 
-/** Les dépenses prévues n'existent que sur le compte courant. */
+/** Rattachement à une dépense prévue, quel que soit le compte qui a payé. */
 function resolvePlanned(t: Transaction, settings: Settings): string | undefined {
-  if (t.account !== 'bourso') return undefined
   const known = (id: string | undefined) => id !== undefined && settings.planned.some((p) => p.id === id)
   const manual = settings.plannedLinks[t.id]
   if (manual !== undefined) return known(manual) ? manual : undefined

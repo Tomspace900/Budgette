@@ -1,4 +1,4 @@
-import { ACCOUNTS, KIND_LABEL } from '../accounts'
+import { KIND_LABEL } from '../accounts'
 import { FALLBACK, isClassifiable, isSystemCategory, merchantKey, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 
@@ -102,7 +102,6 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
       ref: `m${i}`,
       marchand: first.label,
       libelles: distinct(group.map((t) => t.rawLabel)).slice(0, 3),
-      compte: distinct(group.map((t) => ACCOUNTS[t.account].name)).join(', '),
       type: distinct(group.map((t) => KIND_LABEL[t.kind])).join(', '),
       montants: group.slice(0, 6).map((t) => t.amount / 100),
       ...(group.length > 6 ? { nombre: group.length } : {}),

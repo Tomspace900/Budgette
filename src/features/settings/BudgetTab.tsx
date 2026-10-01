@@ -28,7 +28,7 @@ function budgetMonths(dataMonths: string[], current: string): string[] {
 type PlannedEdit = { planned: PlannedExpense | null }
 
 /**
- * Le budget du mois, lu comme une soustraction : du salaire à ce qui reste sur le compte courant.
+ * Le budget du mois, lu comme une soustraction : du salaire à la marge.
  * En mode simulation, les montants se modifient sans rien enregistrer, et l'effet sur la marge
  * et le PEA s'affiche en tête jusqu'à ce qu'on applique ou qu'on abandonne.
  */

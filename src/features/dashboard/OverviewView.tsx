@@ -4,7 +4,7 @@ import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { classificationCandidates } from '@/domain/ai/classify'
-import { computeMonth, type LineResult } from '@/domain/budget'
+import { computeMonth, DAILY, type LineResult } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
@@ -175,7 +175,7 @@ export function OverviewView({
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
             <CardTitle
-              title="Marge BoursoBank"
+              title="Marge"
               caption={anticipating ? `Prévisible en fin de mois, relevés au ${formatShortDate(lastStatement)}` : undefined}
             />
             <Amount cents={margin} className={cn('block text-3xl font-medium', margin < 0 && 'text-loss')} />
@@ -186,7 +186,12 @@ export function OverviewView({
                 <Step label="Marge à ce jour" value={cushion.left} />
                 {salaryToCome > 0 && <Step label="Salaire attendu" value={salaryToCome} sign />}
                 {toCome.map((x) => (
-                  <Step key={x.id} label={`${x.name}, pas encore passé`} value={-x.amount} sign />
+                  <Step
+                    key={x.id}
+                    label={x.id === DAILY ? 'Reste du budget quotidien' : `${x.name}, pas encore passé`}
+                    value={-x.amount}
+                    sign
+                  />
                 ))}
               </dl>
             )}
@@ -194,24 +199,18 @@ export function OverviewView({
             {margin < 0 && (
               <p className="flex items-start gap-2 text-xs text-loss">
                 <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-                Marge dépassée de {formatEur(-margin)} : le compte courant finit le mois à découvert.
+                Marge dépassée de {formatEur(-margin)} : le mois coûte plus que le salaire.
               </p>
             )}
 
-            <div className="grid gap-2 border-t pt-2.5">
-              <RowButton onClick={() => openDrill('Imprévus BoursoBank', cushion.unplanned)}>
-                <span>
-                  <span className="num">{cushion.unplanned.length}</span> imprévu{cushion.unplanned.length > 1 ? 's' : ''}
-                </span>
-                <Amount cents={cushion.unplannedNet} sign />
-              </RowButton>
-              {b.exceptional.transactions.length > 0 && (
+            {b.exceptional.transactions.length > 0 && (
+              <div className="grid gap-2 border-t pt-2.5">
                 <RowButton onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
                   <span>Exceptionnelles, hors budget</span>
                   <Amount cents={b.exceptional.total} sign tone="muted" />
                 </RowButton>
-              )}
-            </div>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3 text-xs">
               <span className="text-muted-foreground">Marge cumulée</span>
               {cushion.cumulative === null ? (

@@ -11,8 +11,8 @@ export interface MonthSpending {
 }
 
 /**
- * Dépenses mois par mois, pour comparer les mois entre eux. Les dépenses imprévues y comptent
- * mais n'ont pas de budget : un mois au-dessus de la ligne a entamé la marge.
+ * Dépenses mois par mois, tous comptes, face au budget de dépenses (prévues et quotidien) : un
+ * mois au-dessus de la ligne a entamé la marge.
  */
 export function monthlySpending(
   transactions: Transaction[],

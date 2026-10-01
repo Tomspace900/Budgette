@@ -68,9 +68,8 @@ describe('catégorie de chaque opération', () => {
     expect(resolveCategory(t, linked)).toMatchObject({ categoryId: 'housing', plannedId: 'rent' })
   })
 
-  it('les dépenses prévues n’existent que sur le compte courant', () => {
+  it('une dépense prévue se rattache quel que soit le compte qui la paie', () => {
     const t = tx({ account: 'tr', kind: 'card', rawLabel: 'EDF' })
-    expect(resolveCategory(t, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'housing' })
-    expect(resolveCategory(t, DEFAULT_SETTINGS).plannedId).toBeUndefined()
+    expect(resolveCategory(t, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'housing', plannedId: 'gas' })
   })
 })

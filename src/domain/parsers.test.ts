@@ -103,17 +103,29 @@ describe('rapprochement et budget', () => {
     // Une dépense exceptionnelle en sort, quel que soit le compte.
     const bistrot = find((t) => t.label === 'LE BISTROT')
     expect(computeMonth(all, '2026-03', settings, new Set([bistrot.id])).envelope.parts.map((p) => p.actual)).toEqual([4870, 0])
-    // 2500 de salaire − 800 − 29,99 − 300 vers Trade Republic − 250 de provision − 6,40 de boulangerie.
+    // Budget global : 2500 de salaire − 800 − 29,99 − 66,70 de budget quotidien, quel que soit le
+    // compte, − l'épargne à sa cible (250 de livret, 300 de PEA). Les virements entre comptes n'y
+    // changent rien.
     expect(b.cushion.target).toBe(250000 - 80000 - 3000 - 25000 - 40000 - 30000)
-    expect(b.cushion.left).toBe(250000 - 80000 - 2999 - 30000 - 25000 - 640)
-    expect(b.cushion.unplanned).toHaveLength(2)
-    // Tout ce qui était prévu est passé ce mois-ci : rien n'est plus attendu.
-    expect(b.cushion.toCome).toEqual([])
+    expect(b.cushion.left).toBe(250000 - 80000 - 2999 - 6670 - 25000 - 30000)
+    // Les dépenses prévues sont passées ; reste le budget quotidien du mois.
+    expect(b.cushion.toCome).toEqual([{ id: 'envelope', name: 'Budget quotidien', amount: 40000 - 6670 }])
     expect(b.cushion.salaryToCome).toBe(0)
-    expect(b.cushion.projected).toBe(b.cushion.left)
+    expect(b.cushion.projected).toBe(b.cushion.left - (40000 - 6670))
+
+    // Payer avec l'autre compte ne change rien au budget.
+    const swapped = all.map((t) =>
+      t.flow === 'internal' || t.isSalary || t.account === 'livretA' || t.account === 'pea'
+        ? t
+        : { ...t, account: t.account === 'bourso' ? ('tr' as const) : ('bourso' as const) },
+    )
+    const s = computeMonth(swapped, '2026-03', settings, new Set())
+    expect(s.cushion.left).toBe(b.cushion.left)
+    expect(s.lines).toEqual(b.lines.map((l) => ({ ...l, transactions: expect.any(Array) })))
+    expect(s.envelope.parts.map((p) => p.actual)).toEqual(b.envelope.parts.map((p) => p.actual))
   })
 
-  it('anticipe ce qui doit encore passer sur le compte courant', () => {
+  it('anticipe ce qui doit encore passer ce mois-ci', () => {
     const settings: Settings = {
       ...DEFAULT_SETTINGS,
       targetHistory: [
@@ -129,7 +141,7 @@ describe('rapprochement et budget', () => {
     expect(b.cushion.toCome).toEqual([
       { id: 'rent', name: expect.any(String), amount: 80000 },
       { id: 'gas', name: expect.any(String), amount: 6000 },
-      { id: 'toTradeRepublic', name: 'Virement vers Trade Republic', amount: 70000 },
+      { id: 'envelope', name: 'Budget quotidien', amount: 40000 },
     ])
     // On retombe sur la marge prévue au budget.
     expect(b.cushion.projected).toBe(b.cushion.target)
