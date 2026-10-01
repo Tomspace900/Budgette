@@ -1,9 +1,10 @@
 import { useAction, useQuery } from 'convex/react'
-import { LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useAi } from '@/store/ai'
 import { api } from '../../../convex/_generated/api'
+import { AiLoader } from './AiLoader'
 import { errorMessage } from './errors'
 
 /** État de la clé Gemini sur le serveur, et test de la connexion. */
@@ -11,6 +12,8 @@ export function GeminiConnection() {
   const status = useQuery(api.ai.status)
   const test = useAction(api.ai.test)
   const [result, setResult] = useState<{ ok: boolean; message: string } | 'testing' | null>(null)
+  const allowNewCategories = useAi((s) => s.allowNewCategories)
+  const setAllowNewCategories = useAi((s) => s.setAllowNewCategories)
   if (!status) return null
 
   return (
@@ -40,15 +43,24 @@ export function GeminiConnection() {
                 setResult(await test().catch((e) => ({ ok: false, message: errorMessage(e) })))
               }}
             >
-              {result === 'testing' && <LoaderCircle className="animate-spin" />}
               Tester la connexion
             </Button>
+            {result === 'testing' && <AiLoader />}
             {result && result !== 'testing' && (
               <p role="status" className={cn('text-xs', result.ok ? 'text-gain' : 'text-loss')}>
                 {result.message}
               </p>
             )}
           </div>
+          <label className="mt-3 flex items-center gap-2.5 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={allowNewCategories}
+              onChange={(e) => setAllowNewCategories(e.target.checked)}
+              className="accent-foreground"
+            />
+            Le classement automatique peut proposer de nouvelles catégories (au moins deux opérations chacune)
+          </label>
         </>
       ) : (
         <div className="mt-2 space-y-2 text-xs text-muted-foreground">

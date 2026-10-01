@@ -101,6 +101,13 @@ export function TransactionsView({
 
       {/* Une seule rangée de filtres, qui défile sur téléphone plutôt que de s'empiler. */}
       <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+        {/* Tâche de l'IA en premier, quand il reste de quoi classer. */}
+        {!searching && unclassified.size > 0 && (
+          <Chip active={toClassify} onClick={() => onToClassify(!toClassify)}>
+            <Sparkles className="size-3 text-ai" aria-hidden />À classer ·{' '}
+            <span className="num">{unclassified.size}</span>
+          </Chip>
+        )}
         <Picker
           label="Filtrer par compte"
           size="chip"
@@ -128,12 +135,6 @@ export function TransactionsView({
             },
           ]}
         />
-        {!searching && unclassified.size > 0 && (
-          <Chip active={toClassify} onClick={() => onToClassify(!toClassify)}>
-            <Sparkles className="size-3 text-ai" aria-hidden />À classer ·{' '}
-            <span className="num">{unclassified.size}</span>
-          </Chip>
-        )}
         {hasExceptional && (
           <Chip active={onlyExceptional} onClick={() => setOnlyExceptional((v) => !v)}>
             <Flag className="size-3 text-warn" aria-hidden />
@@ -148,42 +149,47 @@ export function TransactionsView({
 
       {(classifying || reviewing) && <Classifier month={month} available={geminiAvailable} autoRun={autoClassify} />}
 
-      <p className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
-        <span>
-          <span className="num">{count}</span> opération{count > 1 ? 's' : ''}
-          {searching ? ', tous mois confondus' : ''}
-        </span>
-        {out < 0 && (
-          <span>
-            · <Amount cents={out} className="text-foreground" /> sortis
-          </span>
-        )}
-        {into > 0 && (
-          <span>
-            · <Amount cents={into} sign tone="auto" /> entrés
-          </span>
-        )}
-      </p>
+      {/* Pendant une revue, la liste ferait doublon : la revue montre déjà chaque opération. */}
+      {!reviewing && (
+        <>
+          <p className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
+            <span>
+              <span className="num">{count}</span> opération{count > 1 ? 's' : ''}
+              {searching ? ', tous mois confondus' : ''}
+            </span>
+            {out < 0 && (
+              <span>
+                · <Amount cents={out} className="text-foreground" /> sortis
+              </span>
+            )}
+            {into > 0 && (
+              <span>
+                · <Amount cents={into} sign tone="auto" /> entrés
+              </span>
+            )}
+          </p>
 
-      {count === 0 && (
-        <p className="rounded-xl border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
-          {searching ? `Aucune opération ne correspond à « ${query.trim()} ».` : 'Aucune opération pour ces filtres.'}
-        </p>
+          {count === 0 && (
+            <p className="rounded-xl border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
+              {searching ? `Aucune opération ne correspond à « ${query.trim()} ».` : 'Aucune opération pour ces filtres.'}
+            </p>
+          )}
+
+          {days.map(([date, list]) => (
+            <section key={date}>
+              <h3 className="sticky top-[calc(3.5rem+var(--safe-top))] z-10 flex items-baseline justify-between gap-3 bg-background/90 py-2 pr-4 text-xs font-medium text-muted-foreground backdrop-blur md:top-0">
+                {formatDay(date, searching)}
+                <Amount cents={list.reduce((sum, t) => sum + t.amount, 0)} sign />
+              </h3>
+              <ul className="divide-y rounded-xl border bg-card">
+                {list.map((t) => (
+                  <TransactionRow key={t.id} t={t} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </>
       )}
-
-      {days.map(([date, list]) => (
-        <section key={date}>
-          <h3 className="sticky top-[calc(3.5rem+var(--safe-top))] z-10 flex items-baseline justify-between gap-3 bg-background/90 py-2 pr-4 text-xs font-medium text-muted-foreground backdrop-blur md:top-0">
-            {formatDay(date, searching)}
-            <Amount cents={list.reduce((sum, t) => sum + t.amount, 0)} sign />
-          </h3>
-          <ul className="divide-y rounded-xl border bg-card">
-            {list.map((t) => (
-              <TransactionRow key={t.id} t={t} />
-            ))}
-          </ul>
-        </section>
-      ))}
     </div>
   )
 }
