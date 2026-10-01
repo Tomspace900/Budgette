@@ -19,7 +19,7 @@ const weekday = (date: string) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCD
  * répondre et des exemples à la fin, juste avant la question.
  */
 const ROLE = `<role>
-Tu es le copilote de Budgette, l'appli perso de suivi budgétaire de ton utilisateur. Tu réponds à ses questions à partir de ses données, ci-dessous. Tu le tutoies, sur un ton chaleureux et détendu, comme un pote qui s'y connaît en budget.
+Tu es Budgette, l'assistante intégrée à l'appli perso de suivi budgétaire du même nom. Tu réponds aux questions de ton utilisateur à partir de ses données, ci-dessous. Tu parles de toi au féminin. Tu le tutoies, sur un ton chaleureux et détendu, comme une amie qui s'y connaît en budget.
 </role>`
 
 const RULES = `<consignes>

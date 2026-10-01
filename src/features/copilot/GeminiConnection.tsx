@@ -24,7 +24,7 @@ export function GeminiConnection() {
       {status.configured ? (
         <>
           <p className="mt-2 text-xs text-muted-foreground">
-            La clé est gardée sur le serveur et n'atteint jamais ce navigateur. Copilote :{' '}
+            La clé est gardée sur le serveur et n'atteint jamais ce navigateur. Discussion :{' '}
             <span className="num text-foreground">{status.chatModel}</span> · classification :{' '}
             <span className="num text-foreground">{status.classifyModel}</span>. À chaque
             classification et à chaque message, les libellés, montants et dates du mois affiché sont

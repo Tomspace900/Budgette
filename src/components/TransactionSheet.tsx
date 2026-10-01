@@ -3,7 +3,7 @@ import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { ACCOUNTS, KIND_LABEL } from '@/domain/accounts'
-import { resolveCategory } from '@/domain/settings'
+import { resolveCategory, type Rule } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
@@ -81,7 +81,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
         <section className="space-y-2">
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
             Catégorie
-            {resolution.source === 'rule' && <span>· par une règle</span>}
+            {resolution.source === 'rule' && <span>· {ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)}</span>}
             {resolution.source === 'manual' && <span>· choisie à la main</span>}
             {resolution.source === 'manual' && fromAi && (
               <Sparkles className="size-3 text-ai" aria-label="proposée par Gemini" />
@@ -182,4 +182,11 @@ function formatLongDate(date: string): string {
     timeZone: 'UTC',
   })
   return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** Ce qui a déclenché la règle, pour comprendre un classement inattendu. */
+function ruleReason(rule: Rule | undefined, t: Transaction): string {
+  if (rule?.contains) return `libellé contenant « ${rule.contains} »`
+  if (rule?.mcc && t.mcc) return `code marchand ${t.mcc}`
+  return 'par une règle'
 }

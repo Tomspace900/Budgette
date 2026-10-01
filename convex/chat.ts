@@ -147,6 +147,6 @@ export const ask = httpAction(async (ctx, request) => {
       headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
     })
   } catch (error) {
-    return fail(500, error instanceof Error ? error.message : 'Le copilote a rencontré une erreur.')
+    return fail(500, error instanceof Error ? error.message : 'Budgette a rencontré une erreur.')
   }
 })
