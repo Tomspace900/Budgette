@@ -55,8 +55,10 @@ Réglage unique côté Vercel, dans Settings → Environment Variables, pour l'e
 | --- | --- |
 | `CONVEX_DEPLOY_KEY` | Clé « Production » créée dans le tableau de bord Convex (Settings → Deploy keys). |
 
-Sans cette clé en Preview, les déploiements de prévisualisation échouent : c'est voulu, ils
-ne doivent pas écrire en production.
+Les branches autres que `main` ne sont pas construites (`ignoreCommand` dans `vercel.json`) :
+une prévisualisation n'a pas de déploiement Convex à elle et ne doit pas écrire en production.
+Vercel les marque « ignorées » plutôt qu'en échec. Pour vérifier une branche, `pnpm dev` puis
+`http://localhost:5173/?demo`.
 
 ### Variables du déploiement Convex
 
