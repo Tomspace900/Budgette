@@ -1,4 +1,4 @@
-import { FALLBACK, isClassifiable, resolveCategory, type Settings } from '../settings'
+import { FALLBACK, isClassifiable, isWeakRule, merchantKey, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 
 /**
@@ -49,12 +49,15 @@ ${
     : 'Ne propose jamais de nouvelle catégorie.'
 }
 Si aucune catégorie ne convient ou si tu ne reconnais pas le marchand, renvoie "${NONE}". Ne devine pas.
+Certaines opérations ont une catégorie "actuelle", déduite du seul code marchand déclaré par le commerçant. Garde-la (renvoie-la telle quelle) sauf si le marchand relève clairement d'autre chose : un club de squash déclaré comme bar va en loisirs, une salle de concert déclarée comme restaurant aussi.
 "reason" : une phrase précise en français. Nomme le marchand tel que tu le reconnais et ce qu'il vend (« Arkose : salle d'escalade », « SumUp : terminal de paiement d'un petit commerce, ici un café »). Si tu réponds "${NONE}", dis ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
 }
 
 /**
- * Opérations du mois que ni une règle ni un choix manuel n'ont classées.
- * `skipIds` : opérations déjà analysées.
+ * Opérations du mois à soumettre à Gemini : celles restées en « Divers » et celles classées par
+ * le seul code marchand, un indice faible (un club de squash déclaré comme bar).
+ * `skipIds` : opérations déjà analysées ; un marchand déjà analysé n'est pas renvoyé non plus,
+ * sa réponse ne changerait pas.
  */
 export function classificationCandidates(
   transactions: Transaction[],
@@ -62,16 +65,22 @@ export function classificationCandidates(
   settings: Settings,
   skipIds: ReadonlySet<string>,
 ): Transaction[] {
-  return transactions.filter(
-    (t) =>
-      t.budgetMonth === month &&
-      !skipIds.has(t.id) &&
-      resolveCategory(t, settings)?.source === 'default',
-  )
+  const seen = new Set(transactions.filter((t) => skipIds.has(t.id)).map((t) => merchantKey(t.label)))
+  return transactions.filter((t) => {
+    if (t.budgetMonth !== month || skipIds.has(t.id) || seen.has(merchantKey(t.label))) return false
+    const resolution = resolveCategory(t, settings)
+    if (resolution?.source === 'default') return true
+    return resolution?.source === 'rule' && isWeakRule(settings.rules.find((r) => r.id === resolution.ruleId))
+  })
 }
 
 /** Le modèle ne voit que des références courtes, jamais les identifiants internes. */
 export function buildClassifyPrompt(candidates: Transaction[], settings: Settings): string {
+  // Catégorie déduite du code marchand, à confirmer ou corriger.
+  const current = (t: Transaction) => {
+    const id = resolveCategory(t, settings)?.categoryId
+    return id && id !== FALLBACK ? id : undefined
+  }
   const rows = candidates.map((t, i) => ({
     ref: `t${i}`,
     compte: t.account === 'tr' ? 'carte' : 'courant',
@@ -80,6 +89,7 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
     marchand: t.label,
     montant: t.amount / 100,
     ...(t.mcc ? { mcc: t.mcc } : {}),
+    ...(current(t) ? { actuelle: current(t) } : {}),
   }))
   return [
     `Catégories : ${settings.categories.map((c) => `${c.id} = ${c.name}`).join(' ; ')}`,

@@ -19,6 +19,13 @@ function ruleTarget(id: string, lines: Line[]): Pick<Rule, 'lineId' | 'categoryI
     : { categoryId: id, lineId: undefined }
 }
 
+/** Condition d'une règle, telle qu'on la lit dans la liste. */
+function conditionOf(rule: Rule): string {
+  if (rule.merchant !== undefined) return `Marchand « ${rule.merchant} »`
+  if (rule.mcc) return `Code marchand ${rule.mcc.join(', ')}`
+  return `« ${rule.contains} »`
+}
+
 /** Les règles fournies avec l'application portent un identifiant en « r- ». */
 const isBuiltinRule = (rule: Rule) => rule.id.startsWith('r-')
 
@@ -39,7 +46,7 @@ export function RulesTab() {
   }
   const words = normalize(filter).split(/\s+/).filter(Boolean)
   const visible = settings.rules.filter((rule) => {
-    const text = normalize(`${rule.contains ?? ''} ${rule.mcc?.join(' ') ?? ''} ${targetOf(rule).name}`)
+    const text = normalize(`${rule.contains ?? ''} ${rule.merchant ?? ''} ${rule.mcc?.join(' ') ?? ''} ${targetOf(rule).name}`)
     return words.every((w) => text.includes(w))
   })
   const mine = visible.filter((r) => !isBuiltinRule(r))
@@ -51,7 +58,7 @@ export function RulesTab() {
       <ListRow
         key={rule.id}
         icon={<CategoryIcon category={target.category} className="size-4" />}
-        label={rule.mcc ? `Code marchand ${rule.mcc.join(', ')}` : `« ${rule.contains} »`}
+        label={conditionOf(rule)}
         detail={target.name}
         trailing={rule.amount !== undefined ? <Amount cents={rule.amount} tone="muted" className="text-xs" /> : undefined}
         onClick={() => openEdit(rule)}
@@ -92,7 +99,7 @@ export function RulesTab() {
       <Panel
         open={open}
         onClose={() => setOpen(false)}
-        title={edit?.rule ? (edit.rule.mcc ? 'Règle par code marchand' : `« ${edit.rule.contains} »`) : 'Nouvelle règle'}
+        title={edit?.rule ? conditionOf(edit.rule) : 'Nouvelle règle'}
       >
         {edit && <RuleForm key={edit.rule?.id ?? 'new'} rule={edit.rule} onDone={() => setOpen(false)} />}
       </Panel>
@@ -104,11 +111,12 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
   const settings = useSettings()
   const [contains, setContains] = useState(rule?.contains ?? '')
   const [target, setTarget] = useState(rule?.lineId ?? rule?.categoryId ?? settings.categories[0]?.id ?? FALLBACK)
-  const byMcc = !!rule?.mcc
-  const valid = byMcc || contains.trim() !== ''
+  // Seule la cible d'une règle par code marchand, ou mémorisée pour un marchand, se modifie.
+  const fixed = !!rule?.mcc || rule?.merchant !== undefined
+  const valid = fixed || contains.trim() !== ''
   const save = () => {
     if (!valid) return
-    const patch = { ...(byMcc ? {} : { contains: contains.trim() }), ...ruleTarget(target, settings.lines) }
+    const patch = { ...(fixed ? {} : { contains: contains.trim() }), ...ruleTarget(target, settings.lines) }
     if (rule) settings.updateRule(rule.id, patch)
     else settings.addRule(patch)
     onDone()
@@ -121,7 +129,11 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
         save()
       }}
     >
-      {byMcc ? (
+      {rule?.merchant !== undefined ? (
+        <Field label="Condition" hint="Mémorisée quand vous avez validé un classement de Gemini : les opérations de ce marchand ne lui sont plus envoyées.">
+          <p className="text-sm">Le marchand s'appelle exactement « {rule.merchant} »</p>
+        </Field>
+      ) : fixed ? (
         <Field label="Condition">
           <p className="text-sm">
             Code marchand <span className="num">{rule!.mcc!.join(', ')}</span>

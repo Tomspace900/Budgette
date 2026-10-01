@@ -32,6 +32,11 @@ export interface Rule {
   amount?: number
   /** Codes marchands (Trade Republic). */
   mcc?: string[]
+  /**
+   * Nom exact du marchand, sans tenir compte de la casse ni des espaces : mémoire d'un classement
+   * validé, qui s'applique aux opérations suivantes du même marchand sans repasser par Gemini.
+   */
+  merchant?: string
 }
 
 /** Cibles mensuelles en centimes. */
@@ -188,14 +193,23 @@ export function isClassifiable(t: Transaction): boolean {
   return t.account === 'tr' && t.kind === 'card'
 }
 
+/** Forme comparable d'un nom de marchand : casse et espaces ignorés. */
+export const merchantKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase()
+
 export function matchesRule(t: Transaction, r: Rule): boolean {
   if (r.amount !== undefined && r.amount !== t.amount) return false
+  if (r.merchant !== undefined && merchantKey(r.merchant) !== merchantKey(t.label)) return false
   if (r.mcc && !r.mcc.includes(t.mcc ?? '')) return false
   if (r.contains) {
     const haystack = `${t.rawLabel} ${t.label} ${t.note ?? ''}`.toLowerCase()
     if (!haystack.includes(r.contains.toLowerCase())) return false
   }
-  return r.contains !== undefined || r.mcc !== undefined
+  return r.contains !== undefined || r.mcc !== undefined || r.merchant !== undefined
+}
+
+/** Classement par le seul code marchand : un indice faible, que Gemini peut remettre en cause. */
+export function isWeakRule(r: Rule | undefined): boolean {
+  return !!r?.mcc && r.contains === undefined && r.merchant === undefined
 }
 
 export interface Resolution {

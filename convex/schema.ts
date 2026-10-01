@@ -72,6 +72,7 @@ export const settingsFields = {
       contains: v.optional(v.string()),
       amount: v.optional(v.number()),
       mcc: v.optional(v.array(v.string())),
+      merchant: v.optional(v.string()),
     }),
   ),
   targetHistory: v.array(v.object({ from: v.string(), targets })),

@@ -6,19 +6,22 @@ import { Button } from '@/components/ui/button'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { classificationCandidates, type Suggestion } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
-import { resolveCategory } from '@/domain/settings'
+import { merchantKey, resolveCategory } from '@/domain/settings'
 import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
-import { useSettings } from '@/store/settings'
+import { rememberMerchant, useSettings } from '@/store/settings'
 import { api } from '../../../convex/_generated/api'
 import { errorMessage } from './errors'
 
 /** Préfixe de valeur du sélecteur pour une catégorie que Gemini propose de créer. */
 const NEW_PREFIX = 'new:'
 
-/** Classement par Gemini des opérations restées en Divers, puis revue avant validation. */
+/**
+ * Classement par Gemini des opérations restées en Divers ou classées par le seul code marchand,
+ * puis revue avant validation. Un reclassement validé est mémorisé pour le marchand.
+ */
 export function Classifier({ month, available }: { month: string; available: boolean }) {
   const transactions = useLedger((s) => s.transactions)
   const settings = useSettings()
@@ -26,13 +29,17 @@ export function Classifier({ month, available }: { month: string; available: boo
   const classify = useAction(api.ai.classify)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ error: boolean; text: string } | null>(null)
+  const [showKept, setShowKept] = useState(false)
 
   const inMonth = useMemo(
     () => classificationCandidates(transactions, month, settings, new Set()),
     [transactions, month, settings],
   )
-  // Une opération déjà analysée n'est pas renvoyée à chaque clic.
-  const pending = inMonth.filter((t) => !ai.reviewedIds.includes(t.id)).length
+  // Une opération, ou un marchand, déjà analysés ne sont pas renvoyés à chaque clic.
+  const pending = useMemo(
+    () => classificationCandidates(transactions, month, settings, new Set(ai.reviewedIds)).length,
+    [transactions, month, settings, ai.reviewedIds],
+  )
   const reviewed = inMonth.length - pending
   const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions])
   const suggestions = ai.suggestions.filter((s) => byId.has(s.transactionId))
@@ -41,6 +48,7 @@ export function Classifier({ month, available }: { month: string; available: boo
   // Une ligne change quelque chose si la catégorie retenue diffère de celle en place.
   const changes = (s: Suggestion) => s.categoryId === null || s.categoryId !== currentOf(s)
   const changing = suggestions.filter(changes)
+  const kept = suggestions.filter((s) => !changes(s))
 
   const run = async () => {
     setBusy(true)
@@ -81,6 +89,8 @@ export function Classifier({ month, available }: { month: string; available: boo
           state.addCategory(name)
       }
       useSettings.getState().assign(s.transactionId, categoryId, { fromAi: true })
+      // Mémoire : les prochaines opérations de ce marchand seront classées sans Gemini.
+      rememberMerchant(byId.get(s.transactionId)!.label, categoryId)
     }
     ai.setSuggestions([])
     haptic('success')
@@ -98,8 +108,8 @@ export function Classifier({ month, available }: { month: string; available: boo
             <Sparkles className="size-3.5 text-ai" aria-hidden /> Classement automatique
           </h2>
           <p className="text-xs text-muted-foreground">
-            <span className="num">{pending}</span> opération{pending > 1 ? 's' : ''} en Divers à analyser
-            en {formatMonth(month).toLowerCase()}
+            <span className="num">{pending}</span> opération{pending > 1 ? 's' : ''} à vérifier en{' '}
+            {formatMonth(month).toLowerCase()} (en Divers ou classées par le seul code marchand)
             {reviewed > 0 && (
               <>
                 {' · '}
@@ -108,7 +118,9 @@ export function Classifier({ month, available }: { month: string; available: boo
                   type="button"
                   className="underline underline-offset-2 hover:text-foreground"
                   onClick={() => {
-                    ai.forgetReviewed(inMonth.map((t) => t.id))
+                    // Le cache est par marchand : on oublie aussi les analyses des autres mois.
+                    const keys = new Set(inMonth.map((t) => merchantKey(t.label)))
+                    ai.forgetReviewed(transactions.filter((t) => keys.has(merchantKey(t.label))).map((t) => t.id))
                     setNote(null)
                   }}
                 >
@@ -153,7 +165,7 @@ export function Classifier({ month, available }: { month: string; available: boo
       {suggestions.length > 0 && (
         <>
           <ul className="divide-y rounded-xl border bg-card">
-            {suggestions.map((s) => {
+            {[...changing, ...(showKept ? kept : [])].map((s) => {
               const t = byId.get(s.transactionId)!
               const value = s.categoryId ?? `${NEW_PREFIX}${s.newCategory}`
               return (
@@ -208,10 +220,15 @@ export function Classifier({ month, available }: { month: string; available: boo
             <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => ai.setSuggestions([])}>
               Tout ignorer
             </Button>
-            <p className="text-xs text-muted-foreground">
-              <span className="num">{suggestions.length - changing.length}</span> resteront dans leur
-              catégorie actuelle.
-            </p>
+            {kept.length > 0 && (
+              <button
+                type="button"
+                className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                onClick={() => setShowKept(!showKept)}
+              >
+                {showKept ? 'Masquer' : 'Voir'} les {kept.length} laissée{kept.length > 1 ? 's' : ''} en place
+              </button>
+            )}
           </div>
         </>
       )}
