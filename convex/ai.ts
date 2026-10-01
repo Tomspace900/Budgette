@@ -56,7 +56,6 @@ interface Snapshot {
   transactions: Transaction[]
   settings: Settings
   exceptionalIds: string[]
-  reviewedIds: string[]
 }
 
 /** Tout ce dont l'IA a besoin, lu côté serveur : le navigateur ne fournit aucune donnée. */
@@ -78,21 +77,15 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
       ),
     },
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
-    reviewedIds: annotations.filter((a) => a.aiReviewed).map((a) => a.txId),
   }
 }
 
 export const classifyInput = internalQuery({
-  args: { month: v.string(), again: v.optional(v.boolean()) },
-  handler: async (ctx, { month, again }) => {
+  args: { month: v.string() },
+  handler: async (ctx, { month }) => {
     const data = await snapshot(ctx)
     if (!data) return null
-    // `again` : tout ce qui reste à classer, même déjà analysé (revue abandonnée).
-    const skip = new Set(again ? [] : data.reviewedIds)
-    return {
-      settings: data.settings,
-      candidates: classificationCandidates(data.transactions, month, data.settings, skip),
-    }
+    return { settings: data.settings, candidates: classificationCandidates(data.transactions, month, data.settings) }
   },
 })
 
@@ -108,12 +101,11 @@ export const chatContext = internalQuery({
 
 /**
  * Soumet à Gemini les opérations du mois restées en « Divers » et renvoie un avis par
- * opération, y compris celles qu'il laisse en place. Toutes sont marquées comme analysées.
+ * opération, y compris celles qu'il laisse en place.
  */
 export const classify = action({
-  args: { month: v.string(), allowNewCategories: v.boolean(), again: v.optional(v.boolean()) },
+  args: { month: v.string(), allowNewCategories: v.boolean() },
   returns: v.object({
-    analysed: v.number(),
     suggestions: v.array(
       v.object({
         transactionId: v.string(),
@@ -123,14 +115,14 @@ export const classify = action({
       }),
     ),
   }),
-  handler: async (ctx, { month, allowNewCategories, again }): Promise<{ analysed: number; suggestions: Suggestion[] }> => {
+  handler: async (ctx, { month, allowNewCategories }): Promise<{ suggestions: Suggestion[] }> => {
     const input: { settings: Settings; candidates: Transaction[] } | null = await ctx.runQuery(
       internal.ai.classifyInput,
-      { month, again },
+      { month },
     )
     if (!input) throw new ConvexError('Accès refusé.')
     const { settings, candidates } = input
-    if (candidates.length === 0) return { analysed: 0, suggestions: [] }
+    if (candidates.length === 0) return { suggestions: [] }
 
     const config = { apiKey: apiKey(), model: models().classify }
     const found: Suggestion[] = []
@@ -145,11 +137,7 @@ export const classify = action({
       })
       found.push(...parseClassification(raw, batch, settings, allowNewCategories))
     }
-    await ctx.runMutation(api.annotations.setReviewed, {
-      txIds: candidates.map((t) => t.id),
-      reviewed: true,
-    })
-    return { analysed: candidates.length, suggestions: dropRareNewCategories(found) }
+    return { suggestions: dropRareNewCategories(found) }
   },
 })
 

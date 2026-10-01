@@ -32,16 +32,11 @@ Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisé
 Rien de personnel n'est versionné. Sont ignorés par git :
 
 - `exports/` : les relevés bancaires ;
-- `private/` : mes réglages (`settings.json`) et les tests qui tournent sur mes vrais relevés ;
+- `private/` : les tests qui tournent sur mes vrais relevés ;
 - `.env*`, `.vercel` : adresses et jetons des déploiements.
 
-Le code ne contient que des réglages génériques, sans montant. Les miens vivent dans Convex ;
-pour les installer sur un déploiement neuf, une fois le compte créé :
-
-```bash
-pnpm seed            # déploiement de dev
-pnpm seed --prod     # production ; ajouter --overwrite pour remplacer des réglages existants
-```
+Le code ne contient que des réglages génériques, sans montant. Les miens vivent dans Convex
+et se modifient dans l'application.
 
 ## Mise en production
 

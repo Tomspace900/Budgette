@@ -3,11 +3,11 @@ import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
 import { requireOwner } from './lib'
 
-type Patch = Partial<Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'aiReviewed' | 'aiAccepted'>>
+type Patch = Partial<Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'aiAccepted'>>
 
 /**
  * Annotations posées sur les opérations : catégorie et dépense prévue choisies à la main,
- * exceptionnelle, suivi Gemini.
+ * exceptionnelle, classement venu de Gemini.
  */
 export const list = query({
   args: {},
@@ -17,7 +17,6 @@ export const list = query({
       assignment: v.optional(v.string()),
       planned: v.optional(v.string()),
       exceptional: v.optional(v.boolean()),
-      aiReviewed: v.optional(v.boolean()),
       aiAccepted: v.optional(v.boolean()),
     }),
   ),
@@ -32,7 +31,6 @@ export const list = query({
       assignment: a.assignment,
       planned: a.planned,
       exceptional: a.exceptional,
-      aiReviewed: a.aiReviewed,
       aiAccepted: a.aiAccepted,
     }))
   },
@@ -69,17 +67,6 @@ export const setExceptional = mutation({
   handler: async (ctx, { txId, exceptional }) => {
     const userId = await requireOwner(ctx)
     await patch(ctx, userId, txId, { exceptional: exceptional || undefined })
-    return null
-  },
-})
-
-/** Marque des opérations comme analysées par Gemini, ou oublie ces analyses. */
-export const setReviewed = mutation({
-  args: { txIds: v.array(v.string()), reviewed: v.boolean() },
-  returns: v.null(),
-  handler: async (ctx, { txIds, reviewed }) => {
-    const userId = await requireOwner(ctx)
-    for (const txId of txIds) await patch(ctx, userId, txId, { aiReviewed: reviewed || undefined })
     return null
   },
 })
@@ -121,7 +108,7 @@ async function write(ctx: MutationCtx, doc: Doc<'annotations'>, change: Patch): 
   const next = { ...doc, ...change }
   // Une dépense prévue vide est un choix (« aucune ») : elle garde l'annotation.
   const empty =
-    !next.assignment && next.planned === undefined && !next.exceptional && !next.aiReviewed && !next.aiAccepted
+    !next.assignment && next.planned === undefined && !next.exceptional && !next.aiAccepted
   if (empty) await ctx.db.delete(doc._id)
   else await ctx.db.patch(doc._id, change)
 }

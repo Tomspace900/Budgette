@@ -44,7 +44,7 @@ export function Classifier({
   const [error, setError] = useState<string | null>(null)
 
   const inMonth = useMemo(
-    () => classificationCandidates(transactions, month, settings, new Set()),
+    () => classificationCandidates(transactions, month, settings),
     [transactions, month, settings],
   )
   const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions])
@@ -66,7 +66,7 @@ export function Classifier({
     try {
       let found: Suggestion[] = []
       for (const m of months) {
-        const result = await classify({ month: m, allowNewCategories: ai.allowNewCategories, again: true })
+        const result = await classify({ month: m, allowNewCategories: ai.allowNewCategories })
         found = [...found, ...result.suggestions]
       }
       ai.setSuggestions([...useAi.getState().suggestions, ...found])

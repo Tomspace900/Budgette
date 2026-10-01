@@ -120,7 +120,7 @@ const SYSTEM_KINDS: Record<string, CategoryKind> = {
   [INTERNAL]: 'transfer',
 }
 
-export const SYSTEM_CATEGORIES: Category[] = [
+const SYSTEM_CATEGORIES: Category[] = [
   { id: SALARY, name: 'Salaire', builtin: true },
   { id: INTEREST, name: 'Intérêts', builtin: true },
   { id: INVESTMENT, name: 'Investissement', builtin: true },
@@ -135,7 +135,7 @@ export const categoryKind = (id: string): CategoryKind => SYSTEM_KINDS[id] ?? 'e
  * Catégorie système d'une opération, ou `undefined` si c'est une dépense ou une recette à classer.
  * L'ordre compte : un virement interne reste interne même depuis le PEA.
  */
-export function systemCategory(t: Transaction): string | undefined {
+function systemCategory(t: Transaction): string | undefined {
   if (t.flow === 'internal') return INTERNAL
   if (t.isSalary) return SALARY
   // Les intérêts du Livret A arrivent sans type propre : seul le libellé les distingue.
@@ -262,7 +262,7 @@ export function cushionTarget(settings: Pick<Settings, 'planned'>, targets: Targ
 /** Forme comparable d'un nom de marchand : casse et espaces ignorés. */
 export const merchantKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase()
 
-export function matchesRule(t: Transaction, r: Rule): boolean {
+function matchesRule(t: Transaction, r: Rule): boolean {
   if (r.amount !== undefined && r.amount !== t.amount) return false
   if (r.merchant !== undefined && merchantKey(r.merchant) !== merchantKey(t.label)) return false
   if (r.mcc && !r.mcc.includes(t.mcc ?? '')) return false

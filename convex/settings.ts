@@ -1,6 +1,6 @@
 import { v } from 'convex/values'
 import type { Id } from './_generated/dataModel'
-import { internalMutation, mutation, query, type QueryCtx } from './_generated/server'
+import { mutation, query, type QueryCtx } from './_generated/server'
 import { requireOwner } from './lib'
 import { settingsFields } from './schema'
 
@@ -37,23 +37,5 @@ export const save = mutation({
     if (doc) await ctx.db.replace(doc._id, { userId, ...args.settings })
     else await ctx.db.insert('settings', { userId, ...args.settings })
     return null
-  },
-})
-
-/**
- * Dépose des réglages pour le propriétaire depuis la ligne de commande (`pnpm seed`).
- * Sert à installer ses réglages personnels, gardés hors du dépôt, sur un déploiement neuf.
- */
-export const seed = internalMutation({
-  args: { settings, overwrite: v.optional(v.boolean()) },
-  returns: v.string(),
-  handler: async (ctx, args) => {
-    const owner = await ctx.db.query('users').order('asc').first()
-    if (!owner) return "Aucun compte : créez-le d'abord dans l'application."
-    const doc = await settingsDoc(ctx, owner._id)
-    if (doc && !args.overwrite) return 'Des réglages existent déjà : rien de modifié (ajoutez --overwrite pour les remplacer).'
-    if (doc) await ctx.db.replace(doc._id, { userId: owner._id, ...args.settings })
-    else await ctx.db.insert('settings', { userId: owner._id, ...args.settings })
-    return 'Réglages installés.'
   },
 })

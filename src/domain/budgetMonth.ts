@@ -10,7 +10,7 @@ export function budgetMonthOf(date: string, isSalary: boolean): string {
   return month
 }
 
-export function nextMonth(month: string): string {
+function nextMonth(month: string): string {
   return shiftMonth(month, 1)
 }
 

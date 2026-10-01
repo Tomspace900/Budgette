@@ -13,7 +13,7 @@ export interface LineResult {
   exceptional?: number
 }
 
-export interface Tranche {
+interface Tranche {
   label: string
   month: string
   amount: number

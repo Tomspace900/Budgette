@@ -47,7 +47,7 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
         annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
       ),
     })
-    useAi.setState({ reviewedIds: ids((a) => a.aiReviewed), acceptedIds: ids((a) => a.aiAccepted) })
+    useAi.setState({ acceptedIds: ids((a) => a.aiAccepted) })
   }, [annotations])
 
   useEffect(() => {

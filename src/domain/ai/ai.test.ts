@@ -38,13 +38,12 @@ const all = [
 ]
 
 describe('classification', () => {
-  const candidates = classificationCandidates(all, '2026-09', DEFAULT_SETTINGS, new Set())
+  const candidates = classificationCandidates(all, '2026-09', DEFAULT_SETTINGS)
 
   it('ne retient que les opérations sans règle ni choix manuel', () => {
     expect(candidates.map((t) => t.id)).toEqual(['cafe', 'bar'])
     const manual = { ...DEFAULT_SETTINGS, assignments: { cafe: 'outings' } }
-    expect(classificationCandidates(all, '2026-09', manual, new Set()).map((t) => t.id)).toEqual(['bar'])
-    expect(classificationCandidates(all, '2026-09', DEFAULT_SETTINGS, new Set(['cafe'])).map((t) => t.id)).toEqual(['bar'])
+    expect(classificationCandidates(all, '2026-09', manual).map((t) => t.id)).toEqual(['bar'])
   })
 
   it('une dépense exceptionnelle garde sa catégorie dans le contexte du copilote', () => {
@@ -55,7 +54,7 @@ describe('classification', () => {
   it('revoit aussi ce que seul le code marchand a classé, et garde le reste', () => {
     const squash = tx('squash', { account: 'tr', label: 'SQUASHBAD33', rawLabel: 'SQUASHBAD33', mcc: '5813' })
     const known = tx('mono', { account: 'tr', label: 'MONOPRIX', rawLabel: 'MONOPRIX', mcc: '5411' })
-    const ids = classificationCandidates([...all, squash, known], '2026-09', DEFAULT_SETTINGS, new Set()).map((t) => t.id)
+    const ids = classificationCandidates([...all, squash, known], '2026-09', DEFAULT_SETTINGS).map((t) => t.id)
     // Carrefour et Monoprix sont reconnus par leur nom : pas d'indice faible à vérifier.
     expect(ids).toEqual(['cafe', 'bar', 'squash'])
     const prompt = buildClassifyPrompt([squash], DEFAULT_SETTINGS)
@@ -63,11 +62,6 @@ describe('classification', () => {
     expect(classifySystem(false)).toContain('club de squash')
   })
 
-  it("ne renvoie pas à Gemini un marchand déjà analysé, même sur une nouvelle opération", () => {
-    const again = tx('cafe-2', { label: 'Café  DUPONT', rawLabel: 'CARTE 20/09/26 SUMUP *CAFE DUPONT', date: '2026-09-20' })
-    const ids = classificationCandidates([...all, again], '2026-09', DEFAULT_SETTINGS, new Set(['cafe'])).map((t) => t.id)
-    expect(ids).toEqual(['bar'])
-  })
 
   it('classe les opérations suivantes d’un marchand mémorisé, au nom exact seulement', () => {
     const settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'm1', merchant: 'Café Dupont', categoryId: 'outings' }, ...DEFAULT_SETTINGS.rules] }
@@ -75,13 +69,13 @@ describe('classification', () => {
     const other = tx('other', { label: 'Café Dupontel', rawLabel: 'Y' })
     expect(resolveCategory(later, settings)).toMatchObject({ categoryId: 'outings', ruleId: 'm1' })
     expect(resolveCategory(other, settings)?.categoryId).toBe('misc')
-    expect(classificationCandidates([later], '2026-09', settings, new Set())).toEqual([])
+    expect(classificationCandidates([later], '2026-09', settings)).toEqual([])
   })
 
   it("une opération confirmée en Divers n'est plus à classer", () => {
     const settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'm2', merchant: 'Café Dupont', categoryId: 'misc' }, ...DEFAULT_SETTINGS.rules] }
     expect(resolveCategory(all[0], settings)).toMatchObject({ categoryId: 'misc', source: 'rule' })
-    expect(classificationCandidates(all, '2026-09', settings, new Set()).map((t) => t.id)).toEqual(['bar'])
+    expect(classificationCandidates(all, '2026-09', settings).map((t) => t.id)).toEqual(['bar'])
   })
 
   it("le prompt n'expose que des références courtes", () => {
@@ -118,7 +112,7 @@ describe('classification', () => {
 })
 
 describe('nouvelles catégories', () => {
-  const candidates = classificationCandidates(all, '2026-09', DEFAULT_SETTINGS, new Set())
+  const candidates = classificationCandidates(all, '2026-09', DEFAULT_SETTINGS)
   const raw = [
     { ref: 't0', category: 'new', newCategory: 'restos et sorties', reason: 'nom déjà pris' },
     { ref: 't1', category: 'new', newCategory: 'Concerts', reason: 'Bar à concerts' },

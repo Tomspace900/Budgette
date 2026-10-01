@@ -95,7 +95,6 @@ describe('classification', () => {
       ])),
     )
     const result = await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })
-    expect(result.analysed).toBe(2)
     // Un avis par opération analysée, y compris celle que Gemini laisse en Divers.
     expect(result.suggestions).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'Restaurant' },
@@ -108,15 +107,9 @@ describe('classification', () => {
     const prompt = calls[0].body.contents[0].parts[0].text as string
     expect(prompt).toContain('CAFE DUPONT')
     expect(prompt).not.toContain('IKEA')
-
-    const reviewed = (await owner.query(api.annotations.list, {})).filter((a) => a.aiReviewed).map((a) => a.txId)
-    expect(reviewed.sort()).toEqual(['cafe', 'kiosque'])
-    // Un second passage n'a plus rien à analyser et n'appelle pas Gemini.
-    expect(await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })).toEqual({ analysed: 0, suggestions: [] })
-    expect(calls).toHaveLength(1)
   })
 
-  it('une erreur Gemini remonte lisiblement et ne marque rien comme analysé', async () => {
+  it("une erreur Gemini remonte lisiblement et n'écrit rien", async () => {
     const { owner } = await setup()
     stubGemini(() => new Response(JSON.stringify({ error: { message: 'quota' } }), { status: 429 }))
     await expect(owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })).rejects.toThrow('Quota Gemini atteint')

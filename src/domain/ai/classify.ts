@@ -1,4 +1,4 @@
-import { FALLBACK, isClassifiable, isSystemCategory, isWeakRule, merchantKey, resolveCategory, type Settings } from '../settings'
+import { FALLBACK, isClassifiable, isSystemCategory, isWeakRule, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 
 /**
@@ -55,19 +55,16 @@ Certaines opérations ont une catégorie "actuelle", déduite du seul code march
 
 /**
  * Opérations du mois à soumettre à Gemini : celles restées en « Divers » et celles classées par
- * le seul code marchand, un indice faible (un club de squash déclaré comme bar).
- * `skipIds` : opérations déjà analysées ; un marchand déjà analysé n'est pas renvoyé non plus,
- * sa réponse ne changerait pas.
+ * le seul code marchand, un indice faible (un club de squash déclaré comme bar). Un classement
+ * validé est mémorisé par marchand : ses opérations suivantes ne reviennent pas ici.
  */
 export function classificationCandidates(
   transactions: Transaction[],
   month: string,
   settings: Settings,
-  skipIds: ReadonlySet<string>,
 ): Transaction[] {
-  const seen = new Set(transactions.filter((t) => skipIds.has(t.id)).map((t) => merchantKey(t.label)))
   return transactions.filter((t) => {
-    if (t.budgetMonth !== month || skipIds.has(t.id) || seen.has(merchantKey(t.label))) return false
+    if (t.budgetMonth !== month) return false
     const resolution = resolveCategory(t, settings)
     if (resolution.source === 'default') return true
     return resolution.source === 'rule' && isWeakRule(settings.rules.find((r) => r.id === resolution.ruleId))

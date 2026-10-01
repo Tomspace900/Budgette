@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /** Vrai tant que la requête média correspond ; suit les changements de taille de fenêtre. */
-export function useMediaQuery(query: string): boolean {
+function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
     (onChange) => {
       const list = window.matchMedia(query)

@@ -100,7 +100,7 @@ export default defineSchema({
     /** Dépense prévue choisie à la main ; chaîne vide : détachée de toute dépense prévue. */
     planned: v.optional(v.string()),
     exceptional: v.optional(v.boolean()),
-    /** Déjà soumise à Gemini. */
+    /** Ancien suivi des opérations soumises à Gemini : plus écrit ni lu, en attente de purge. */
     aiReviewed: v.optional(v.boolean()),
     /** Classement issu d'une suggestion Gemini acceptée. */
     aiAccepted: v.optional(v.boolean()),

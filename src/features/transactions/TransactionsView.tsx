@@ -49,7 +49,7 @@ export function TransactionsView({
   const reviewing = useAi((s) => s.suggestions.length > 0)
   const searching = query.trim() !== ''
   const unclassified = useMemo(
-    () => new Set(classificationCandidates(transactions, month, settings, new Set()).map((t) => t.id)),
+    () => new Set(classificationCandidates(transactions, month, settings).map((t) => t.id)),
     [transactions, month, settings],
   )
   const classifying = toClassify && !searching

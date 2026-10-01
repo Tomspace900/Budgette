@@ -101,10 +101,9 @@ describe('annotations', () => {
   it('une annotation vidée disparaît', async () => {
     const { owner } = await setup()
     await owner.mutation(api.annotations.assign, { txId: 'a', categoryId: 'shopping' })
-    await owner.mutation(api.annotations.setReviewed, { txIds: ['a', 'b'], reviewed: true })
+    await owner.mutation(api.annotations.setExceptional, { txId: 'b', exceptional: true })
     await owner.mutation(api.annotations.assign, { txId: 'a', categoryId: null })
-    await owner.mutation(api.annotations.setReviewed, { txIds: ['a'], reviewed: false })
-    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', aiReviewed: true }])
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b', exceptional: true }])
   })
 
   it('retire les classements visant une cible supprimée', async () => {

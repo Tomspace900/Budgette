@@ -71,7 +71,7 @@ export function OverviewView({
     [transactions, month, months, settings, exceptionalSet],
   )
   const toClassify = useMemo(
-    () => classificationCandidates(transactions, month, settings, new Set()).length,
+    () => classificationCandidates(transactions, month, settings).length,
     [transactions, month, settings],
   )
 
