@@ -22,8 +22,8 @@ export function saveBackup(): void {
 /** Remplace relevés, annotations et réglages par ceux de la sauvegarde. Lève une erreur si le fichier est invalide. */
 export async function restoreBackup(file: File): Promise<number> {
   const { ledger, settings } = parseBackup(await file.text())
-  const { assignments, ...rest } = settings
-  await useLedger.getState().restore(ledger, assignments)
+  const { assignments, plannedLinks, ...rest } = settings
+  await useLedger.getState().restore(ledger, { assignments, plannedLinks })
   useSettings.setState(rest)
   useAi.getState().setSuggestions([])
   return ledger.transactions.length

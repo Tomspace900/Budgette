@@ -1,7 +1,7 @@
 import {
-  Baby, Beer, Bike, BookOpen, Briefcase, Car, Coffee, Dumbbell, Fuel, Gamepad2, Gift,
-  GraduationCap, HeartPulse, Home, Landmark, type LucideIcon, Music, PawPrint, PiggyBank,
-  Plane, Repeat, Shirt, ShoppingBag, ShoppingCart, Smartphone, Tag, Ticket, TrainFront, Users,
+  ArrowLeftRight, Baby, Banknote, Beer, Bike, BookOpen, Briefcase, Car, Coffee, Dumbbell, Fuel, Gamepad2, Gift,
+  GraduationCap, HeartPulse, Home, Landmark, type LucideIcon, Music, PawPrint, Percent, PiggyBank,
+  Plane, Repeat, Shirt, ShoppingBag, ShoppingCart, Smartphone, Tag, Ticket, TrainFront, TrendingUp, Users,
   UtensilsCrossed, Wifi, Wrench, Zap,
 } from 'lucide-react'
 import { type CategoryIcon as IconName, categoryColor, categoryStyle } from '@/domain/categoryStyle'
@@ -12,6 +12,7 @@ export const ICON_COMPONENTS: Record<IconName, LucideIcon> = {
   Home, ShoppingCart, UtensilsCrossed, Ticket, TrainFront, ShoppingBag, Plane, Repeat, HeartPulse,
   PiggyBank, Briefcase, Tag, Car, Fuel, Bike, Coffee, Beer, Dumbbell, Gamepad2, Music, BookOpen,
   GraduationCap, Shirt, Gift, PawPrint, Baby, Smartphone, Wifi, Zap, Wrench, Landmark, Users,
+  Banknote, Percent, TrendingUp, ArrowLeftRight,
 }
 
 /**

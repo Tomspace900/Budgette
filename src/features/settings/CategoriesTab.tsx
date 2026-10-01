@@ -12,7 +12,7 @@ import {
   categoryColor,
   categoryStyle,
 } from '@/domain/categoryStyle'
-import type { Category } from '@/domain/settings'
+import { type Category, isSystemCategory } from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AddRow, Field, ListRow, Section } from './parts'
@@ -27,26 +27,44 @@ export function CategoriesTab() {
     setOpen(true)
   }
   return (
-    <>
-      <Section title="Catégories" hint="Thèmes communs à tous les comptes. Touchez une catégorie pour la renommer ou changer son icône.">
-        {categories.map((c) => {
-          const count = rules.filter((r) => r.categoryId === c.id).length
-          return (
+    <div className="space-y-6">
+      <Section title="Dépenses" hint="Communes à tous les comptes. Touchez une catégorie pour la renommer ou changer son icône.">
+        {categories
+          .filter((c) => !isSystemCategory(c.id))
+          .map((c) => {
+            const count = rules.filter((r) => r.categoryId === c.id).length
+            return (
+              <ListRow
+                key={c.id}
+                icon={<CategoryIcon category={c} className="size-4" />}
+                label={c.name}
+                detail={`${count} règle${count > 1 ? 's' : ''}${c.builtin ? ' · fournie avec l’app' : ''}`}
+                onClick={() => openEdit(c)}
+              />
+            )
+          })}
+        <AddRow label="Nouvelle catégorie" onClick={() => openEdit(null)} />
+      </Section>
+      <Section
+        title="Revenus, épargne, virements"
+        hint="Déduites de l'opération elle-même (compte, salaire, virement entre vos comptes) : elles ne se choisissent pas et ne comptent pas dans les dépenses."
+      >
+        {categories
+          .filter((c) => isSystemCategory(c.id))
+          .map((c) => (
             <ListRow
               key={c.id}
               icon={<CategoryIcon category={c} className="size-4" />}
               label={c.name}
-              detail={`${count} règle${count > 1 ? 's' : ''}${c.builtin ? ' · fournie avec l’app' : ''}`}
+              detail="Automatique"
               onClick={() => openEdit(c)}
             />
-          )
-        })}
-        <AddRow label="Nouvelle catégorie" onClick={() => openEdit(null)} />
+          ))}
       </Section>
       <Panel open={open} onClose={() => setOpen(false)} title={edit?.category?.name ?? 'Nouvelle catégorie'}>
         {edit && <CategoryForm key={edit.category?.id ?? 'new'} category={edit.category} onDone={() => setOpen(false)} />}
       </Panel>
-    </>
+    </div>
   )
 }
 

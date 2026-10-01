@@ -122,7 +122,7 @@ export function OverviewView({
       <Card>
         <div>
           <h2 className="text-sm font-medium">
-            {live ? "Dépensable aujourd'hui" : 'Reste pour courses et sorties'}
+            {live ? "Dépensable aujourd'hui" : 'Reste sur le budget carte'}
           </h2>
           <Amount
             cents={live ? pace.perDay! : pace.left}

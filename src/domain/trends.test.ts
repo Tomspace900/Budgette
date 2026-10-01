@@ -24,7 +24,7 @@ const settings: Settings = {
   targetHistory: [
     {
       from: '2026-01',
-      targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, lines: { rent: 80000 } },
+      targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, planned: { rent: 80000 } },
     },
   ],
 }

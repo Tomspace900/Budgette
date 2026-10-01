@@ -4,9 +4,10 @@ import {
   DEFAULT_SETTINGS,
   FALLBACK,
   merchantKey,
-  type Line,
+  type PlannedExpense,
   type Rule,
   type Settings,
+  type StoredSettings,
   type Targets,
   targetsFor,
 } from '@/domain/settings'
@@ -15,8 +16,13 @@ import { toastUndo } from './toast'
 import { api } from '../../convex/_generated/api'
 
 interface SettingsState extends Settings {
-  /** Classe une opération à la main (poste ou catégorie) ; `null` rend la main aux règles. */
-  assign: (transactionId: string, targetId: string | null, options?: { fromAi?: boolean }) => void
+  /** Classe une opération à la main ; `null` rend la main aux règles. */
+  assign: (transactionId: string, categoryId: string | null, options?: { fromAi?: boolean }) => void
+  /**
+   * Rattache une opération à une dépense prévue, ou l'en détache avec `NOT_PLANNED` ;
+   * `null` rend la main aux règles.
+   */
+  linkPlanned: (transactionId: string, plannedId: string | null) => void
   addRule: (rule: Omit<Rule, 'id'>) => void
   updateRule: (id: string, patch: Partial<Rule>) => void
   removeRule: (id: string) => void
@@ -25,29 +31,34 @@ interface SettingsState extends Settings {
   updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color'>>) => void
   removeCategory: (id: string) => void
   /** Renvoie l'identifiant de la dépense prévue créée. */
-  addLine: (name: string, categoryId: string) => string
-  updateLine: (id: string, patch: Partial<Omit<Line, 'id'>>) => void
-  removeLine: (id: string) => void
+  addPlanned: (name: string) => string
+  updatePlanned: (id: string, patch: Partial<Omit<PlannedExpense, 'id'>>) => void
+  removePlanned: (id: string) => void
   setProjection: (patch: Partial<Settings['projection']>) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
 
 const uid = () => crypto.randomUUID().slice(0, 8)
-const without = (assignments: Record<string, string>, targetId: string) =>
-  Object.fromEntries(Object.entries(assignments).filter(([, id]) => id !== targetId))
+const without = (choices: Record<string, string>, targetId: string) =>
+  Object.fromEntries(Object.entries(choices).filter(([, id]) => id !== targetId))
+const withChoice = (choices: Record<string, string>, txId: string, id: string | null) => {
+  const { [txId]: _, ...rest } = choices
+  return id === null ? rest : { ...rest, [txId]: id }
+}
 
 export const useSettings = create<SettingsState>()((set) => ({
       ...DEFAULT_SETTINGS,
 
       // Les classements manuels vivent dans Convex : affichage immédiat, puis écriture serveur.
-      assign: (transactionId, targetId, options) => {
-        set(({ assignments }) => {
-          const { [transactionId]: _, ...rest } = assignments
-          return { assignments: targetId === null ? rest : { ...rest, [transactionId]: targetId } }
-        })
-        mutate(api.annotations.assign, { txId: transactionId, targetId, fromAi: options?.fromAi })
+      assign: (transactionId, categoryId, options) => {
+        set(({ assignments }) => ({ assignments: withChoice(assignments, transactionId, categoryId) }))
+        mutate(api.annotations.assign, { txId: transactionId, categoryId, fromAi: options?.fromAi })
           .catch(reportSyncError)
+      },
+      linkPlanned: (transactionId, plannedId) => {
+        set(({ plannedLinks }) => ({ plannedLinks: withChoice(plannedLinks, transactionId, plannedId) }))
+        mutate(api.annotations.linkPlanned, { txId: transactionId, plannedId }).catch(reportSyncError)
       },
 
       // Une règle créée par l'utilisateur passe devant les règles existantes.
@@ -73,29 +84,36 @@ export const useSettings = create<SettingsState>()((set) => ({
           categories: categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
         })),
       removeCategory: (id) => {
-        mutate(api.annotations.clearAssignments, { targetId: id }).catch(reportSyncError)
-        set(({ categories, lines, rules, assignments }) => ({
-          categories: categories.filter((c) => c.id !== id || c.builtin),
-          // Les postes de la catégorie supprimée retombent dans « Divers ».
-          lines: lines.map((l) => (l.categoryId === id ? { ...l, categoryId: FALLBACK } : l)),
-          rules: rules.filter((r) => r.categoryId !== id),
+        if (useSettings.getState().categories.find((c) => c.id === id)?.builtin) return
+        mutate(api.annotations.clearChoices, { field: 'category', id }).catch(reportSyncError)
+        set(({ categories, rules, assignments }) => ({
+          categories: categories.filter((c) => c.id !== id),
+          // Une règle qui rattache aussi à une dépense prévue garde ce rôle, en « Divers ».
+          rules: rules.flatMap((r) =>
+            r.categoryId !== id ? [r] : r.plannedId ? [{ ...r, categoryId: FALLBACK }] : [],
+          ),
           assignments: without(assignments, id),
         }))
       },
 
-      addLine: (name, categoryId) => {
+      addPlanned: (name) => {
         const id = uid()
-        set(({ lines }) => ({ lines: [...lines, { id, name, categoryId }] }))
+        set(({ planned }) => ({ planned: [...planned, { id, name }] }))
         return id
       },
-      updateLine: (id, patch) =>
-        set(({ lines }) => ({ lines: lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) })),
-      removeLine: (id) => {
-        mutate(api.annotations.clearAssignments, { targetId: id }).catch(reportSyncError)
-        set(({ lines, rules, assignments }) => ({
-          lines: lines.filter((l) => l.id !== id),
-          rules: rules.filter((r) => r.lineId !== id),
-          assignments: without(assignments, id),
+      updatePlanned: (id, patch) =>
+        set(({ planned }) => ({ planned: planned.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
+      removePlanned: (id) => {
+        mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
+        set(({ planned, rules, plannedLinks }) => ({
+          planned: planned.filter((p) => p.id !== id),
+          // Ses règles continuent de classer dans leur catégorie.
+          rules: rules.map((r) => {
+            if (r.plannedId !== id) return r
+            const { plannedId: _, ...rest } = r
+            return rest
+          }),
+          plannedLinks: without(plannedLinks, id),
         }))
       },
 
@@ -112,29 +130,32 @@ export const useSettings = create<SettingsState>()((set) => ({
 
 }))
 
-/** Les réglages synchronisés : tout sauf les classements manuels, qui ont leur propre table. */
-type SyncedSettings = Omit<Settings, 'assignments'>
+/** Les réglages synchronisés : tout sauf les choix faits sur les opérations, qui ont leur propre table. */
+type SyncedSettings = StoredSettings
 
 function syncedPart(state: Settings): SyncedSettings {
-  const { startMonth, livretFloor, tranches, categories, lines, rules, targetHistory, projection } = state
-  return { startMonth, livretFloor, tranches, categories, lines, rules, targetHistory, projection }
+  const { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, projection } = state
+  return { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, projection }
 }
 
 /** État des réglages à un instant donné, pour pouvoir défaire une suppression. */
 export function snapshotSettings(): Settings {
   const state = useSettings.getState()
-  return { ...syncedPart(state), assignments: state.assignments }
+  return { ...syncedPart(state), assignments: state.assignments, plannedLinks: state.plannedLinks }
 }
 
 /**
- * Remet les réglages d'un instantané. Les classements manuels effacés entre-temps sont
- * réécrits un par un ; ceux venus de Gemini reviennent comme des classements manuels.
+ * Remet les réglages d'un instantané. Les choix manuels effacés entre-temps sont réécrits un
+ * par un ; ceux venus de Gemini reviennent comme des classements manuels.
  */
 export function restoreSettings(snapshot: Settings): void {
-  const { assignments } = useSettings.getState()
+  const { assignments, plannedLinks } = useSettings.getState()
   useSettings.setState(syncedPart(snapshot))
-  for (const [txId, targetId] of Object.entries(snapshot.assignments)) {
-    if (assignments[txId] !== targetId) useSettings.getState().assign(txId, targetId)
+  for (const [txId, categoryId] of Object.entries(snapshot.assignments)) {
+    if (assignments[txId] !== categoryId) useSettings.getState().assign(txId, categoryId)
+  }
+  for (const [txId, plannedId] of Object.entries(snapshot.plannedLinks)) {
+    if (plannedLinks[txId] !== plannedId) useSettings.getState().linkPlanned(txId, plannedId)
   }
 }
 
@@ -217,6 +238,6 @@ export function rememberMerchant(label: string, categoryId: string) {
   if (!label.trim()) return
   const state = useSettings.getState()
   const existing = state.rules.find((r) => r.merchant !== undefined && merchantKey(r.merchant) === merchantKey(label))
-  if (existing) state.updateRule(existing.id, { categoryId, lineId: undefined })
+  if (existing) state.updateRule(existing.id, { categoryId })
   else state.addRule({ merchant: label.trim(), categoryId })
 }

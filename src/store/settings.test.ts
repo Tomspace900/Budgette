@@ -7,7 +7,7 @@ vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 import { DEFAULT_SETTINGS } from '@/domain/settings'
 import { receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
 
-const { assignments: _assignments, ...defaults } = DEFAULT_SETTINGS
+const { assignments: _assignments, plannedLinks: _plannedLinks, ...defaults } = DEFAULT_SETTINGS
 const saves = () => mutation.mock.calls.filter(([, args]) => 'settings' in args).map(([, args]) => args.settings)
 
 beforeEach(async () => {
@@ -58,15 +58,15 @@ describe('synchronisation des réglages', () => {
     useSettings.getState().assign('tx1', 'shopping')
     await vi.runAllTimersAsync()
     expect(saves()).toEqual([])
-    expect(mutation).toHaveBeenCalledWith(expect.anything(), { txId: 'tx1', targetId: 'shopping', fromAi: undefined })
+    expect(mutation).toHaveBeenCalledWith(expect.anything(), { txId: 'tx1', categoryId: 'shopping', fromAi: undefined })
   })
 
-  it('une règle visant un poste part sans champ vide', async () => {
-    useSettings.getState().addRule({ contains: 'EDF', lineId: 'gas', categoryId: undefined })
+  it('une règle sans dépense prévue part sans champ vide', async () => {
+    useSettings.getState().addRule({ contains: 'EDF', categoryId: 'housing', plannedId: undefined })
     await vi.runAllTimersAsync()
     const rule = saves()[0].rules[0]
-    expect(rule).toMatchObject({ contains: 'EDF', lineId: 'gas' })
-    expect('categoryId' in rule).toBe(false)
+    expect(rule).toMatchObject({ contains: 'EDF', categoryId: 'housing' })
+    expect('plannedId' in rule).toBe(false)
   })
 
   it('distingue deux règles enregistrées sous le même identifiant', () => {
@@ -77,11 +77,12 @@ describe('synchronisation des réglages', () => {
 })
 
 describe('annulation d\'une suppression', () => {
-  it('une catégorie supprimée revient avec ses règles, ses dépenses prévues et ses classements', async () => {
+  it('une catégorie supprimée revient avec ses règles et ses classements', async () => {
     const state = useSettings.getState()
     const id = state.addCategory('Vacances')
+    const location = state.addPlanned('Location')
     state.addRule({ contains: 'CAMPING', categoryId: id })
-    state.addLine('Location', id)
+    state.addRule({ contains: 'GITE', categoryId: id, plannedId: location })
     state.assign('tx1', id)
     await vi.runAllTimersAsync()
     const before = snapshotSettings()
@@ -89,6 +90,10 @@ describe('annulation d\'une suppression', () => {
     useSettings.getState().removeCategory(id)
     expect(useSettings.getState().categories.some((c) => c.id === id)).toBe(false)
     expect(useSettings.getState().assignments).not.toHaveProperty('tx1')
+    // La règle qui rattache à une dépense prévue reste, en « Divers » ; l'autre disparaît.
+    expect(useSettings.getState().rules.filter((r) => r.contains === 'CAMPING' || r.contains === 'GITE')).toEqual([
+      expect.objectContaining({ contains: 'GITE', categoryId: 'misc', plannedId: location }),
+    ])
 
     mutation.mockClear()
     restoreSettings(before)
@@ -96,10 +101,10 @@ describe('annulation d\'une suppression', () => {
     const after = useSettings.getState()
     expect(after.categories).toEqual(before.categories)
     expect(after.rules).toEqual(before.rules)
-    expect(after.lines).toEqual(before.lines)
+    expect(after.planned).toEqual(before.planned)
     expect(after.assignments).toEqual(before.assignments)
     // Le classement effacé sur le serveur y est réécrit, et les réglages repartent.
-    expect(mutation.mock.calls.some(([, args]) => args.txId === 'tx1' && args.targetId === id)).toBe(true)
+    expect(mutation.mock.calls.some(([, args]) => args.txId === 'tx1' && args.categoryId === id)).toBe(true)
     expect(saves().at(-1).categories).toEqual(before.categories)
   })
 })

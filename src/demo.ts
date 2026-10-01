@@ -10,13 +10,13 @@ import { receiveRemoteSettings, useSettings } from '@/store/settings'
 
 export function loadDemo(): void {
   const files = [BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv))
-  const { assignments: _assignments, ...defaults } = DEFAULT_SETTINGS
+  const { assignments: _assignments, plannedLinks: _plannedLinks, ...defaults } = DEFAULT_SETTINGS
   receiveRemoteSettings({
     ...defaults,
     startMonth: '2026-01',
     livretFloor: 300_000,
     tranches: { amount: 100_000, months: ['2026-03', '2026-06', '2026-09'] },
-    rules: [{ id: 'demo-rent', lineId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...defaults.rules],
+    rules: [{ id: 'demo-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...defaults.rules],
     targetHistory: [
       {
         from: '2026-01',
@@ -26,7 +26,7 @@ export function loadDemo(): void {
           envelopeGroceries: 25_000,
           dca: 30_000,
           livretProvision: 25_000,
-          lines: { rent: 80_000, telecom: 3_000, gas: 6_000 },
+          planned: { rent: 80_000, telecom: 3_000, gas: 6_000 },
         },
       },
     ],

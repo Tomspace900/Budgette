@@ -37,7 +37,7 @@ describe('export CSV', () => {
   })
 
   it('protège les séparateurs et neutralise les formules', () => {
-    expect(lines[3]).toBe("2026-09-28;2026-09;BoursoBank;'=SOMME(A1);250,00;;;Interne;")
+    expect(lines[3]).toBe("2026-09-28;2026-09;BoursoBank;'=SOMME(A1);250,00;Virement interne;;Interne;")
     expect(lines[4]).toBe('2026-09-30;2026-09;BoursoBank;"Bouygues; ""box""";-7,99;Abonnements et services;Box et mobile;Externe;')
   })
 })

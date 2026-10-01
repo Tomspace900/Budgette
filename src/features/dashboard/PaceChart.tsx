@@ -5,7 +5,7 @@ import type { Pace } from '@/domain/pace'
 const HEIGHT = 200
 const PAD = { top: 16, right: 12, bottom: 22, left: 12 }
 
-/** Dépense cumulée en courses et sorties face au rythme idéal (droite de 0 au budget). */
+/** Dépense cumulée sur la carte face au rythme idéal (droite de 0 au budget). */
 export function PaceChart({ pace, month }: { pace: Pace; month: string }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -60,7 +60,7 @@ export function PaceChart({ pace, month }: { pace: Pace; month: string }) {
             width={width}
             height={HEIGHT}
             role="img"
-            aria-label={`Dépense cumulée en courses et sorties : ${formatEur(pace.spent)} sur ${formatEur(target)}`}
+            aria-label={`Dépense cumulée sur la carte : ${formatEur(pace.spent)} sur ${formatEur(target)}`}
             className="block touch-none"
             onPointerMove={onMove}
             onPointerDown={onMove}

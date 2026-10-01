@@ -69,7 +69,7 @@ export function TransactionsView({
   const days = useMemo(() => {
     const visible = scope
       .filter((t) => account === 'all' || t.account === account)
-      .filter((t) => categoryId === 'all' || resolveCategory(t, settings)?.categoryId === categoryId)
+      .filter((t) => categoryId === 'all' || resolveCategory(t, settings).categoryId === categoryId)
       .filter((t) => !hideInternal || t.flow !== 'internal')
       .filter((t) => !classifying || unclassified.has(t.id))
       .filter((t) => !onlyExceptional || exceptionalIds.includes(t.id))
@@ -122,6 +122,7 @@ export function TransactionsView({
         />
         <CategoryPicker
           label="Filtrer par catégorie"
+          withSystem
           size="chip"
           value={categoryId}
           onChange={setCategoryId}

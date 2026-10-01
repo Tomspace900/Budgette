@@ -4,7 +4,7 @@ import type { Category } from './settings'
  * Palette des catégories : huit teintes validées, plus un gris neutre. Les valeurs ci-dessous
  * sont celles du thème sombre ; `src/index.css` en définit les deux versions (`--cat-*`), que
  * l'interface utilise via `categoryColor` pour suivre le thème.
- * Douze catégories se partagent donc neuf couleurs : c'est l'icône qui identifie une
+ * Les catégories, plus nombreuses, se partagent donc neuf couleurs : c'est l'icône qui identifie une
  * catégorie, la couleur ne fait que regrouper. Le nom reste toujours affiché à côté.
  */
 export const CATEGORY_COLORS = {
@@ -32,6 +32,7 @@ export const CATEGORY_ICONS = [
   'Repeat', 'HeartPulse', 'PiggyBank', 'Briefcase', 'Tag', 'Car', 'Fuel', 'Bike', 'Coffee',
   'Beer', 'Dumbbell', 'Gamepad2', 'Music', 'BookOpen', 'GraduationCap', 'Shirt', 'Gift',
   'PawPrint', 'Baby', 'Smartphone', 'Wifi', 'Zap', 'Wrench', 'Landmark', 'Users',
+  'Banknote', 'Percent', 'TrendingUp', 'ArrowLeftRight',
 ] as const
 
 export type CategoryIcon = (typeof CATEGORY_ICONS)[number]
@@ -49,6 +50,11 @@ const DEFAULTS: Record<string, { icon: CategoryIcon; color: CategoryColor }> = {
   finance: { icon: 'PiggyBank', color: 'aqua' },
   work: { icon: 'Briefcase', color: 'blue' },
   misc: { icon: 'Tag', color: 'gray' },
+  salary: { icon: 'Banknote', color: 'green' },
+  interest: { icon: 'Percent', color: 'green' },
+  investment: { icon: 'TrendingUp', color: 'violet' },
+  savings: { icon: 'PiggyBank', color: 'aqua' },
+  internal: { icon: 'ArrowLeftRight', color: 'gray' },
 }
 
 /** Icône et couleur d'une catégorie : son choix enregistré, sinon sa valeur par défaut, sinon un repli neutre. */

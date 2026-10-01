@@ -1,9 +1,11 @@
-import { RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
+import { CalendarClock, RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
 import { Amount } from '@/components/Amount'
+import { CategoryIcon } from '@/components/CategoryIcon'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
+import { Picker } from '@/components/Picker'
 import { ACCOUNTS, KIND_LABEL } from '@/domain/accounts'
-import { resolveCategory, type Rule } from '@/domain/settings'
+import { NOT_PLANNED, resolveCategory, type Rule } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
@@ -13,6 +15,7 @@ import { toast, toastUndo } from '@/store/toast'
 import { closeTransaction, useTransactionSheet } from '@/store/transactionSheet'
 
 const AUTO = '__auto'
+const plannedIcon = <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 
 /**
  * Détail d'une opération : on y reclasse, on la marque exceptionnelle, on crée une règle.
@@ -50,73 +53,104 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const fromAi = useAi((s) => s.acceptedIds.includes(t.id))
   const resolution = resolveCategory(t, settings)
   const internal = t.flow === 'internal'
+  const system = resolution.source === 'system'
   // Seules les opérations réelles du compte courant pèsent sur la marge.
-  const canFlag = t.account === 'bourso' && !internal
+  const canFlag = t.account === 'bourso' && !system
+  const plannedManual = settings.plannedLinks[t.id] !== undefined
+  const category = settings.categories.find((c) => c.id === resolution.categoryId)
 
   const createRule = () => {
     const current = resolveCategory(t, useSettings.getState())
-    if (!current) return
     const snapshot = snapshotSettings()
     useSettings.getState().addRule({
       contains: t.label,
-      ...(current.lineId ? { lineId: current.lineId } : { categoryId: current.categoryId }),
+      categoryId: current.categoryId,
+      ...(current.plannedId ? { plannedId: current.plannedId } : {}),
     })
-    // La règle prend le relais du classement manuel.
+    // La règle prend le relais des choix manuels.
     useSettings.getState().assign(t.id, null)
+    if (useSettings.getState().plannedLinks[t.id] !== undefined) useSettings.getState().linkPlanned(t.id, null)
     toastUndo(`Règle créée pour « ${t.label} »`, () => restoreSettings(snapshot))
   }
+  const offerRule = (what: string) =>
+    // La règle est proposée au moment où elle sert, puis disparaît avec le toast.
+    toast(`« ${t.label} » ${what}`, { action: { label: 'Toujours', run: createRule } })
 
   const reclassify = (target: string) => {
     if (target === AUTO) return settings.assign(t.id, null)
     settings.assign(t.id, target)
-    const name =
-      settings.lines.find((l) => l.id === target)?.name ?? settings.categories.find((c) => c.id === target)?.name
-    // La règle est proposée au moment où elle sert, puis disparaît avec le toast.
-    toast(`« ${t.label} » classée en ${name}`, { action: { label: 'Toujours', run: createRule } })
+    offerRule(`classée en ${settings.categories.find((c) => c.id === target)?.name}`)
+  }
+  const relink = (target: string) => {
+    if (target === AUTO) return settings.linkPlanned(t.id, null)
+    settings.linkPlanned(t.id, target)
+    const name = settings.planned.find((p) => p.id === target)?.name
+    offerRule(name ? `rattachée à ${name}` : 'détachée des dépenses prévues')
+  }
+  const backToRules = {
+    value: AUTO,
+    label: 'Revenir aux règles',
+    icon: <RotateCcw className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+    group: 'Classement',
   }
 
   return (
     <div className="space-y-5 p-4">
-      {resolution && (
-        <section className="space-y-2">
-          <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            Catégorie
-            {resolution.source === 'rule' && <span>· {ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)}</span>}
-            {resolution.source === 'manual' && <span>· choisie à la main</span>}
-            {resolution.source === 'manual' && fromAi && (
-              <Sparkles className="size-3 text-ai" aria-label="proposée par Gemini" />
-            )}
-          </h3>
+      <section className="space-y-2">
+        <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          Catégorie
+          {resolution.source === 'rule' && <span>· {ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)}</span>}
+          {resolution.source === 'manual' && <span>· choisie à la main</span>}
+          {resolution.source === 'manual' && fromAi && (
+            <Sparkles className="size-3 text-ai" aria-label="proposée par Gemini" />
+          )}
+          {system && <span>· {systemReason(t)}</span>}
+        </h3>
+        {system ? (
+          <p className="flex h-10 items-center gap-2 rounded-lg border px-3 text-sm">
+            <CategoryIcon category={category} />
+            {category?.name}
+          </p>
+        ) : (
           <CategoryPicker
             label={`Catégorie de ${t.label}`}
-            value={resolution.lineId ?? resolution.categoryId}
+            value={resolution.categoryId}
             onChange={reclassify}
-            withLines={t.account === 'bourso'}
             className="h-10 w-full"
-            after={
-              resolution.source === 'manual'
-                ? [
-                    {
-                      value: AUTO,
-                      label: 'Revenir aux règles',
-                      icon: <RotateCcw className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
-                      group: 'Classement',
-                    },
-                  ]
-                : []
-            }
+            after={resolution.source === 'manual' ? [backToRules] : []}
           />
-          {resolution.source === 'manual' && (
-            <button
-              type="button"
-              onClick={createRule}
-              className="flex min-h-10 w-full items-center gap-2 rounded-lg px-1 text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <Wand2 className="size-4 shrink-0" aria-hidden />
-              <span className="truncate">Toujours classer « {t.label} » ainsi</span>
-            </button>
-          )}
+        )}
+      </section>
+
+      {t.account === 'bourso' && !system && (
+        <section className="space-y-2">
+          <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Dépense prévue
+            {plannedManual ? <span>· choisie à la main</span> : resolution.plannedId && <span>· par une règle</span>}
+          </h3>
+          <Picker
+            label={`Dépense prévue de ${t.label}`}
+            value={resolution.plannedId ?? NOT_PLANNED}
+            onChange={relink}
+            className="h-10 w-full"
+            options={[
+              { value: NOT_PLANNED, label: 'Aucune : imprévue', icon: plannedIcon },
+              ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
+              ...(plannedManual ? [backToRules] : []),
+            ]}
+          />
         </section>
+      )}
+
+      {(resolution.source === 'manual' || plannedManual) && (
+        <button
+          type="button"
+          onClick={createRule}
+          className="flex min-h-10 w-full items-center gap-2 rounded-lg px-1 text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <Wand2 className="size-4 shrink-0" aria-hidden />
+          <span className="truncate">Toujours classer « {t.label} » ainsi</span>
+        </button>
       )}
 
       {canFlag && (
@@ -182,6 +216,13 @@ function formatLongDate(date: string): string {
     timeZone: 'UTC',
   })
   return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** Pourquoi une catégorie système s'impose. */
+function systemReason(t: Transaction): string {
+  if (t.flow === 'internal') return 'entre vos comptes'
+  if (t.isSalary) return 'reconnue par la banque'
+  return `opération ${ACCOUNTS[t.account].name}`
 }
 
 /** Ce qui a déclenché la règle, pour comprendre un classement inattendu. */

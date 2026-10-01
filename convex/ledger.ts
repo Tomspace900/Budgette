@@ -96,6 +96,7 @@ export const restore = mutation({
     closingBalances: v.array(balance),
     exceptionalIds: v.array(v.string()),
     assignments: v.record(v.string(), v.string()),
+    plannedLinks: v.record(v.string(), v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -110,11 +111,13 @@ export const restore = mutation({
     await upsert(ctx, userId, args.transactions)
     await setBalances(ctx, userId, args.closingBalances)
     const exceptional = new Set(args.exceptionalIds)
-    for (const txId of new Set([...exceptional, ...Object.keys(args.assignments)])) {
+    const txIds = new Set([...exceptional, ...Object.keys(args.assignments), ...Object.keys(args.plannedLinks)])
+    for (const txId of txIds) {
       await ctx.db.insert('annotations', {
         userId,
         txId,
         assignment: args.assignments[txId],
+        planned: args.plannedLinks[txId],
         exceptional: exceptional.has(txId) || undefined,
       })
     }

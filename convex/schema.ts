@@ -40,16 +40,23 @@ export const transactionFields = {
   pairedWith: v.optional(v.string()),
 }
 
-const targets = v.object({
+const targetFields = {
   salary: v.number(),
   envelope: v.number(),
   envelopeGroceries: v.number(),
   dca: v.number(),
   livretProvision: v.number(),
-  lines: v.record(v.string(), v.number()),
-})
+}
+const ruleFields = {
+  id: v.string(),
+  plannedId: v.optional(v.string()),
+  contains: v.optional(v.string()),
+  amount: v.optional(v.number()),
+  mcc: v.optional(v.array(v.string())),
+  merchant: v.optional(v.string()),
+}
 
-/** Réglages du budget, au même format que `Settings` dans `src/domain/settings.ts`. */
+/** Réglages du budget, au même format que `StoredSettings` dans `src/domain/settings.ts`. */
 export const settingsFields = {
   startMonth: v.string(),
   livretFloor: v.number(),
@@ -63,25 +70,39 @@ export const settingsFields = {
       color: v.optional(v.string()),
     }),
   ),
-  lines: v.array(v.object({ id: v.string(), name: v.string(), categoryId: v.string() })),
-  rules: v.array(
-    v.object({
-      id: v.string(),
-      categoryId: v.optional(v.string()),
-      lineId: v.optional(v.string()),
-      contains: v.optional(v.string()),
-      amount: v.optional(v.number()),
-      mcc: v.optional(v.array(v.string())),
-      merchant: v.optional(v.string()),
-    }),
+  planned: v.array(v.object({ id: v.string(), name: v.string() })),
+  rules: v.array(v.object({ ...ruleFields, categoryId: v.string() })),
+  targetHistory: v.array(
+    v.object({ from: v.string(), targets: v.object({ ...targetFields, planned: v.record(v.string(), v.number()) }) }),
   ),
-  targetHistory: v.array(v.object({ from: v.string(), targets })),
   projection: v.object({
     annualRate: v.number(),
     years: v.number(),
     peaValue: v.union(v.number(), v.null()),
     peaOpening: v.optional(v.number()),
   }),
+}
+
+/**
+ * Réglages tels qu'ils peuvent être enregistrés : le format courant, ou le précédent où les
+ * dépenses prévues étaient des « postes » rangés dans une catégorie (`lines`, `lineId`).
+ * `convex/legacy.ts` convertit ce dernier ; ces champs disparaîtront une fois la base convertie.
+ */
+export const storedSettingsFields = {
+  ...settingsFields,
+  planned: v.optional(settingsFields.planned),
+  lines: v.optional(v.array(v.object({ id: v.string(), name: v.string(), categoryId: v.optional(v.string()) }))),
+  rules: v.array(v.object({ ...ruleFields, categoryId: v.optional(v.string()), lineId: v.optional(v.string()) })),
+  targetHistory: v.array(
+    v.object({
+      from: v.string(),
+      targets: v.object({
+        ...targetFields,
+        planned: v.optional(v.record(v.string(), v.number())),
+        lines: v.optional(v.record(v.string(), v.number())),
+      }),
+    }),
+  ),
 }
 
 export default defineSchema({
@@ -96,8 +117,10 @@ export default defineSchema({
   annotations: defineTable({
     userId: v.id('users'),
     txId: v.string(),
-    /** Classement manuel : identifiant de poste planifié ou de catégorie. */
+    /** Catégorie choisie à la main (au format précédent, parfois un poste : voir `legacy.ts`). */
     assignment: v.optional(v.string()),
+    /** Dépense prévue choisie à la main ; chaîne vide : détachée de toute dépense prévue. */
+    planned: v.optional(v.string()),
     exceptional: v.optional(v.boolean()),
     /** Déjà soumise à Gemini. */
     aiReviewed: v.optional(v.boolean()),
@@ -127,7 +150,7 @@ export default defineSchema({
     asOf: v.string(),
   }).index('by_user_account', ['userId', 'account']),
 
-  settings: defineTable({ userId: v.id('users'), ...settingsFields }).index('by_user', ['userId']),
+  settings: defineTable({ userId: v.id('users'), ...storedSettingsFields }).index('by_user', ['userId']),
 
   // Clés d'accès (passkeys) du propriétaire : une par appareil ou par trousseau synchronisé.
   passkeys: defineTable({

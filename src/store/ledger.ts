@@ -34,7 +34,7 @@ interface LedgerState {
   toggleExceptional: (id: string) => void
   importFiles: (files: File[]) => Promise<{ records: ImportRecord[]; failures: ImportFailure[] }>
   /** Remplace les relevés et annotations du serveur par ceux d'une sauvegarde. */
-  restore: (data: LedgerData, assignments: Record<string, string>) => Promise<void>
+  restore: (data: LedgerData, choices: { assignments: Record<string, string>; plannedLinks: Record<string, string> }) => Promise<void>
 }
 
 const balancesOf = (balances: LedgerData['closingBalances']) =>
@@ -92,12 +92,13 @@ export const useLedger = create<LedgerState>()((set, get) => ({
     return { records, failures }
   },
 
-  restore: async (data, assignments) => {
+  restore: async (data, { assignments, plannedLinks }) => {
     await mutate(api.ledger.restore, {
       transactions: data.transactions,
       closingBalances: balancesOf(data.closingBalances),
       exceptionalIds: data.exceptionalIds,
       assignments,
+      plannedLinks,
     })
   },
 }))
