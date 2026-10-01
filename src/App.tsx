@@ -19,6 +19,7 @@ import { useQuery } from 'convex/react'
 import { useEffect, useRef, useState } from 'react'
 import { type Command, CommandPalette } from '@/components/CommandPalette'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { MonthSwitcher } from '@/components/MonthSwitcher'
 import { Toaster } from '@/components/Toaster'
 import { TransactionSheet } from '@/components/TransactionSheet'
@@ -286,6 +287,8 @@ export default function App() {
           </div>
         </header>
         <main className="mx-auto max-w-4xl px-4 py-4 md:px-8">
+          {/* Une erreur dans un écran reste dans cet écran ; changer d'onglet repart de zéro. */}
+          <ErrorBoundary key={current} onReset={() => setView('overview')} resetLabel="Revenir à l'Aperçu">
           {welcome && <MobileWelcome onPick={() => filePicker.current?.click()} />}
           {current === 'import' && !welcome && <ImportView failures={failures} onFiles={handleFiles} />}
           {current === 'overview' && month && (
@@ -313,6 +316,7 @@ export default function App() {
           )}
           {current === 'savings' && latestMonth && <SavingsView month={latestMonth} />}
           {current === 'settings' && !empty && <SettingsView />}
+          </ErrorBoundary>
         </main>
       </div>
 
