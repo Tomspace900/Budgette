@@ -7,7 +7,6 @@ import { Picker } from '@/components/Picker'
 import { ACCOUNTS, KIND_LABEL } from '@/domain/accounts'
 import { NOT_PLANNED, resolveCategory, type Rule } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
-import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
@@ -154,19 +153,13 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
       )}
 
       {canFlag && (
-        <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border p-3">
-          <span className="text-sm">
-            Dépense exceptionnelle
-            <span className="mt-0.5 block text-xs text-muted-foreground">
-              Garde sa catégorie mais sort du budget du mois : elle n'entame pas la marge. Pour un
-              achat rare, une avance remboursée…
-            </span>
-          </span>
+        <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border px-3 py-2.5">
+          <span className="text-sm">Dépense exceptionnelle</span>
           <input
             type="checkbox"
             checked={exceptional}
             onChange={() => toggleExceptional(t.id)}
-            className={cn('mt-0.5 size-5 shrink-0 accent-foreground')}
+            className="size-5 shrink-0 accent-foreground"
           />
         </label>
       )}

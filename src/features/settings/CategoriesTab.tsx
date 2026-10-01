@@ -28,7 +28,7 @@ export function CategoriesTab() {
   }
   return (
     <div className="space-y-6">
-      <Section title="Dépenses" hint="Communes à tous les comptes. Touchez une catégorie pour la renommer ou changer son icône.">
+      <Section title="Dépenses">
         {categories
           .filter((c) => !isSystemCategory(c.id))
           .map((c) => {
@@ -47,7 +47,6 @@ export function CategoriesTab() {
       </Section>
       <Section
         title="Revenus, épargne, virements"
-        hint="Déduites de l'opération elle-même (compte, salaire, virement entre vos comptes) : elles ne se choisissent pas et ne comptent pas dans les dépenses."
       >
         {categories
           .filter((c) => isSystemCategory(c.id))
@@ -103,7 +102,7 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
           />
         </div>
       </Field>
-      <Field label="Couleur" hint="La couleur regroupe ; c'est l'icône et le nom qui identifient.">
+      <Field label="Couleur">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Couleur">
           {(Object.keys(CATEGORY_COLORS) as CategoryColor[]).map((c) => (
             <button
@@ -161,9 +160,6 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
           </Button>
         )}
       </div>
-      {category?.builtin && (
-        <p className="text-xs text-muted-foreground">Catégorie fournie avec l'app : elle se renomme mais ne se supprime pas.</p>
-      )}
     </form>
   )
 }

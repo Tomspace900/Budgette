@@ -13,7 +13,7 @@ export function Amount({ cents, tone = 'plain', sign, className }: AmountProps) 
   return (
     <span
       className={cn(
-        'num amount whitespace-nowrap',
+        'num whitespace-nowrap',
         tone === 'muted' && 'text-muted-foreground',
         tone === 'auto' && cents > 0 && 'text-gain',
         className,

@@ -93,11 +93,6 @@ export function BudgetTab() {
 
       <Section
         title={simulating ? 'Budget simulé' : 'Budget du mois'}
-        hint={
-          simulating
-            ? 'Modifiez les montants librement : rien n’est enregistré tant que vous n’appliquez pas.'
-            : 'Une modification vaut pour le mois choisi et les suivants ; les mois antérieurs gardent leur budget.'
-        }
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Picker
@@ -127,7 +122,7 @@ export function BudgetTab() {
         </Step>
 
         <div>
-          <Step sign="−" label="Dépenses prévues" note="Attendues chaque mois sur le compte courant : loyer, abonnements…">
+          <Step sign="−" label="Dépenses prévues">
             <Amount cents={plannedTotal} className="pr-3 text-sm" />
           </Step>
           <ul className="pb-1 pl-6 sm:pl-9">
@@ -164,14 +159,14 @@ export function BudgetTab() {
           </ul>
         </div>
 
-        <Step sign="−" label="Courses" note="Payées avec la carte">
+        <Step sign="−" label="Courses">
           <MoneyInput
             label="Courses"
             value={groceries}
             onChange={(v) => setTarget((t) => ({ ...t, envelopeGroceries: v, envelope: v + outings }))}
           />
         </Step>
-        <Step sign="−" label="Hors courses" note="Restos, loisirs, shopping : tout le reste de la carte">
+        <Step sign="−" label="Hors courses">
           <MoneyInput label="Hors courses" value={outings} onChange={(v) => setTarget((t) => ({ ...t, envelope: groceries + v }))} />
         </Step>
         <Step sign="−" label="Investissement (PEA)">
@@ -184,7 +179,7 @@ export function BudgetTab() {
             onChange={(v) => setTarget((t) => ({ ...t, livretProvision: v }))}
           />
         </Step>
-        <Step sign="=" label="Marge" note="Ce qui reste sur le compte courant ; tout débit imprévu l'entame" strong>
+        <Step sign="=" label="Marge" strong>
           <Amount cents={cushion} className={cn('pr-3 text-sm font-medium', cushion < 0 && 'text-loss')} />
         </Step>
       </Section>
@@ -309,7 +304,6 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
     >
       <Field
         label="Nom"
-        hint="Les opérations s'y rattachent par une règle ou depuis leur détail ; elles gardent leur catégorie."
       >
         <input
           aria-label="Nom de la dépense prévue"
@@ -342,11 +336,6 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
           </Button>
         )}
       </div>
-      {planned && (
-        <p className="text-xs text-muted-foreground">
-          Ses règles continuent de classer dans leur catégorie ; « Annuler » rétablit tout.
-        </p>
-      )}
     </form>
   )
 }
@@ -354,13 +343,11 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
 function Step({
   sign,
   label,
-  note,
   strong,
   children,
 }: {
   sign: '+' | '−' | '='
   label: string
-  note?: string
   strong?: boolean
   children: React.ReactNode
 }) {
@@ -369,10 +356,7 @@ function Step({
       <span className="num w-3 shrink-0 text-center text-muted-foreground" aria-hidden>
         {sign}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className={cn(strong && 'font-medium')}>{label}</span>
-        {note && <span className="block text-xs text-muted-foreground">{note}</span>}
-      </span>
+      <span className={cn('min-w-0 flex-1', strong && 'font-medium')}>{label}</span>
       {children}
     </div>
   )

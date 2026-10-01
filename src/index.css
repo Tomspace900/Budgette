@@ -192,12 +192,6 @@
     }
 }
 
-/* Mode discret : les montants restent en place mais deviennent illisibles. */
-.discreet .amount {
-    filter: blur(7px);
-    user-select: none;
-}
-
 /* Safari iOS zoome sur tout champ écrit en moins de 16 px dès qu'on le touche. La règle ne
    s'applique qu'à iOS (seul à reconnaître -webkit-touch-callout) et reste hors couche pour
    passer devant les tailles de texte des utilitaires. */

@@ -2,7 +2,6 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Sparkles, Triang
 import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
-import { Hint } from '@/components/Hint'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { computeMonth, type LineResult } from '@/domain/budget'
@@ -130,13 +129,6 @@ export function OverviewView({
           </div>
         )}
 
-        {b.isTransition && (
-          <p className="rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground">
-            Mois de rodage : le fonctionnement à trois comptes démarre en {startLabel}. Les écarts
-            sont indicatifs.
-          </p>
-        )}
-
         <Card>
           <div>
             <h2 className="text-sm font-medium">
@@ -182,17 +174,10 @@ export function OverviewView({
 
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
-            <div className="flex items-start justify-between gap-3">
-              <CardTitle
-                title="Marge BoursoBank"
-                caption={anticipating ? `Prévisible en fin de mois, relevés au ${formatShortDate(lastStatement)}` : 'Ce qui reste du mois'}
-              />
-              <Hint label="la marge">
-                Ce qui reste sur le compte courant une fois passés le salaire, les dépenses prévues,
-                l'épargne et le virement vers Trade Republic. Chaque dépense imprévue l'entame ; elle
-                est prévue à {formatEur(cushion.target)} ce mois-ci.
-              </Hint>
-            </div>
+            <CardTitle
+              title="Marge BoursoBank"
+              caption={anticipating ? `Prévisible en fin de mois, relevés au ${formatShortDate(lastStatement)}` : undefined}
+            />
             <Amount cents={margin} className={cn('block text-3xl font-medium', margin < 0 && 'text-loss')} />
 
             {anticipating && (
@@ -228,13 +213,7 @@ export function OverviewView({
               )}
             </div>
             <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="flex items-center gap-1 text-muted-foreground">
-                Marge cumulée
-                <Hint label="la marge cumulée">
-                  La somme des marges de chaque mois depuis {startLabel} : ce que le compte courant a
-                  mis de côté, ou perdu, en plus du budget.
-                </Hint>
-              </span>
+              <span className="text-muted-foreground">Marge cumulée</span>
               {cushion.cumulative === null ? (
                 <span className="text-muted-foreground">dès {startLabel}</span>
               ) : (
@@ -245,7 +224,7 @@ export function OverviewView({
 
           {trend.length >= 2 ? (
             <Card>
-              <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles ; appuyez sur un mois pour l'afficher" />
+              <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles" />
               <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
             </Card>
           ) : (
@@ -478,11 +457,11 @@ function Card({ children }: { children: React.ReactNode }) {
   return <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">{children}</section>
 }
 
-function CardTitle({ title, caption }: { title: string; caption: string }) {
+function CardTitle({ title, caption }: { title: string; caption?: string }) {
   return (
     <div>
       <h2 className="text-sm font-medium">{title}</h2>
-      <p className="text-xs text-muted-foreground">{caption}</p>
+      {caption && <p className="text-xs text-muted-foreground">{caption}</p>}
     </div>
   )
 }
