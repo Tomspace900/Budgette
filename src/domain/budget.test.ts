@@ -83,3 +83,44 @@ describe('autres revenus et épargne réelle', () => {
     expect(year.rate).toBeCloseTo(year.net / (250000 + 274100))
   })
 })
+
+describe('dépenses prévues annuelles', () => {
+  const yearly: Settings = {
+    ...DEFAULT_SETTINGS,
+    startMonth: '2026-01',
+    planned: [...DEFAULT_SETTINGS.planned.filter((p) => p.id !== 'insurance'), { id: 'insurance', name: 'Assurance', period: 'yearly' }],
+    plannedLinks: { assurance: 'insurance' },
+    assignments: { assurance: 'housing' },
+    targetHistory: [
+      {
+        from: '2026-01',
+        targets: { salary: 250000, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, planned: { insurance: 36000 } },
+      },
+    ],
+  }
+  const pay = (m: string) => tx(`paie-${m}`, { isSalary: true, kind: 'transfer', amount: 250000, budgetMonth: m })
+  const all = [
+    pay('2026-01'),
+    pay('2026-02'),
+    pay('2026-03'),
+    tx('assurance', { kind: 'directDebit', amount: -36000 }),
+  ]
+
+  it('pèse 1/12 par mois sur la marge, même le mois où elle passe', () => {
+    for (const m of ['2026-02', '2026-03']) {
+      const b = computeMonth(all, m, yearly, new Set())
+      expect(b.cushion.left).toBe(250000 - 3000)
+      expect(b.cushion.yearlyReserved).toBe(3000)
+      expect(b.cushion.target).toBe(250000 - 3000)
+      // Jamais « à venir » : sa part est déjà comptée.
+      expect(b.cushion.toCome.some((x) => x.id === 'insurance')).toBe(false)
+    }
+  })
+
+  it("compte au réel dans l'épargne réelle, et suit sa réserve", () => {
+    const line = (m: string) => computeMonth(all, m, yearly, new Set()).lines.find((l) => l.id === 'insurance')!
+    expect(line('2026-02')).toMatchObject({ target: 3000, actual: 0, yearly: { annual: 36000, reserve: 6000 } })
+    expect(line('2026-03')).toMatchObject({ target: 3000, actual: 36000, yearly: { annual: 36000, reserve: 9000 - 36000 } })
+    expect(computeMonth(all, '2026-03', yearly, new Set()).realSavings.spent).toBe(36000)
+  })
+})

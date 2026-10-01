@@ -71,7 +71,13 @@ export const settingsFields = {
       nature: v.optional(v.union(v.literal('expense'), v.literal('income'))),
     }),
   ),
-  planned: v.array(v.object({ id: v.string(), name: v.string() })),
+  planned: v.array(
+    v.object({
+      id: v.string(),
+      name: v.string(),
+      period: v.optional(v.union(v.literal('monthly'), v.literal('yearly'))),
+    }),
+  ),
   rules: v.array(v.object({ ...ruleFields, categoryId: v.string() })),
   targetHistory: v.array(
     v.object({ from: v.string(), targets: v.object({ ...targetFields, planned: v.record(v.string(), v.number()) }) }),

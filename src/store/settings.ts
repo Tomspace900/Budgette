@@ -35,6 +35,11 @@ interface SettingsState extends Settings {
   addPlanned: (name: string) => string
   updatePlanned: (id: string, patch: Partial<Omit<PlannedExpense, 'id'>>) => void
   removePlanned: (id: string) => void
+  /**
+   * Change la périodicité d'une dépense prévue. Ses cibles passent d'un montant par mois à un
+   * montant par an (×12) ou l'inverse (÷12) : sa part mensuelle dans le budget ne bouge pas.
+   */
+  setPlannedPeriod: (id: string, period: 'monthly' | 'yearly') => void
   setProjection: (patch: Partial<Settings['projection']>) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
@@ -117,6 +122,21 @@ export const useSettings = create<SettingsState>()((set) => ({
           plannedLinks: without(plannedLinks, id),
         }))
       },
+
+      setPlannedPeriod: (id, period) =>
+        set(({ planned, targetHistory }) => {
+          const current = planned.find((p) => p.id === id)
+          if (!current || (current.period ?? 'monthly') === period) return {}
+          const convert = (amount: number) => (period === 'yearly' ? amount * 12 : Math.round(amount / 12))
+          return {
+            planned: planned.map((p) => (p.id === id ? { ...p, period } : p)),
+            targetHistory: targetHistory.map((h) =>
+              h.targets.planned[id] === undefined
+                ? h
+                : { ...h, targets: { ...h.targets, planned: { ...h.targets.planned, [id]: convert(h.targets.planned[id]) } } },
+            ),
+          }
+        }),
 
       setTargets: (from, change) =>
         set((state) => {

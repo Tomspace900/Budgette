@@ -1,3 +1,4 @@
+import { shiftMonth } from './budgetMonth'
 import {
   categoryKind,
   cushionTarget,
@@ -5,6 +6,7 @@ import {
   INTEREST,
   isClassifiable,
   isOtherIncome,
+  monthlyShare,
   resolveCategory,
   type Settings,
   targetsFor,
@@ -21,6 +23,12 @@ export interface LineResult {
   transactions: Transaction[]
   /** Part de `actual` marquée exceptionnelle (renseignée pour les totaux par catégorie). */
   exceptional?: number
+  /**
+   * Dépense prévue annuelle : `target` est sa part mensuelle (1/12), et la réserve ce qui a été
+   * mis de côté pour elle moins ce qui a été payé (négative : une avance à rattraper). La réserve
+   * est renseignée par `computeMonth`.
+   */
+  yearly?: { annual: number; reserve: number | null }
 }
 
 interface Tranche {
@@ -56,6 +64,8 @@ export interface MonthBudget {
      * budget quotidien. Montants positifs, à débiter.
      */
     toCome: { id: string; name: string; amount: number }[]
+    /** Part de la marge réservée ce mois-ci aux dépenses prévues annuelles. */
+    yearlyReserved: number
     /** Salaire attendu mais pas encore arrivé (0 s'il est là). */
     salaryToCome: number
     /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
@@ -129,7 +139,36 @@ export function computeMonth(
     net += r.net
   }
   const year = { net, rate: income > 0 ? net / income : null }
-  return { ...base, cushion: { ...base.cushion, cumulative }, realSavings: { ...base.realSavings, year } }
+  const lines = base.lines.map((l) =>
+    l.yearly ? { ...l, yearly: { ...l.yearly, reserve: yearlyReserve(transactions, l.id, month, settings, exceptionalIds) } } : l,
+  )
+  return { ...base, lines, cushion: { ...base.cushion, cumulative }, realSavings: { ...base.realSavings, year } }
+}
+
+/**
+ * Réserve d'une dépense prévue annuelle à la fin du mois : ses parts mensuelles depuis le premier
+ * mois où elle a une cible (pas avant le premier mois suivi ni avant les relevés), moins ce qui
+ * lui a été payé sur la même période.
+ */
+function yearlyReserve(
+  transactions: Transaction[],
+  plannedId: string,
+  month: string,
+  settings: Settings,
+  exceptionalIds: ReadonlySet<string>,
+): number {
+  const planned = settings.planned.find((p) => p.id === plannedId)!
+  const firstData = transactions.reduce((min, t) => (t.budgetMonth < min ? t.budgetMonth : min), month)
+  const firstTarget = settings.targetHistory.find((h) => (h.targets.planned[plannedId] ?? 0) > 0)?.from
+  if (firstTarget === undefined) return 0
+  const start = [firstTarget, settings.startMonth, firstData].sort().at(-1)!
+  let reserve = 0
+  for (let m = start; m <= month; m = shiftMonth(m, 1)) reserve += monthlyShare(planned, targetsFor(settings, m))
+  for (const t of transactions) {
+    if (t.budgetMonth < start || t.budgetMonth > month || exceptionalIds.has(t.id) || !isClassifiable(t)) continue
+    if (resolveCategory(t, settings).plannedId === plannedId) reserve += t.amount
+  }
+  return reserve
 }
 
 /**
@@ -185,9 +224,10 @@ export function computeBase(
     actual: spentOf(list),
     transactions: list,
   })
-  const plannedLines = settings.planned.map((p) =>
-    expense(p.id, p.name, targets.planned[p.id] ?? 0, byPlanned.get(p.id)!),
-  )
+  const plannedLines = settings.planned.map((p) => ({
+    ...expense(p.id, p.name, monthlyShare(p, targets), byPlanned.get(p.id)!),
+    ...(p.period === 'yearly' ? { yearly: { annual: targets.planned[p.id] ?? 0, reserve: null } } : {}),
+  }))
 
   const lines: LineResult[] = [
     { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
@@ -200,14 +240,17 @@ export function computeBase(
   // Marge = ce qui reste du salaire une fois les dépenses passées et l'épargne mise de côté.
   // L'épargne est comptée à sa cible : puiser dans le livret pour dépenser ne regonfle pas la
   // marge, la dépense se voit dans le budget quotidien.
+  // Une dépense annuelle pèse sur la marge pour son 1/12, chaque mois, même le mois où elle passe.
   const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
+  const yearlyReserved = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : 0), 0)
+  const plannedCharge = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : l.actual), 0)
   const spent = spentOf(daily)
-  const cushionLeft = sum(salary) - planned - spent - targets.livretProvision - targets.dca
+  const cushionLeft = sum(salary) - plannedCharge - spent - targets.livretProvision - targets.dca
 
   // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
   // diffère un peu : seules celles qui n'ont rien vu passer restent attendues.
   const toCome = plannedLines
-    .filter((l) => l.transactions.length === 0 && l.target > 0)
+    .filter((l) => !l.yearly && l.transactions.length === 0 && l.target > 0)
     .map((l) => ({ id: l.id, name: l.name, amount: l.target }))
   if (targets.envelope > spent) toCome.push({ id: DAILY, name: 'Budget quotidien', amount: targets.envelope - spent })
   const salaryToCome = salary.length === 0 ? targets.salary : 0
@@ -230,6 +273,7 @@ export function computeBase(
     cushion: {
       target: cushionTarget(settings, targets),
       left: cushionLeft,
+      yearlyReserved,
       toCome,
       salaryToCome,
       projected,

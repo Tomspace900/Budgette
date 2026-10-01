@@ -125,3 +125,17 @@ describe('annulation d\'une suppression', () => {
     expect(saves().at(-1).categories).toEqual(before.categories)
   })
 })
+
+describe('périodicité des dépenses prévues', () => {
+  it('passer en annuelle convertit les cibles sans changer la part mensuelle', () => {
+    const state = useSettings.getState()
+    state.setTargets('2026-01', (t) => ({ ...t, planned: { ...t.planned, insurance: 3000 } }))
+    state.setTargets('2026-06', (t) => ({ ...t, planned: { ...t.planned, insurance: 3500 } }))
+    useSettings.getState().setPlannedPeriod('insurance', 'yearly')
+    const after = useSettings.getState()
+    expect(after.planned.find((p) => p.id === 'insurance')?.period).toBe('yearly')
+    expect(after.targetHistory.filter((h) => h.from >= '2026-01').map((h) => h.targets.planned.insurance)).toEqual([36000, 42000])
+    useSettings.getState().setPlannedPeriod('insurance', 'monthly')
+    expect(useSettings.getState().targetHistory.filter((h) => h.from >= '2026-01').map((h) => h.targets.planned.insurance)).toEqual([3000, 3500])
+  })
+})

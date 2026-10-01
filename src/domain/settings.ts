@@ -34,6 +34,17 @@ export type CategoryKind = 'expense' | 'income' | 'savings' | 'transfer'
 export interface PlannedExpense {
   id: string
   name: string
+  /**
+   * Absente, mensuelle. Annuelle (assurance, taxe foncière…) : sa cible est un montant par an,
+   * lissé dans la marge à 1/12 chaque mois, quel que soit le mois où elle passe.
+   */
+  period?: 'monthly' | 'yearly'
+}
+
+/** Part mensuelle d'une dépense prévue dans le budget : sa cible, ou 1/12 de sa cible annuelle. */
+export function monthlyShare(planned: PlannedExpense, targets: Targets): number {
+  const target = targets.planned[planned.id] ?? 0
+  return planned.period === 'yearly' ? Math.round(target / 12) : target
 }
 
 /**
@@ -259,7 +270,7 @@ export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: str
 
 /** Marge cible : salaire moins tout ce qui est planifié. */
 export function cushionTarget(settings: Pick<Settings, 'planned'>, targets: Targets): number {
-  const planned = settings.planned.reduce((s, p) => s + (targets.planned[p.id] ?? 0), 0)
+  const planned = settings.planned.reduce((s, p) => s + monthlyShare(p, targets), 0)
   return targets.salary - planned - targets.livretProvision - targets.envelope - targets.dca
 }
 
