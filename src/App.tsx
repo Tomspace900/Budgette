@@ -326,7 +326,7 @@ export default function App() {
         ref={columnRef}
         className="min-h-dvh min-w-0 flex-1 touch-pan-y touch-pinch-zoom overflow-x-clip pb-20 md:min-h-0 md:pb-0"
       >
-        <header className="sticky top-0 z-10 flex h-[calc(3.5rem+var(--safe-top))] items-center justify-between border-b bg-background/90 px-4 pt-[var(--safe-top)] backdrop-blur md:h-14 md:pt-0 md:static md:border-b-0 md:px-8 md:pt-4">
+        <header className="sticky top-0 z-20 flex h-[calc(3.5rem+var(--safe-top))] items-center justify-between border-b bg-background/90 px-4 pt-[var(--safe-top)] backdrop-blur md:h-14 md:pt-0 md:static md:border-b-0 md:px-8 md:pt-4">
           <div className="flex min-w-0 items-center gap-2.5">
             {/* Sur ordinateur, le logo est déjà en tête de la barre latérale. */}
             <AppLogo className="md:hidden" />
