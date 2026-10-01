@@ -1,5 +1,6 @@
-import { CalendarClock, RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
+import { CalendarClock, CalendarRange, RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
 import { Amount } from '@/components/Amount'
+import { inputClass } from '@/components/MoneyInput'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
@@ -11,6 +12,7 @@ import { useLedger } from '@/store/ledger'
 import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
 import { toast, toastUndo } from '@/store/toast'
 import { closeTransaction, useTransactionSheet } from '@/store/transactionSheet'
+import { cn } from '@/lib/utils'
 
 const AUTO = '__auto'
 const plannedIcon = <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -55,6 +57,16 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   // Seule une dépense se rattache à une dépense prévue ou se lisse, quel que soit le compte.
   const isExpense = natureOf(resolution.categoryId, settings) === 'expense'
   const canFlag = isExpense
+  const smoothMonths = settings.smoothing[t.id]
+  const treatment: Treatment = exceptional ? 'exceptional' : smoothMonths !== undefined ? 'smoothed' : 'month'
+  // Exceptionnelle et lissée s'excluent : passer de l'une à l'autre retire la première.
+  const setTreatment = (next: Treatment) => {
+    if (next === treatment) return
+    if (exceptional) toggleExceptional(t.id)
+    if (smoothMonths !== undefined && next !== 'smoothed') settings.smooth(t.id, null)
+    if (next === 'exceptional') toggleExceptional(t.id)
+    if (next === 'smoothed') settings.smooth(t.id, DEFAULT_SMOOTHING)
+  }
   const plannedManual = settings.plannedLinks[t.id] !== undefined
 
   const createRule = () => {
@@ -145,15 +157,40 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
       )}
 
       {canFlag && (
-        <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border px-3 py-2.5">
-          <span className="text-sm">Exceptionnelle, lissée sur 12 mois</span>
-          <input
-            type="checkbox"
-            checked={exceptional}
-            onChange={() => toggleExceptional(t.id)}
-            className="size-5 shrink-0 accent-foreground"
-          />
-        </label>
+        <section className="space-y-2">
+          <h3 className="text-xs text-muted-foreground">Dans le budget</h3>
+          <div className="flex items-center gap-2">
+            <Picker
+              label={`Place de ${t.label} dans le budget`}
+              value={treatment}
+              onChange={(next) => setTreatment(next as Treatment)}
+              className="h-10 min-w-0 flex-1"
+              options={[
+                { value: 'month', label: 'Dans le budget du mois', icon: treatmentIcon },
+                { value: 'smoothed', label: 'Lissée sur plusieurs mois', icon: treatmentIcon },
+                { value: 'exceptional', label: 'Exceptionnelle, hors budget', icon: treatmentIcon },
+              ]}
+            />
+            {treatment === 'smoothed' && (
+              <label className="flex shrink-0 items-center gap-1.5 text-sm">
+                <input
+                  key={smoothMonths}
+                  aria-label="Nombre de mois du lissage"
+                  inputMode="numeric"
+                  defaultValue={smoothMonths}
+                  onBlur={(e) => {
+                    const n = Math.round(Number(e.target.value))
+                    if (Number.isInteger(n) && n >= 2 && n <= 60) settings.smooth(t.id, n)
+                    else e.target.value = String(smoothMonths)
+                  }}
+                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                  className={cn(inputClass, 'num h-10 w-14 text-right')}
+                />
+                mois
+              </label>
+            )}
+          </div>
+        </section>
       )}
 
       <dl className="divide-y rounded-xl border text-sm">
@@ -204,6 +241,11 @@ function formatLongDate(date: string): string {
 }
 
 /** Ce que l'application a reconnu dans l'opération. */
+type Treatment = 'month' | 'smoothed' | 'exceptional'
+/** Lissage proposé par défaut, modifiable aussitôt. */
+const DEFAULT_SMOOTHING = 12
+const treatmentIcon = <CalendarRange className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+
 function detectedReason(t: Transaction): string {
   if (t.flow === 'internal') return 'virement entre vos comptes'
   if (t.isSalary) return 'salaire reconnu'

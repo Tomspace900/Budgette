@@ -96,6 +96,9 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
       plannedLinks: Object.fromEntries(
         annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
       ),
+      smoothing: Object.fromEntries(
+        annotations.flatMap((a) => (a.smoothMonths !== undefined ? [[a.txId, a.smoothMonths]] : [])),
+      ),
     },
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
   }

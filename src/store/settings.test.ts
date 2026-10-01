@@ -7,7 +7,7 @@ vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 import { DEFAULT_SETTINGS } from '@/domain/settings'
 import { receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
 
-const { assignments: _assignments, plannedLinks: _plannedLinks, ...defaults } = DEFAULT_SETTINGS
+const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
 const saves = () => mutation.mock.calls.filter(([, args]) => 'settings' in args).map(([, args]) => args.settings)
 
 beforeEach(async () => {

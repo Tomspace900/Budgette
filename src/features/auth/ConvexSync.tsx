@@ -47,6 +47,9 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
       plannedLinks: Object.fromEntries(
         annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
       ),
+      smoothing: Object.fromEntries(
+        annotations.flatMap((a) => (a.smoothMonths !== undefined ? [[a.txId, a.smoothMonths]] : [])),
+      ),
     })
     useAi.setState({ acceptedIds: ids((a) => a.aiAccepted) })
   }, [annotations])

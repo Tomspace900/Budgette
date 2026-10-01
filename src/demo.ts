@@ -10,7 +10,7 @@ import { receiveRemoteSettings, useSettings } from '@/store/settings'
 
 export function loadDemo(): void {
   const files = [BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv))
-  const { assignments: _assignments, plannedLinks: _plannedLinks, ...defaults } = DEFAULT_SETTINGS
+  const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
   receiveRemoteSettings({
     ...defaults,
     startMonth: '2026-01',

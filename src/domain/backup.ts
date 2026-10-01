@@ -41,6 +41,7 @@ export function buildBackup(ledger: LedgerData, settings: Settings, now: Date): 
       targetHistory: settings.targetHistory,
       assignments: settings.assignments,
       plannedLinks: settings.plannedLinks,
+      smoothing: settings.smoothing,
       projection: settings.projection,
     },
   }
@@ -79,6 +80,7 @@ export function parseBackup(text: string): { ledger: LedgerData; settings: Setti
       closingBalances: ledger.closingBalances ?? {},
       exceptionalIds: Array.isArray(ledger.exceptionalIds) ? ledger.exceptionalIds : [],
     },
-    settings: data.settings as Settings,
+    // Une sauvegarde d'avant le lissage n'en a pas.
+    settings: { ...(data.settings as Settings), smoothing: (data.settings as Partial<Settings>).smoothing ?? {} },
   }
 }

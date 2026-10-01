@@ -97,6 +97,7 @@ export const restore = mutation({
     exceptionalIds: v.array(v.string()),
     assignments: v.record(v.string(), v.string()),
     plannedLinks: v.record(v.string(), v.string()),
+    smoothing: v.optional(v.record(v.string(), v.number())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -111,7 +112,13 @@ export const restore = mutation({
     await upsert(ctx, userId, args.transactions)
     await setBalances(ctx, userId, args.closingBalances)
     const exceptional = new Set(args.exceptionalIds)
-    const txIds = new Set([...exceptional, ...Object.keys(args.assignments), ...Object.keys(args.plannedLinks)])
+    const smoothing = args.smoothing ?? {}
+    const txIds = new Set([
+      ...exceptional,
+      ...Object.keys(args.assignments),
+      ...Object.keys(args.plannedLinks),
+      ...Object.keys(smoothing),
+    ])
     for (const txId of txIds) {
       await ctx.db.insert('annotations', {
         userId,
@@ -119,6 +126,7 @@ export const restore = mutation({
         assignment: args.assignments[txId],
         planned: args.plannedLinks[txId],
         exceptional: exceptional.has(txId) || undefined,
+        smoothMonths: smoothing[txId],
       })
     }
     return null

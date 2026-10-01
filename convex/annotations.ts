@@ -3,7 +3,7 @@ import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
 import { requireOwner } from './lib'
 
-type Patch = Partial<Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'aiAccepted'>>
+type Patch = Partial<Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'smoothMonths' | 'aiAccepted'>>
 
 /**
  * Annotations posées sur les opérations : catégorie et dépense prévue choisies à la main,
@@ -17,6 +17,7 @@ export const list = query({
       assignment: v.optional(v.string()),
       planned: v.optional(v.string()),
       exceptional: v.optional(v.boolean()),
+      smoothMonths: v.optional(v.number()),
       aiAccepted: v.optional(v.boolean()),
     }),
   ),
@@ -31,6 +32,7 @@ export const list = query({
       assignment: a.assignment,
       planned: a.planned,
       exceptional: a.exceptional,
+      smoothMonths: a.smoothMonths,
       aiAccepted: a.aiAccepted,
     }))
   },
@@ -61,12 +63,25 @@ export const linkPlanned = mutation({
   },
 })
 
+/** Exceptionnelle : sort du budget et de la marge ; exclusive du lissage. */
 export const setExceptional = mutation({
   args: { txId: v.string(), exceptional: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { txId, exceptional }) => {
     const userId = await requireOwner(ctx)
-    await patch(ctx, userId, txId, { exceptional: exceptional || undefined })
+    await patch(ctx, userId, txId, { exceptional: exceptional || undefined, ...(exceptional ? { smoothMonths: undefined } : {}) })
+    return null
+  },
+})
+
+/** Lisse une dépense sur un nombre de mois (2 à 60), ou `null` pour l'arrêter ; exclusif d'exceptionnelle. */
+export const setSmoothing = mutation({
+  args: { txId: v.string(), months: v.union(v.number(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { txId, months }) => {
+    const userId = await requireOwner(ctx)
+    const valid = months !== null && Number.isInteger(months) && months >= 2 && months <= 60
+    await patch(ctx, userId, txId, valid ? { smoothMonths: months, exceptional: undefined } : { smoothMonths: undefined })
     return null
   },
 })
@@ -108,7 +123,7 @@ async function write(ctx: MutationCtx, doc: Doc<'annotations'>, change: Patch): 
   const next = { ...doc, ...change }
   // Une dépense prévue vide est un choix (« aucune ») : elle garde l'annotation.
   const empty =
-    !next.assignment && next.planned === undefined && !next.exceptional && !next.aiAccepted
+    !next.assignment && next.planned === undefined && !next.exceptional && next.smoothMonths === undefined && !next.aiAccepted
   if (empty) await ctx.db.delete(doc._id)
   else await ctx.db.patch(doc._id, change)
 }

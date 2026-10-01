@@ -108,7 +108,10 @@ export default defineSchema({
     assignment: v.optional(v.string()),
     /** Dépense prévue choisie à la main ; chaîne vide : détachée de toute dépense prévue. */
     planned: v.optional(v.string()),
+    /** Exceptionnelle : hors budget et hors marge, comptée dans l'épargne réelle. */
     exceptional: v.optional(v.boolean()),
+    /** Lissée dans la marge sur ce nombre de mois, à partir du mois où elle passe. */
+    smoothMonths: v.optional(v.number()),
     /** Classement issu d'une suggestion Gemini acceptée. */
     aiAccepted: v.optional(v.boolean()),
   }).index('by_user_txId', ['userId', 'txId']),
