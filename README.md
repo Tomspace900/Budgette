@@ -33,6 +33,10 @@ Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisé
 Un seul budget, tous comptes confondus : le compte qui paie ne change aucun calcul. Le code de
 référence est `src/domain/budget.ts` (calculs) et `src/domain/settings.ts` (classement).
 
+Cette section décrit les règles en vigueur. Les évolutions décidées et pas encore codées (autres
+revenus, épargne réelle, dépenses annuelles lissées, exceptionnelles visibles) sont dans
+[`docs/plan-budget.md`](docs/plan-budget.md).
+
 ### Mois d'une opération
 
 Le mois de la date réelle (date d'achat pour une carte). Seule exception : un salaire reçu à
@@ -58,7 +62,7 @@ Un remboursement est une opération positive : il vient en déduction de sa cat�
 | --- | --- | --- |
 | Salaire | salaires reçus | salaire net |
 | Dépenses prévues | opérations rattachées | montant de chacune |
-| Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles ; part « Courses » = catégorie Courses, « Hors courses » = le reste | courses + hors courses |
+| Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, dont le plaisir (restos, bars, sorties) | courses + hors courses |
 | Investissement (PEA) | achats du plan d'épargne | versement mensuel |
 | Épargne Livret A | mouvement net du livret, hors tranches vers le PEA | provision mensuelle |
 
