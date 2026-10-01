@@ -1,12 +1,13 @@
 import { useAuthActions } from '@convex-dev/auth/react'
 import { LogOut } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { PasskeySection } from '@/features/auth/PasskeySection'
 import { GeminiConnection } from '@/features/copilot/GeminiConnection'
 import { BackupSection, ImportHistory } from '@/features/import/ImportView'
 import { isDemo } from '@/lib/convex'
 import { hapticsSupported } from '@/lib/haptics'
+import { navigation } from '@/lib/useBackToClose'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
 import { BudgetTab } from './BudgetTab'
@@ -14,20 +15,50 @@ import { CategoriesTab } from './CategoriesTab'
 import { Section } from './parts'
 import { RulesTab } from './RulesTab'
 
+/** `path` : la fin de l'adresse (`/reglages/regles`) ; le premier onglet n'en a pas. */
 const TABS = [
-  { id: 'budget', label: 'Budget' },
-  { id: 'categories', label: 'Catégories' },
-  { id: 'rules', label: 'Règles' },
-  { id: 'data', label: 'Données' },
-  { id: 'account', label: 'Compte' },
+  { id: 'budget', label: 'Budget', path: undefined },
+  { id: 'categories', label: 'Catégories', path: 'categories' },
+  { id: 'rules', label: 'Règles', path: 'regles' },
+  { id: 'data', label: 'Données', path: 'donnees' },
+  { id: 'account', label: 'Compte', path: 'compte' },
 ] as const
 type Tab = (typeof TABS)[number]['id']
 
 export function SettingsView() {
-  const [tab, setTab] = useState<Tab>('budget')
+  // L'onglet est gardé dans l'adresse : un rechargement y ramène.
+  const [tab, setTabState] = useState<Tab>(
+    () => TABS.find((t) => t.path !== undefined && t.path === navigation.section())?.id ?? 'budget',
+  )
+  const setTab = (next: Tab) => {
+    setTabState(next)
+    navigation.setSection(TABS.find((t) => t.id === next)?.path)
+  }
+
+  // Pastille de l'onglet actif, qui glisse d'un onglet à l'autre (largeurs inégales sur téléphone).
+  const list = useRef<HTMLDivElement>(null)
+  const pill = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const place = () => {
+      const active = list.current?.querySelector<HTMLElement>('[aria-selected="true"]')
+      if (!active || !pill.current) return
+      pill.current.style.width = `${active.offsetWidth}px`
+      pill.current.style.transform = `translateX(${active.offsetLeft}px)`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    if (list.current) observer.observe(list.current)
+    return () => observer.disconnect()
+  }, [tab])
+
   return (
     <div className="space-y-6">
-      <div role="tablist" aria-label="Réglages" className="flex gap-1 rounded-xl border bg-card p-1">
+      <div ref={list} role="tablist" aria-label="Réglages" className="relative flex gap-1 rounded-xl border bg-card p-1">
+        <span
+          ref={pill}
+          aria-hidden
+          className="pointer-events-none absolute top-1 left-0 h-8 rounded-lg bg-secondary transition-[transform,width] duration-300 ease-[cubic-bezier(0.32,1.2,0.52,1)] motion-reduce:transition-none"
+        />
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -36,8 +67,8 @@ export function SettingsView() {
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              'h-8 flex-auto rounded-lg px-2 text-[13px] whitespace-nowrap transition-colors active:scale-[0.98] sm:flex-1 sm:text-sm',
-              tab === t.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
+              'relative h-8 flex-auto rounded-lg px-2 text-[13px] whitespace-nowrap transition-colors duration-300 active:scale-[0.98] sm:flex-1 sm:text-sm',
+              tab === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {t.label}

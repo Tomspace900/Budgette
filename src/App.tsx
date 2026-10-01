@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { useAuthActions } from '@convex-dev/auth/react'
 import { useQuery } from 'convex/react'
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Command, CommandPalette } from '@/components/CommandPalette'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -38,6 +38,7 @@ import { TransactionsView } from '@/features/transactions/TransactionsView'
 import { isDemo } from '@/lib/convex'
 import { exportTransactionsCsv, saveBackup } from '@/lib/dataActions'
 import { haptic } from '@/lib/haptics'
+import { animateEnter, type Step, useSwipeTabs } from '@/lib/swipeTabs'
 import { navigation, type View } from '@/lib/useBackToClose'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
@@ -96,6 +97,35 @@ export default function App() {
   // Sans aucune opération sur téléphone : rien à consulter, l'import se fait depuis un ordinateur.
   const welcome = empty && !isDesktop
   const latestMonth = months.at(-1) ?? ''
+
+  // Onglets atteignables d'un balayage, dans l'ordre de la barre.
+  const tabs = empty ? [] : nav.map((n) => n.view)
+  const tabIndex = tabs.indexOf(current)
+  const navIndex = nav.findIndex((n) => n.view === current)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const columnRef = useRef<HTMLDivElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  useSwipeTabs({
+    area: columnRef,
+    content: mainRef,
+    root: rootRef,
+    enabled: !isDesktop && tabs.length > 1,
+    canGo: (step) => tabIndex >= 0 && tabs[tabIndex + step] !== undefined,
+    go: (step) => {
+      haptic('tap')
+      setView(tabs[tabIndex + step])
+    },
+  })
+
+  // L'écran qui arrive glisse depuis le côté de son onglet.
+  const shown = useRef(current)
+  useLayoutEffect(() => {
+    const from = NAV.findIndex((n) => n.view === shown.current)
+    const to = NAV.findIndex((n) => n.view === current)
+    shown.current = current
+    if (from === to || !mainRef.current) return
+    animateEnter(mainRef.current, Math.sign(to - from) as Step)
+  }, [current])
 
   const handleFiles = async (files: File[]) => {
     if (files.length === 0) return
@@ -242,7 +272,7 @@ export default function App() {
   ]
 
   return (
-    <div className="min-h-dvh md:flex">
+    <div ref={rootRef} className="min-h-dvh md:flex">
       <nav
         aria-label="Navigation principale"
         hidden={welcome}
@@ -251,35 +281,54 @@ export default function App() {
         <p className="hidden px-3 pt-2 pb-5 text-sm font-semibold tracking-tight md:block">
           Budgette
         </p>
-        {nav.map(({ view: target, label, icon: Icon }) => (
-          <button
-            key={target}
-            type="button"
-            disabled={empty && target !== 'import'}
-            aria-current={current === target ? 'page' : undefined}
-            onClick={() => setView(target)}
-            className={cn(
-              'flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground transition-colors active:scale-[0.97] disabled:opacity-40 md:flex-none md:flex-row md:gap-2.5 md:rounded-lg md:px-3 md:py-2 md:text-sm',
-              current === target ? 'text-foreground md:bg-secondary' : 'enabled:hover:text-foreground',
-            )}
-          >
-            {/* Sur téléphone, une pastille derrière l'icône signale l'onglet actif. */}
-            <span
+        <div
+          className="relative flex flex-1 md:flex-none md:flex-col md:gap-1"
+          style={{ '--tab': navIndex, '--tabs': nav.length } as CSSProperties}
+        >
+          {/* L'onglet actif est marqué par une pastille qui glisse de l'un à l'autre, et suit le
+              doigt pendant un balayage. */}
+          {navIndex >= 0 && (
+            <span aria-hidden className="tab-indicator pointer-events-none absolute top-0 left-0">
+              <span className="mx-auto mt-2 block h-7 w-12 rounded-full bg-secondary md:m-0 md:size-full md:rounded-lg" />
+            </span>
+          )}
+          {nav.map(({ view: target, label, icon: Icon }) => (
+            <button
+              key={target}
+              type="button"
+              disabled={empty && target !== 'import'}
+              aria-current={current === target ? 'page' : undefined}
+              onClick={() => setView(target)}
               className={cn(
-                'grid h-7 w-12 place-items-center rounded-full transition-colors md:contents',
-                current === target && 'bg-secondary',
+                'relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground transition-colors duration-300 active:scale-[0.97] disabled:opacity-40 md:h-9 md:flex-none md:flex-row md:gap-2.5 md:rounded-lg md:px-3 md:py-0 md:text-sm',
+                current === target ? 'text-foreground' : 'enabled:hover:text-foreground',
               )}
             >
-              <Icon className="size-5 md:size-4" aria-hidden />
-            </span>
-            {label}
-          </button>
-        ))}
+              <span className="grid h-7 w-12 place-items-center md:contents">
+                <Icon
+                  className={cn(
+                    'size-5 transition-transform duration-300 md:size-4',
+                    current === target && 'max-md:scale-110',
+                  )}
+                  aria-hidden
+                />
+              </span>
+              {label}
+            </button>
+          ))}
+        </div>
       </nav>
 
-      <div className="min-w-0 flex-1 pb-20 md:pb-0">
+      {/* Sur téléphone, un balayage horizontal n'importe où dans l'écran change d'onglet. */}
+      <div
+        ref={columnRef}
+        className="min-h-dvh min-w-0 flex-1 touch-pan-y touch-pinch-zoom overflow-x-clip pb-20 md:min-h-0 md:pb-0"
+      >
         <header className="sticky top-0 z-10 flex h-[calc(3.5rem+var(--safe-top))] items-center justify-between border-b bg-background/90 px-4 pt-[var(--safe-top)] backdrop-blur md:h-14 md:pt-0 md:static md:border-b-0 md:px-8 md:pt-4">
-          <h1 className="text-base font-semibold tracking-tight">
+          <h1
+            key={welcome ? 'welcome' : current}
+            className="text-base font-semibold tracking-tight animate-in duration-300 fade-in motion-safe:slide-in-from-bottom-1"
+          >
             {welcome ? 'Budgette' : nav.find((n) => n.view === current)?.label}
           </h1>
           <div className="flex items-center gap-1">
@@ -308,7 +357,7 @@ export default function App() {
             </Button>
           </div>
         </header>
-        <main className="mx-auto max-w-4xl px-4 py-4 md:px-8">
+        <main ref={mainRef} className="mx-auto max-w-4xl px-4 py-4 md:px-8">
           {/* Une erreur dans un écran reste dans cet écran ; changer d'onglet repart de zéro. */}
           <ErrorBoundary key={current} onReset={() => setView('overview')} resetLabel="Revenir à l'Aperçu">
           {welcome && <MobileWelcome onPick={() => filePicker.current?.click()} />}
