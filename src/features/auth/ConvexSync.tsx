@@ -1,6 +1,7 @@
 import { useQuery } from 'convex/react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { withInferredSalaries } from '@/domain/salary'
 import { useAi } from '@/store/ai'
 import { Loading } from './AuthGate'
 import { useLedger } from '@/store/ledger'
@@ -21,7 +22,7 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
   const settings = useQuery(api.settings.get)
 
   useEffect(() => {
-    if (transactions) useLedger.setState({ transactions })
+    if (transactions) useLedger.setState({ transactions: withInferredSalaries(transactions) })
   }, [transactions])
 
   useEffect(() => {

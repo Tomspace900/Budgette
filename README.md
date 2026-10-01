@@ -50,7 +50,8 @@ partir du 25 finance le mois suivant.
 
 1. **Catégories système**, imposées par l'opération et hors dépenses : Virement interne
    (mouvement rapproché entre mes comptes), Salaire (reconnu par la catégorie BoursoBank
-   « Salaire fixe » ou « Revenus du travail »), Intérêts, Investissement (PEA, ordres, Saveback),
+   « Salaire fixe » ou « Revenus du travail », ou, quand la banque l'oublie, par un virement du
+   même payeur qu'un salaire reconnu d'au moins la moitié du plus petit de ses salaires), Intérêts, Investissement (PEA, ordres, Saveback),
    Épargne (Livret A).
 2. Sinon, dans l'ordre : le choix manuel, puis la première règle qui correspond (marchand
    mémorisé, ou libellé qui contient un texte), puis la catégorie de repli : « Divers » pour une
