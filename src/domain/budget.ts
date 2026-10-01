@@ -160,7 +160,7 @@ function computeBase(
   const lines: LineResult[] = [
     { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
     ...plannedLines,
-    expense('envelope', 'Budget carte', targets.envelope, card),
+    expense('envelope', 'Budget quotidien', targets.envelope, card),
     { id: 'dca', name: 'Investissement (PEA)', group: 'savings', target: targets.dca, actual: spentOf(plan), transactions: plan },
     { id: 'livret', name: 'Épargne Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
   ]
