@@ -1,0 +1,14 @@
+# Budgette : consignes de travail
+
+- **Tout finit dans `main`.** Il n'y a pas d'environnement de preview : une fois le travail
+  vérifié (`pnpm test`, `pnpm tsc -b`, `pnpm lint`, `pnpm build`), on le fusionne dans `main`
+  sans attendre. Un push sur `main` déploie en production (Vercel + `convex deploy`).
+- Jamais de `ignoreCommand` Vercel qui annulerait le déploiement de production.
+- pnpm uniquement.
+- Aucune donnée personnelle dans le dépôt : `exports/` et `private/` sont ignorés et ne sont
+  jamais cités.
+- Schéma Convex : changements rétrocompatibles seulement (champs nouveaux en `v.optional`).
+- Ne jamais créer de compte ni écrire de données de test dans les déploiements de l'utilisateur ;
+  tester en démo (`/?demo`, serveur de dev uniquement).
+- Un effet React ne renvoie jamais autre chose qu'une fonction de nettoyage : accolades autour
+  des appels (`window.scrollTo` renvoie une promesse dans les navigateurs récents).
