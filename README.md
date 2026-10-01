@@ -28,6 +28,71 @@ n'existe que sur le serveur de développement.
 
 Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisées sont envoyées.
 
+## Règles du budget
+
+Un seul budget, tous comptes confondus : le compte qui paie ne change aucun calcul. Le code de
+référence est `src/domain/budget.ts` (calculs) et `src/domain/settings.ts` (classement).
+
+### Mois d'une opération
+
+Le mois de la date réelle (date d'achat pour une carte). Seule exception : un salaire reçu à
+partir du 25 finance le mois suivant.
+
+### Catégorie d'une opération
+
+1. **Catégories système**, imposées par l'opération et hors dépenses : Virement interne
+   (mouvement rapproché entre mes comptes), Salaire (reconnu par la catégorie BoursoBank
+   « Salaire fixe » ou « Revenus du travail »), Intérêts, Investissement (PEA, ordres, Saveback),
+   Épargne (Livret A).
+2. Sinon, dans l'ordre : le choix manuel, puis la première règle qui correspond (marchand
+   mémorisé, ou libellé qui contient un texte), puis « Divers ».
+3. Une opération en « Divers » sans règle est « à classer » : Gemini la classe mois par mois,
+   marchand par marchand, et la validation mémorise le marchand en règle.
+
+Une opération peut en plus être rattachée à une **dépense prévue** (choix manuel, sinon règle).
+Un remboursement est une opération positive : il vient en déduction de sa catégorie.
+
+### Lignes du mois
+
+| Ligne | Réel | Cible |
+| --- | --- | --- |
+| Salaire | salaires reçus | salaire net |
+| Dépenses prévues | opérations rattachées | montant de chacune |
+| Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles ; part « Courses » = catégorie Courses, « Hors courses » = le reste | courses + hors courses |
+| Investissement (PEA) | achats du plan d'épargne | versement mensuel |
+| Épargne Livret A | mouvement net du livret, hors tranches vers le PEA | provision mensuelle |
+
+Une dépense prévue est « passée » dès qu'une opération lui est rattachée dans le mois, quel que
+soit son montant. Une dépense **exceptionnelle** garde sa catégorie (comptée et signalée dans
+« Dépenses par catégorie ») mais sort du budget et de la marge.
+
+Les cibles sont datées : une modification vaut à partir d'un mois et ne réécrit pas les
+précédents.
+
+### Marge
+
+- **Cible** : salaire − dépenses prévues − budget quotidien − Livret A − PEA, toutes cibles.
+- **Réelle** : salaire reçu − dépenses prévues réelles − budget quotidien réel − cibles Livret A
+  et PEA. L'épargne est comptée à sa cible : puiser dans le livret pour dépenser ne regonfle pas
+  la marge, la dépense se voit dans le budget quotidien.
+- **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le
+  salaire attendu, moins les dépenses prévues sans opération et le reste du budget quotidien.
+- **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`), plus celle
+  du mois affiché. Avant ce mois, les mois sont du rodage.
+
+### Épargne
+
+- Livret A : solde reconstitué à rebours depuis le dernier solde connu ; un matelas d'urgence
+  sanctuarisé ; des tranches vers le PEA, faites quand le PEA reçoit dans le mois un achat hors
+  plan d'au moins 95 % du montant.
+- PEA : compté à ses versements nets (les relevés ne donnent pas sa valeur), projeté avec le
+  versement mensuel, les tranches restantes et un rendement supposé.
+
+### Ce que les comptes déterminent encore
+
+Où va l'argent (Livret A = épargne, PEA = investissement), quels virements sont internes, et la
+lecture du salaire, que seule BoursoBank catégorise.
+
 ## Données personnelles
 
 Rien de personnel n'est versionné. Sont ignorés par git :

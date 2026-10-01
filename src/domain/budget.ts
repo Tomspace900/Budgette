@@ -50,7 +50,10 @@ export interface MonthBudget {
     salaryToCome: number
     /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
     projected: number
-    /** Marge cumulée depuis le démarrage, ou null pendant le rodage. */
+    /**
+     * Marge cumulée des mois précédents depuis le démarrage, ou null pendant le rodage. Celle du
+     * mois s'y ajoute à l'affichage : réelle s'il est clos, prévisible s'il est en cours.
+     */
     cumulative: number | null
   }
   /**
@@ -80,14 +83,13 @@ export function computeMonth(
   const base = computeBase(transactions, month, settings, exceptionalIds)
   let cumulative: number | null = null
   if (month >= settings.startMonth) {
+    // Le mois lui-même n'y entre pas : en cours, sa marge à ce jour compterait comme gagné un
+    // budget quotidien pas encore dépensé.
     cumulative = 0
     const months = new Set(transactions.map((t) => t.budgetMonth))
     for (const m of [...months].sort()) {
-      if (m < settings.startMonth || m > month) continue
-      cumulative +=
-        m === month
-          ? base.cushion.left
-          : computeBase(transactions, m, settings, exceptionalIds).cushion.left
+      if (m < settings.startMonth || m >= month) continue
+      cumulative += computeBase(transactions, m, settings, exceptionalIds).cushion.left
     }
   }
   return { ...base, cushion: { ...base.cushion, cumulative } }
