@@ -10,6 +10,7 @@ import {
   targetsFor,
 } from '@/domain/settings'
 import { mutate, reportSyncError } from '@/lib/convex'
+import { toastUndo } from './toast'
 import { api } from '../../convex/_generated/api'
 
 interface SettingsState extends Settings {
@@ -23,7 +24,8 @@ interface SettingsState extends Settings {
   addCategory: (name: string) => string
   updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color'>>) => void
   removeCategory: (id: string) => void
-  addLine: (name: string, categoryId: string) => void
+  /** Renvoie l'identifiant de la dépense prévue créée. */
+  addLine: (name: string, categoryId: string) => string
   updateLine: (id: string, patch: Partial<Omit<Line, 'id'>>) => void
   removeLine: (id: string) => void
   setProjection: (patch: Partial<Settings['projection']>) => void
@@ -86,8 +88,11 @@ export const useSettings = create<SettingsState>()((set) => ({
         }))
       },
 
-      addLine: (name, categoryId) =>
-        set(({ lines }) => ({ lines: [...lines, { id: uid(), name, categoryId }] })),
+      addLine: (name, categoryId) => {
+        const id = uid()
+        set(({ lines }) => ({ lines: [...lines, { id, name, categoryId }] }))
+        return id
+      },
       updateLine: (id, patch) =>
         set(({ lines }) => ({ lines: lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) })),
       removeLine: (id) => {
@@ -122,6 +127,31 @@ type SyncedSettings = Omit<Settings, 'assignments'>
 function syncedPart(state: Settings): SyncedSettings {
   const { startMonth, livretFloor, tranches, categories, lines, rules, targetHistory, projection } = state
   return { startMonth, livretFloor, tranches, categories, lines, rules, targetHistory, projection }
+}
+
+/** État des réglages à un instant donné, pour pouvoir défaire une suppression. */
+export function snapshotSettings(): Settings {
+  const state = useSettings.getState()
+  return { ...syncedPart(state), assignments: state.assignments }
+}
+
+/**
+ * Remet les réglages d'un instantané. Les classements manuels effacés entre-temps sont
+ * réécrits un par un ; ceux venus de Gemini reviennent comme des classements manuels.
+ */
+export function restoreSettings(snapshot: Settings): void {
+  const { assignments } = useSettings.getState()
+  useSettings.setState(syncedPart(snapshot))
+  for (const [txId, targetId] of Object.entries(snapshot.assignments)) {
+    if (assignments[txId] !== targetId) useSettings.getState().assign(txId, targetId)
+  }
+}
+
+/** Supprime tout de suite et propose de revenir en arrière, plutôt que de demander confirmation. */
+export function removeWithUndo(message: string, remove: () => void): void {
+  const snapshot = snapshotSettings()
+  remove()
+  toastUndo(message, () => restoreSettings(snapshot))
 }
 
 // Synchronisation avec Convex. Une modification locale est envoyée après un court délai

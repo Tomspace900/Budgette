@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { type BackNavigation, createBackNavigation } from './backNavigation'
 
 /** Écrans de l'application ; l'accueil est celui où le geste retour quitte l'app. */
-export type View = 'overview' | 'transactions' | 'savings' | 'copilot' | 'settings' | 'import'
+export type View = 'overview' | 'transactions' | 'savings' | 'settings' | 'import'
 
 export const navigation: BackNavigation<View> = createBackNavigation<View>(window, 'overview')
 

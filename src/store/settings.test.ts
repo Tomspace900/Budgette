@@ -5,7 +5,7 @@ const mutation = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 
 import { DEFAULT_SETTINGS } from '@/domain/settings'
-import { receiveRemoteSettings, useSettings } from './settings'
+import { receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
 
 const { assignments: _assignments, ...defaults } = DEFAULT_SETTINGS
 const saves = () => mutation.mock.calls.filter(([, args]) => 'settings' in args).map(([, args]) => args.settings)
@@ -73,5 +73,33 @@ describe('synchronisation des réglages', () => {
     const twin = { id: 'r-x', categoryId: 'misc', contains: 'A' }
     receiveRemoteSettings({ ...defaults, rules: [twin, { ...twin, contains: 'B' }, { ...twin, contains: 'C' }] })
     expect(useSettings.getState().rules.map((r) => r.id)).toEqual(['r-x', 'r-x-2', 'r-x-3'])
+  })
+})
+
+describe('annulation d\'une suppression', () => {
+  it('une catégorie supprimée revient avec ses règles, ses dépenses prévues et ses classements', async () => {
+    const state = useSettings.getState()
+    const id = state.addCategory('Vacances')
+    state.addRule({ contains: 'CAMPING', categoryId: id })
+    state.addLine('Location', id)
+    state.assign('tx1', id)
+    await vi.runAllTimersAsync()
+    const before = snapshotSettings()
+
+    useSettings.getState().removeCategory(id)
+    expect(useSettings.getState().categories.some((c) => c.id === id)).toBe(false)
+    expect(useSettings.getState().assignments).not.toHaveProperty('tx1')
+
+    mutation.mockClear()
+    restoreSettings(before)
+    await vi.runAllTimersAsync()
+    const after = useSettings.getState()
+    expect(after.categories).toEqual(before.categories)
+    expect(after.rules).toEqual(before.rules)
+    expect(after.lines).toEqual(before.lines)
+    expect(after.assignments).toEqual(before.assignments)
+    // Le classement effacé sur le serveur y est réécrit, et les réglages repartent.
+    expect(mutation.mock.calls.some(([, args]) => args.txId === 'tx1' && args.targetId === id)).toBe(true)
+    expect(saves().at(-1).categories).toEqual(before.categories)
   })
 })

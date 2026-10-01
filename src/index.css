@@ -139,6 +139,24 @@
     body {
         @apply bg-background text-foreground antialiased;
     }
+    /* Écran tactile : chaque bouton offre au moins 44 px au doigt, sans grossir à l'œil.
+       Placé en couche de base pour qu'un bouton positionné (« absolute ») le reste. */
+    @media (pointer: coarse) {
+        [data-slot="button"],
+        [data-slot="picker"] {
+            position: relative;
+        }
+        [data-slot="button"]::after,
+        [data-slot="picker"]::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: max(100%, 44px);
+            height: max(100%, 44px);
+            transform: translate(-50%, -50%);
+        }
+    }
 }
 
 @utility num {
@@ -151,4 +169,15 @@
 .discreet .amount {
     filter: blur(7px);
     user-select: none;
+}
+
+/* Safari iOS zoome sur tout champ écrit en moins de 16 px dès qu'on le touche. La règle ne
+   s'applique qu'à iOS (seul à reconnaître -webkit-touch-callout) et reste hors couche pour
+   passer devant les tailles de texte des utilitaires. */
+@supports (-webkit-touch-callout: none) {
+    input,
+    select,
+    textarea {
+        font-size: max(16px, 1em);
+    }
 }

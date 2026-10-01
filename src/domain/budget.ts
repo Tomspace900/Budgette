@@ -39,7 +39,16 @@ export interface MonthBudget {
     /** Débits et crédits du compte courant hors postes planifiés, hors exceptionnels. */
     unplanned: Transaction[]
     unplannedNet: number
-    /** Réserve cumulée depuis le démarrage, ou null pendant le rodage. */
+    /**
+     * Ce qui doit encore passer sur le compte courant ce mois-ci : dépenses prévues sans aucune
+     * opération, virement vers Trade Republic pas encore fait. Montants positifs, à débiter.
+     */
+    toCome: { id: string; name: string; amount: number }[]
+    /** Salaire attendu mais pas encore arrivé (0 s'il est là). */
+    salaryToCome: number
+    /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
+    projected: number
+    /** Marge cumulée depuis le démarrage, ou null pendant le rodage. */
     cumulative: number | null
   }
   /**
@@ -103,7 +112,7 @@ function computeBase(
 
   for (const t of bourso) {
     if (t.flow === 'internal') {
-      // Seuls les virements vers Trade Republic sortent du coussin ; les
+      // Seuls les virements vers Trade Republic sortent de la marge ; les
       // mouvements avec le Livret A sont suivis à part.
       if (t.pairedWith?.startsWith('tr:') && !isTrancheOut(t)) toTradeRepublic.push(t)
     } else if (t.isSalary) salary.push(t)
@@ -151,11 +160,22 @@ function computeBase(
     { id: 'livret', name: 'Épargne Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
   ]
 
-  // Coussin = ce qui reste sur BoursoBank une fois tout le planifié et l'imprévu passés.
-  // La provision Livret A est comptée à sa cible : puiser dans le livret ne regonfle pas le coussin.
+  // Marge = ce qui reste sur BoursoBank une fois tout le planifié et l'imprévu passés.
+  // La provision Livret A est comptée à sa cible : puiser dans le livret ne regonfle pas la marge.
   const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
   const cushionLeft =
     sum(salary) - planned + sum(toTradeRepublic) - targets.livretProvision + sum(unplanned)
+
+  // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
+  // diffère un peu : seules celles qui n'ont rien vu passer restent attendues.
+  const toCome = plannedLines
+    .filter((l) => l.transactions.length === 0 && l.target > 0)
+    .map((l) => ({ id: l.id, name: l.name, amount: l.target }))
+  if (toTradeRepublic.length === 0 && targets.envelope + targets.dca > 0) {
+    toCome.push({ id: 'toTradeRepublic', name: 'Virement vers Trade Republic', amount: targets.envelope + targets.dca })
+  }
+  const salaryToCome = salary.length === 0 ? targets.salary : 0
+  const projected = cushionLeft + salaryToCome - toCome.reduce((s, x) => s + x.amount, 0)
 
   const spent = spentOf(card)
   return {
@@ -177,6 +197,9 @@ function computeBase(
       left: cushionLeft,
       unplanned,
       unplannedNet: sum(unplanned),
+      toCome,
+      salaryToCome,
+      projected,
       cumulative: null,
     },
     categories: settings.categories

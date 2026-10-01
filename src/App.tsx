@@ -12,40 +12,53 @@ import {
   Save,
   Search,
   SlidersHorizontal,
-  Sparkles,
   TrendingUp,
 } from 'lucide-react'
 import { useAuthActions } from '@convex-dev/auth/react'
+import { useQuery } from 'convex/react'
 import { useEffect, useRef, useState } from 'react'
 import { type Command, CommandPalette } from '@/components/CommandPalette'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { MonthSwitcher } from '@/components/MonthSwitcher'
+import { Toaster } from '@/components/Toaster'
+import { TransactionSheet } from '@/components/TransactionSheet'
 import { Button } from '@/components/ui/button'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { monthsOf } from '@/domain/months'
 import { searchTransactions } from '@/domain/search'
 import { OverviewView } from '@/features/dashboard/OverviewView'
-import { CopilotView } from '@/features/copilot/CopilotView'
+import { Chat } from '@/features/copilot/Chat'
 import { ImportView } from '@/features/import/ImportView'
 import { SavingsView } from '@/features/savings/SavingsView'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { TransactionsView } from '@/features/transactions/TransactionsView'
+import { isDemo } from '@/lib/convex'
 import { exportTransactionsCsv, saveBackup } from '@/lib/dataActions'
 import { haptic } from '@/lib/haptics'
 import { navigation, type View } from '@/lib/useBackToClose'
+import { useIsDesktop } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { type ImportFailure, useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
+import { toast } from '@/store/toast'
 import { useUi } from '@/store/ui'
+import { api } from '../convex/_generated/api'
 
-const NAV: { view: View; label: string; icon: LucideIcon }[] = [
+/**
+ * Écrans de l'application. L'import se fait depuis un ordinateur : sur téléphone, il n'a pas
+ * d'onglet, et l'historique des imports se retrouve dans Réglages → Données.
+ */
+const NAV: { view: View; label: string; icon: LucideIcon; desktopOnly?: boolean }[] = [
   { view: 'overview', label: 'Aperçu', icon: LayoutDashboard },
   { view: 'transactions', label: 'Opérations', icon: List },
   { view: 'savings', label: 'Épargne', icon: TrendingUp },
-  { view: 'copilot', label: 'Copilote', icon: Sparkles },
+  { view: 'import', label: 'Import', icon: FileUp, desktopOnly: true },
   { view: 'settings', label: 'Réglages', icon: SlidersHorizontal },
-  { view: 'import', label: 'Import', icon: FileUp },
 ]
+
+/** Le sélecteur de mois n'a de sens que sur ces écrans ; les autres ne dépendent pas du mois affiché. */
+const MONTHLY: View[] = ['overview', 'transactions']
 
 export default function App() {
   const transactions = useLedger((s) => s.transactions)
@@ -59,23 +72,46 @@ export default function App() {
   const [dragging, setDragging] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [txQuery, setTxQuery] = useState('')
+  const [toClassify, setToClassify] = useState(false)
   const discreet = useUi((s) => s.discreet)
   const toggleDiscreet = useUi((s) => s.toggleDiscreet)
   const filePicker = useRef<HTMLInputElement>(null)
   const { signOut } = useAuthActions()
+  const isDesktop = useIsDesktop()
+  const nav = NAV.filter((n) => isDesktop || !n.desktopOnly)
+  const aiStatus = useQuery(api.ai.status, isDemo ? 'skip' : {})
+  const conversation = useQuery(api.chat.list, aiStatus?.configured ? {} : 'skip')
+  const geminiAvailable = aiStatus?.configured === true
 
   const months = monthsOf(transactions)
   const month =
     selectedMonth && months.includes(selectedMonth) ? selectedMonth : (months[months.length - 1] ?? '')
   const empty = transactions.length === 0
-  const current = empty ? 'import' : view
+  // Un écran gardé dans l'historique peut ne plus exister sur cet appareil (Import sur téléphone).
+  const current: View = empty ? 'import' : nav.some((n) => n.view === view) ? view : 'overview'
+  // Sans aucune opération sur téléphone : rien à consulter, l'import se fait depuis un ordinateur.
+  const welcome = empty && !isDesktop
+  const latestMonth = months.at(-1) ?? ''
 
   const handleFiles = async (files: File[]) => {
     if (files.length === 0) return
     const result = await importFiles(files)
     setFailures(result.failures)
     haptic(result.failures.length > 0 ? 'error' : 'success')
-    setView(result.failures.length > 0 ? 'import' : 'overview')
+    // Sur téléphone, pas d'écran Import pour détailler les échecs : un toast par fichier refusé.
+    if (!isDesktop) {
+      for (const f of result.failures) toast(`${f.fileName} : ${f.error}`, { tone: 'error' })
+    }
+    if (result.records.length > 0) {
+      const added = result.records.reduce((n, r) => n + r.added, 0)
+      const known = result.records.reduce((n, r) => n + r.duplicates, 0)
+      toast(
+        `${added} opération${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''}` +
+          (known > 0 ? `, ${known} déjà connue${known > 1 ? 's' : ''}` : ''),
+      )
+    }
+    if (result.failures.length === 0) setView('overview')
+    else if (isDesktop) setView('import')
   }
 
   // Dépôt de fichiers n'importe où dans la fenêtre.
@@ -109,6 +145,9 @@ export default function App() {
     document.documentElement.classList.toggle('discreet', discreet)
   }, [discreet])
 
+  // Un nouvel écran s'ouvre en haut, pas à la hauteur où l'on avait laissé le précédent.
+  useEffect(() => window.scrollTo(0, 0), [current])
+
   // Raccourcis globaux : ⌘K ouvre la palette, I lance un import.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -128,6 +167,8 @@ export default function App() {
   /** Dans la palette : le texte saisi sert aussi à retrouver des opérations. */
   const searchOperations = (query: string): Command[] => {
     const found = searchTransactions(transactions, useSettings.getState(), query)
+    // Rien trouvé : pas d'entrée « 0 résultat », la question peut aller au copilote.
+    if (found.length === 0) return []
     const open = (next: string) => {
       setTxQuery(next)
       setView('transactions')
@@ -152,7 +193,7 @@ export default function App() {
   }
 
   const commands: Command[] = [
-    ...NAV.filter((n) => !empty || n.view === 'import').map((n) => ({
+    ...nav.filter((n) => !empty || n.view === 'import').map((n) => ({
       id: `go-${n.view}`,
       label: `Aller à ${n.label}`,
       keywords: 'ouvrir écran',
@@ -182,12 +223,13 @@ export default function App() {
     <div className="min-h-dvh md:flex">
       <nav
         aria-label="Navigation principale"
+        hidden={welcome}
         className="fixed inset-x-0 bottom-0 z-20 flex border-t bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:static md:w-52 md:shrink-0 md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
       >
         <p className="hidden px-3 pt-2 pb-5 text-sm font-semibold tracking-tight md:block">
           Budgette
         </p>
-        {NAV.map(({ view: target, label, icon: Icon }) => (
+        {nav.map(({ view: target, label, icon: Icon }) => (
           <button
             key={target}
             type="button"
@@ -195,11 +237,19 @@ export default function App() {
             aria-current={current === target ? 'page' : undefined}
             onClick={() => setView(target)}
             className={cn(
-              'flex flex-1 flex-col items-center gap-1 py-2.5 text-[10px] text-muted-foreground transition-colors active:scale-[0.97] disabled:opacity-40 md:flex-none md:flex-row md:gap-2.5 md:rounded-lg md:px-3 md:py-2 md:text-sm',
+              'flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground transition-colors active:scale-[0.97] disabled:opacity-40 md:flex-none md:flex-row md:gap-2.5 md:rounded-lg md:px-3 md:py-2 md:text-sm',
               current === target ? 'text-foreground md:bg-secondary' : 'enabled:hover:text-foreground',
             )}
           >
-            <Icon className="size-5 md:size-4" aria-hidden />
+            {/* Sur téléphone, une pastille derrière l'icône signale l'onglet actif. */}
+            <span
+              className={cn(
+                'grid h-7 w-12 place-items-center rounded-full transition-colors md:contents',
+                current === target && 'bg-secondary',
+              )}
+            >
+              <Icon className="size-5 md:size-4" aria-hidden />
+            </span>
             {label}
           </button>
         ))}
@@ -208,10 +258,10 @@ export default function App() {
       <div className="min-w-0 flex-1 pb-20 md:pb-0">
         <header className="sticky top-0 z-10 flex h-[calc(3.5rem+var(--safe-top))] items-center justify-between border-b bg-background/90 px-4 pt-[var(--safe-top)] backdrop-blur md:h-14 md:pt-0 md:static md:border-b-0 md:px-8 md:pt-4">
           <h1 className="text-base font-semibold tracking-tight">
-            {NAV.find((n) => n.view === current)?.label}
+            {welcome ? 'Budgette' : nav.find((n) => n.view === current)?.label}
           </h1>
           <div className="flex items-center gap-1">
-            {month && current !== 'import' && (
+            {month && MONTHLY.includes(current) && (
               <MonthSwitcher months={months} month={month} onChange={setSelectedMonth} />
             )}
             <Button
@@ -227,8 +277,8 @@ export default function App() {
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Palette de commandes"
-              title="Palette de commandes (⌘K)"
+              aria-label="Rechercher ou demander"
+              title="Rechercher ou demander au copilote (⌘K)"
               onClick={() => setPaletteOpen(true)}
             >
               <Search />
@@ -236,14 +286,33 @@ export default function App() {
           </div>
         </header>
         <main className="mx-auto max-w-4xl px-4 py-4 md:px-8">
-          {current === 'import' && <ImportView failures={failures} onFiles={handleFiles} />}
-          {current === 'overview' && month && <OverviewView month={month} />}
-          {current === 'transactions' && month && (
-            <TransactionsView month={month} query={txQuery} onQuery={setTxQuery} />
+          {welcome && <MobileWelcome onPick={() => filePicker.current?.click()} />}
+          {current === 'import' && !welcome && <ImportView failures={failures} onFiles={handleFiles} />}
+          {current === 'overview' && month && (
+            <OverviewView
+              month={month}
+              months={months}
+              onSelectMonth={setSelectedMonth}
+              onImport={isDesktop ? () => filePicker.current?.click() : undefined}
+              onReview={() => {
+                setTxQuery('')
+                setToClassify(true)
+                setView('transactions')
+              }}
+            />
           )}
-          {current === 'savings' && month && <SavingsView month={month} />}
-          {current === 'copilot' && month && <CopilotView month={month} />}
-          {current === 'settings' && month && <SettingsView month={month} />}
+          {current === 'transactions' && month && (
+            <TransactionsView
+              month={month}
+              query={txQuery}
+              onQuery={setTxQuery}
+              geminiAvailable={geminiAvailable}
+              toClassify={toClassify}
+              onToClassify={setToClassify}
+            />
+          )}
+          {current === 'savings' && latestMonth && <SavingsView month={latestMonth} />}
+          {current === 'settings' && !empty && <SettingsView />}
         </main>
       </div>
 
@@ -263,7 +332,25 @@ export default function App() {
         onOpenChange={setPaletteOpen}
         commands={commands}
         search={empty ? undefined : searchOperations}
+        chat={
+          month
+            ? {
+                available: geminiAvailable,
+                hasConversation: (conversation?.length ?? 0) > 0,
+                render: (question, back) => <Chat month={month} question={question} onBack={back} />,
+              }
+            : undefined
+        }
       />
+
+      <TransactionSheet
+        onSearch={(query) => {
+          setTxQuery(query)
+          setView('transactions')
+        }}
+      />
+      <Toaster />
+      <ConfirmDialog />
 
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm">
@@ -272,6 +359,23 @@ export default function App() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Premier lancement sur téléphone : les relevés s'importent depuis un ordinateur. */
+function MobileWelcome({ onPick }: { onPick: () => void }) {
+  return (
+    <div className="flex flex-col items-center gap-3 px-2 py-16 text-center">
+      <FileUp className="size-6 text-muted-foreground" aria-hidden />
+      <h2 className="text-base font-medium">Aucun relevé pour l'instant</h2>
+      <p className="max-w-xs text-sm text-muted-foreground">
+        Ouvrez Budgette sur un ordinateur et déposez-y vos exports CSV BoursoBank et Trade Republic.
+        Ils apparaîtront ici aussitôt.
+      </p>
+      <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onPick}>
+        Importer depuis ce téléphone
+      </Button>
     </div>
   )
 }

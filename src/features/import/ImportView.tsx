@@ -1,10 +1,11 @@
-import { CircleAlert, CircleCheck, Download, FileUp, Save, Trash2, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { CircleAlert, Download, FileUp, Save, Trash2, Upload } from 'lucide-react'
+import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { ACCOUNTS } from '@/domain/accounts'
 import { exportTransactionsCsv, restoreBackup, saveBackup } from '@/lib/dataActions'
-import { cn } from '@/lib/utils'
+import { confirm } from '@/store/confirm'
 import { type ImportFailure, type ImportRecord, useLedger } from '@/store/ledger'
+import { toast } from '@/store/toast'
 
 const BANK_NAME = { boursobank: 'BoursoBank', traderepublic: 'Trade Republic' }
 
@@ -14,12 +15,7 @@ interface ImportViewProps {
 }
 
 export function ImportView({ failures, onFiles }: ImportViewProps) {
-  const imports = useLedger((s) => s.imports)
-  const count = useLedger((s) => s.transactions.length)
-  const clear = useLedger((s) => s.clear)
   const input = useRef<HTMLInputElement>(null)
-  const backupInput = useRef<HTMLInputElement>(null)
-  const [restored, setRestored] = useState<{ error: boolean; text: string } | null>(null)
 
   return (
     <div className="space-y-6">
@@ -61,75 +57,101 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
         </div>
       ))}
 
-      {imports.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium">
-              Imports <span className="num text-muted-foreground">· {count} opérations</span>
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              onClick={() => {
-                if (window.confirm('Effacer tous les relevés importés, sur tous vos appareils ? Vos classements sont conservés.')) clear()
-              }}
-            >
-              <Trash2 /> Tout effacer
-            </Button>
-          </div>
-          <ul className="divide-y rounded-xl border bg-card">
-            {imports.map((record) => (
-              <ImportRow key={record.id} record={record} />
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section className="space-y-3">
-        <div>
-          <h2 className="text-sm font-medium">Sauvegarde et export</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Vos relevés sont synchronisés entre vos appareils. Une sauvegarde en garde une copie
-            hors ligne ; la clé Gemini n'y figure jamais.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" disabled={count === 0} onClick={saveBackup}>
-            <Save /> Enregistrer une sauvegarde
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => backupInput.current?.click()}>
-            <Upload /> Restaurer une sauvegarde
-          </Button>
-          <Button variant="ghost" size="sm" disabled={count === 0} onClick={() => exportTransactionsCsv()}>
-            <Download /> Exporter les opérations en CSV
-          </Button>
-        </div>
-        <input
-          ref={backupInput}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={async (e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (!file) return
-            if (count > 0 && !window.confirm('Restaurer cette sauvegarde remplace les relevés et réglages actuels. Continuer ?')) return
-            try {
-              const restoredCount = await restoreBackup(file)
-              setRestored({ error: false, text: `Sauvegarde restaurée : ${restoredCount} opérations.` })
-            } catch (error) {
-              setRestored({ error: true, text: error instanceof Error ? error.message : String(error) })
-            }
-          }}
-        />
-        {restored && (
-          <p role="status" className={cn('text-xs', restored.error ? 'text-loss' : 'text-gain')}>
-            {restored.text}
-          </p>
-        )}
-      </section>
+      <ImportHistory />
     </div>
+  )
+}
+
+/** Relevés importés, du plus récent au plus ancien, avec de quoi tout effacer. */
+export function ImportHistory() {
+  const imports = useLedger((s) => s.imports)
+  const count = useLedger((s) => s.transactions.length)
+  const clear = useLedger((s) => s.clear)
+  if (imports.length === 0) return null
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-medium">
+          Imports <span className="num text-muted-foreground">· {count} opérations</span>
+        </h2>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground"
+          onClick={async () => {
+            const confirmed = await confirm({
+              title: 'Effacer tous les relevés importés ?',
+              description:
+                'Les opérations disparaissent sur tous vos appareils. Vos catégories, règles et classements sont conservés : réimporter les relevés les retrouve.',
+              confirmLabel: 'Tout effacer',
+            })
+            if (confirmed) clear()
+          }}
+        >
+          <Trash2 /> Tout effacer
+        </Button>
+      </div>
+      <ul className="divide-y rounded-xl border bg-card">
+        {imports.map((record) => (
+          <ImportRow key={record.id} record={record} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Sauvegarde complète, restauration et export CSV. */
+export function BackupSection() {
+  const count = useLedger((s) => s.transactions.length)
+  const backupInput = useRef<HTMLInputElement>(null)
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="text-sm font-medium">Sauvegarde et export</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Vos relevés sont synchronisés entre vos appareils. Une sauvegarde en garde une copie
+          hors ligne ; la clé Gemini n'y figure jamais.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" disabled={count === 0} onClick={saveBackup}>
+          <Save /> Enregistrer une sauvegarde
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => backupInput.current?.click()}>
+          <Upload /> Restaurer une sauvegarde
+        </Button>
+        <Button variant="ghost" size="sm" disabled={count === 0} onClick={() => exportTransactionsCsv()}>
+          <Download /> Exporter les opérations en CSV
+        </Button>
+      </div>
+      <input
+        ref={backupInput}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          if (
+            count > 0 &&
+            !(await confirm({
+              title: 'Restaurer cette sauvegarde ?',
+              description: 'Elle remplace les relevés et réglages actuels, sur tous vos appareils.',
+              confirmLabel: 'Restaurer',
+            }))
+          ) {
+            return
+          }
+          try {
+            const restoredCount = await restoreBackup(file)
+            toast(`Sauvegarde restaurée : ${restoredCount} opérations.`)
+          } catch (error) {
+            toast(error instanceof Error ? error.message : String(error), { tone: 'error' })
+          }
+        }}
+      />
+    </section>
   )
 }
 
@@ -160,15 +182,7 @@ function ImportRow({ record }: { record: ImportRecord }) {
             {record.duplicates > 1 ? 's' : ''}
           </span>
         )}
-        {check && check.mismatches.length === 0 && (
-          <span
-            className="flex items-center gap-1 text-gain"
-            title="Ce relevé indique le solde du compte : jour après jour, il suit bien la somme des montants lus."
-          >
-            <CircleCheck className="size-3.5" aria-hidden /> Montants cohérents avec le solde du
-            relevé, sur <span className="num">{check.checkedDays}</span> jours
-          </span>
-        )}
+        {/* Le solde du relevé ne sert qu'à détecter une lecture fautive : on ne parle que des écarts. */}
         {check && check.mismatches.length > 0 && (
           <span
             className="flex items-center gap-1 text-warn"
@@ -176,14 +190,6 @@ function ImportRow({ record }: { record: ImportRecord }) {
           >
             <CircleAlert className="size-3.5" aria-hidden /> Montants et solde du relevé ne
             concordent pas le {check.mismatches.map(shortDate).join(', ')}
-          </span>
-        )}
-        {!check && (
-          <span
-            className="text-muted-foreground"
-            title="Les exports Trade Republic ne contiennent pas le solde du compte : ce contrôle ne peut pas être fait."
-          >
-            Pas de solde dans cet export, contrôle de cohérence impossible
           </span>
         )}
       </p>

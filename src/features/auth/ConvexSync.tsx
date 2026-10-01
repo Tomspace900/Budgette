@@ -57,13 +57,40 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
   }, [loaded])
 
   if (!loaded) {
-    return (
-      <main className="grid min-h-dvh place-items-center px-6 text-center">
-        <div className="flex flex-col items-center">
-          <Loading />
-        </div>
-      </main>
-    )
+    // Hors ligne, rien n'arrivera : on le dit plutôt que d'afficher un écran qui attend.
+    if (!navigator.onLine) {
+      return (
+        <main className="grid min-h-dvh place-items-center px-6 text-center">
+          <div className="flex flex-col items-center">
+            <Loading />
+          </div>
+        </main>
+      )
+    }
+    return <Skeleton />
   }
   return children
+}
+
+/** Silhouette de l'Aperçu pendant le premier chargement : la page ne saute pas à l'arrivée des données. */
+function Skeleton() {
+  const block = 'animate-pulse rounded-xl bg-secondary'
+  return (
+    <div className="min-h-dvh md:flex" aria-busy="true" aria-label="Chargement">
+      <div className="hidden w-52 shrink-0 border-r md:block" />
+      <div className="min-w-0 flex-1">
+        <div className="flex h-[calc(3.5rem+var(--safe-top))] items-center border-b px-4 pt-(--safe-top) md:h-14 md:border-b-0 md:px-8 md:pt-4">
+          <div className="h-4 w-20 animate-pulse rounded bg-secondary" />
+        </div>
+        <div className="mx-auto max-w-4xl space-y-4 px-4 py-4 md:px-8">
+          <div className={`${block} h-72`} />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className={`${block} h-48`} />
+            <div className={`${block} h-48`} />
+          </div>
+          <div className={`${block} h-64`} />
+        </div>
+      </div>
+    </div>
+  )
 }
