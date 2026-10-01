@@ -29,7 +29,8 @@ import { formatEur } from '@/domain/money'
 import { monthsOf } from '@/domain/months'
 import { searchTransactions } from '@/domain/search'
 import { OverviewView } from '@/features/dashboard/OverviewView'
-import { Chat } from '@/features/copilot/Chat'
+import { CopilotButton } from '@/features/copilot/CopilotButton'
+import { CopilotPanel } from '@/features/copilot/CopilotPanel'
 import { ImportView } from '@/features/import/ImportView'
 import { SavingsView } from '@/features/savings/SavingsView'
 import { SettingsView } from '@/features/settings/SettingsView'
@@ -40,6 +41,7 @@ import { haptic } from '@/lib/haptics'
 import { navigation, type View } from '@/lib/useBackToClose'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
+import { closeCopilot, openCopilot } from '@/store/copilot'
 import { type ImportFailure, useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
@@ -279,6 +281,7 @@ export default function App() {
             >
               {discreet ? <EyeOff /> : <Eye />}
             </Button>
+            {geminiAvailable && month && <CopilotButton />}
             <Button
               variant="ghost"
               size="icon"
@@ -335,6 +338,8 @@ export default function App() {
           e.target.value = ''
         }}
       />
+      {geminiAvailable && month && <CopilotPanel month={month} />}
+
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
@@ -345,7 +350,7 @@ export default function App() {
             ? {
                 available: geminiAvailable,
                 hasConversation: (conversation?.length ?? 0) > 0,
-                render: (question, back) => <Chat month={month} question={question} onBack={back} />,
+                ask: (text) => openCopilot(text ?? undefined),
               }
             : undefined
         }
@@ -353,6 +358,8 @@ export default function App() {
 
       <TransactionSheet
         onSearch={(query) => {
+          // Sur téléphone, le volet du copilote couvrirait la liste demandée.
+          if (!isDesktop) closeCopilot()
           setTxQuery(query)
           setView('transactions')
         }}

@@ -1,12 +1,13 @@
 import { useAuthToken } from '@convex-dev/auth/react'
 import { useMutation, useQuery } from 'convex/react'
-import { ArrowLeft, ArrowUp, Sparkles, Square, SquarePen } from 'lucide-react'
+import { ArrowUp, Sparkles, Square, SquarePen, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { HISTORY_MONTHS } from '@/domain/ai/context'
 import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
 import { convexSiteUrl } from '@/lib/convex'
+import { setCopilotBusy } from '@/store/copilot'
 import { api } from '../../../convex/_generated/api'
 import { errorMessage } from './errors'
 import { renderBlock } from './Blocks'
@@ -22,17 +23,20 @@ const STARTERS = [
 ]
 
 /**
- * Conversation avec le copilote, affichée dans la barre de recherche. `question` est envoyée dès
- * qu'elle change : c'est le texte tapé dans la recherche quand il n'a rien trouvé.
+ * Conversation avec le copilote, affichée dans son volet. `question` est envoyée dès qu'elle
+ * change : c'est le texte tapé dans la recherche quand il n'a rien trouvé. `focus` place le
+ * curseur dans le champ à l'ouverture du volet.
  */
 export function Chat({
   month,
   question,
-  onBack,
+  focus,
+  onClose,
 }: {
   month: string
   question: { id: number; text: string } | null
-  onBack: () => void
+  focus: boolean
+  onClose: () => void
 }) {
   const saved = useQuery(api.chat.list)
   const clear = useMutation(api.chat.clear)
@@ -43,6 +47,7 @@ export function Chat({
   const [error, setError] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   const end = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   const busy = live !== null
 
   // Tant que le serveur n'a pas renvoyé l'échange enregistré, on affiche la version en cours.
@@ -61,6 +66,9 @@ export function Chat({
     end.current?.scrollIntoView({ block: 'nearest' })
   }, [messages])
   useEffect(() => () => abort.current?.abort(), [])
+  useEffect(() => {
+    if (focus) input.current?.focus()
+  }, [focus])
 
   const send = async (text: string) => {
     const question = text.trim()
@@ -68,6 +76,7 @@ export function Chat({
     setDraft('')
     setError(null)
     setLive({ question, answer: '' })
+    setCopilotBusy(true)
     abort.current = new AbortController()
     try {
       const response = await fetch(CHAT_URL, {
@@ -91,6 +100,7 @@ export function Chat({
       setError(e instanceof TypeError ? 'Le copilote est injoignable : vérifiez la connexion, puis réessayez.' : errorMessage(e))
     } finally {
       setLive(null)
+      setCopilotBusy(false)
     }
   }
 
@@ -105,10 +115,7 @@ export function Chat({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1 px-1.5">
-        <Button variant="ghost" size="icon" aria-label="Revenir à la recherche" onClick={onBack}>
-          <ArrowLeft />
-        </Button>
-        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium">
+        <p className="flex min-w-0 flex-1 items-center gap-1.5 pl-2.5 text-sm font-medium">
           <Sparkles className="size-3.5 text-ai" aria-hidden /> Copilote
         </p>
         {messages.length > 0 && !busy && (
@@ -116,6 +123,9 @@ export function Chat({
             <SquarePen />
           </Button>
         )}
+        <Button variant="ghost" size="icon" aria-label="Fermer le copilote" title="Fermer (Échap)" onClick={onClose}>
+          <XIcon />
+        </Button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live="polite">
@@ -188,6 +198,7 @@ export function Chat({
       >
         <div className="flex items-end gap-2 rounded-3xl border bg-card py-1.5 pr-1.5 pl-4 shadow-sm transition-colors focus-within:border-ai/50">
           <textarea
+            ref={input}
             aria-label="Message au copilote"
             rows={1}
             value={draft}

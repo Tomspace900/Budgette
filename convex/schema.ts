@@ -154,5 +154,7 @@ export default defineSchema({
     userId: v.id('users'),
     role: v.union(v.literal('user'), v.literal('model')),
     text: v.string(),
+    /** Conversation terminée par « Nouvelle conversation » : gardée, mais plus affichée ni envoyée. */
+    archived: v.optional(v.boolean()),
   }).index('by_user', ['userId']),
 })
