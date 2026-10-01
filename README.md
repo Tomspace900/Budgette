@@ -34,7 +34,7 @@ Un seul budget, tous comptes confondus : le compte qui paie ne change aucun calc
 référence est `src/domain/budget.ts` (calculs) et `src/domain/settings.ts` (classement).
 
 Cette section décrit les règles en vigueur. Les évolutions décidées et pas encore codées
-(dépenses annuelles lissées, exceptionnelles de l'année) sont dans
+(exceptionnelles de l'année) sont dans
 [`docs/plan-budget.md`](docs/plan-budget.md).
 
 Deux résultats, qui répondent à deux questions :
@@ -71,13 +71,19 @@ Une opération peut en plus être rattachée à une **dépense prévue** (choix 
 | Ligne | Réel | Cible |
 | --- | --- | --- |
 | Salaire | salaires reçus | salaire net |
-| Dépenses prévues | opérations rattachées | montant de chacune |
+| Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
+| Dépenses prévues annuelles | opérations rattachées ; réserve | 1/12 du montant annuel |
 | Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, avant tout le plaisir (restos, bars, loisirs, culture) | courses + hors courses |
 | Investissement (PEA) | achats du plan d'épargne | versement mensuel |
 | Épargne Livret A | mouvement net du livret, hors tranches vers le PEA et intérêts | provision mensuelle |
 
-Une dépense prévue est « passée » dès qu'une opération lui est rattachée dans le mois, quel que
-soit son montant. Une dépense **exceptionnelle** garde sa catégorie (comptée et signalée dans
+Une dépense prévue mensuelle est « passée » dès qu'une opération lui est rattachée dans le mois,
+quel que soit son montant. Une dépense prévue **annuelle** (assurance, taxe foncière, Noël) a une
+cible par an, lissée : la marge lui réserve 1/12 chaque mois, y compris le mois où elle passe. Sa
+**réserve** cumule ces parts depuis le premier mois où elle a une cible (pas avant le premier
+mois suivi ni avant les relevés), moins ce qui lui a été payé ; négative, c'est une avance que
+les mois suivants rattrapent. Passer une dépense de mensuelle à annuelle multiplie ses cibles
+par 12 (et l'inverse les divise) : sa part mensuelle ne change pas. Une dépense **exceptionnelle** garde sa catégorie (comptée et signalée dans
 « Dépenses par catégorie ») mais sort du budget et de la marge ; elle compte dans l'épargne
 réelle. Les autres revenus n'entrent ni dans le budget ni dans la marge : ce sont des bonus,
 comptés dans l'épargne réelle.
@@ -87,20 +93,22 @@ précédents.
 
 ### Marge
 
-- **Cible** : salaire − dépenses prévues − budget quotidien − Livret A − PEA, toutes cibles.
-- **Réelle** : salaire reçu − dépenses prévues réelles − budget quotidien réel − cibles Livret A
-  et PEA. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
+- **Cible** : salaire − dépenses prévues mensuelles − 1/12 des annuelles − budget quotidien −
+  Livret A − PEA, toutes cibles.
+- **Réelle** : salaire reçu − dépenses prévues mensuelles réelles − 1/12 des annuelles − budget
+  quotidien réel − cibles Livret A et PEA. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
   ressent. L'épargne est comptée à sa cible : puiser dans le livret pour dépenser ne regonfle pas
   la marge, la dépense se voit dans le budget quotidien.
 - **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le
-  salaire attendu, moins les dépenses prévues sans opération et le reste du budget quotidien.
+  salaire attendu, moins les dépenses prévues mensuelles sans opération et le reste du budget
+  quotidien. Une dépense annuelle n'est jamais « à venir » : sa part est déjà comptée.
 - **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`), plus celle
   du mois affiché. Avant ce mois, les mois sont du rodage.
 
 ### Épargne réelle
 
 ```
-salaire reçu + autres revenus − (dépenses prévues + budget quotidien + exceptionnelles), au réel
+salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + budget quotidien + exceptionnelles), au réel
 ```
 
 - Affichée avec le **taux d'épargne** (épargne réelle / revenus), pour le mois et depuis janvier

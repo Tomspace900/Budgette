@@ -125,7 +125,13 @@ Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : 
 ## État du mois affiché
 
 Lignes du budget (réel / prévu, en euros) :
-${b.lines.map((l) => `- ${l.name} : ${euros(l.actual)} / ${euros(l.target)}`).join('\n')}
+${b.lines
+  .map((l) =>
+    l.yearly
+      ? `- ${l.name} (annuelle, ${euros(l.yearly.annual)} par an, lissée à ${euros(l.target)} par mois dans la marge) : ${euros(l.actual)} payés ce mois, réserve ${euros(l.yearly.reserve ?? 0)}`
+      : `- ${l.name} : ${euros(l.actual)} / ${euros(l.target)}`,
+  )
+  .join('\n')}
 
 Dépenses réelles par catégorie, tous comptes confondus :
 ${b.categories.map((c) => `- ${c.name} : ${euros(c.actual)}`).join('\n')}

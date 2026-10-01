@@ -196,6 +196,13 @@ export function OverviewView({
               </dl>
             )}
 
+            {cushion.yearlyReserved > 0 && (
+              <p className="flex items-baseline justify-between gap-3 text-xs">
+                <span className="text-muted-foreground">Mis de côté pour les dépenses annuelles</span>
+                <Amount cents={cushion.yearlyReserved} />
+              </p>
+            )}
+
             {margin < 0 && (
               <p className="flex items-start gap-2 text-xs text-loss">
                 <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
@@ -356,6 +363,7 @@ export function OverviewView({
 
 /** Ligne du budget : réel, prévu et écart, sur deux lignes pour tenir sur téléphone. */
 function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boolean; onOpen: () => void }) {
+  if (line.yearly) return <YearlyRow line={line} yearly={line.yearly} onOpen={onOpen} />
   const gap = line.actual - line.target
   // Écart défavorable : moins que prévu pour un revenu ou une épargne, plus pour une dépense.
   const wantsMore = line.group === 'income' || line.group === 'savings'
@@ -382,6 +390,46 @@ function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boole
             className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : bad ? 'text-loss' : 'text-gain')}
           />
         )}
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      </button>
+    </li>
+  )
+}
+
+/** Dépense annuelle : sa part du mois, ce qui est payé, et sa réserve (négative : une avance). */
+function YearlyRow({
+  line,
+  yearly,
+  onOpen,
+}: {
+  line: LineResult
+  yearly: NonNullable<LineResult['yearly']>
+  onOpen: () => void
+}) {
+  const reserve = yearly.reserve ?? 0
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{line.name}</span>
+          <span className="text-xs text-muted-foreground">
+            <Amount cents={line.target} /> par mois sur <Amount cents={yearly.annual} /> par an
+            {line.actual !== 0 && (
+              <>
+                {' '}
+                · <Amount cents={line.actual} className="text-foreground" /> payés ce mois
+              </>
+            )}
+          </span>
+        </span>
+        <span className="text-right">
+          <Amount cents={reserve} sign className={cn('block text-sm', reserve < 0 ? 'text-loss' : 'text-muted-foreground')} />
+          <span className="block text-[11px] text-muted-foreground">{reserve < 0 ? 'avance' : 'réserve'}</span>
+        </span>
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>
     </li>

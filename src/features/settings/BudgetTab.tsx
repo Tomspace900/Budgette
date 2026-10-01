@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import { monthsOf } from '@/domain/months'
 import { todayIso } from '@/domain/pace'
-import { cushionTarget, type PlannedExpense, type Targets, targetsFor } from '@/domain/settings'
+import { cushionTarget, monthlyShare, type PlannedExpense, type Targets, targetsFor } from '@/domain/settings'
 import { usePeaProjection } from '@/features/savings/usePeaProjection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
@@ -50,7 +50,7 @@ export function BudgetTab() {
     simulating ? setDraft(change(targets)) : settings.setTargets(month, change)
 
   const cushion = cushionTarget(settings, targets) - (simulating ? extra : 0)
-  const plannedTotal = settings.planned.reduce((s, p) => s + (targets.planned[p.id] ?? 0), 0)
+  const plannedTotal = settings.planned.reduce((s, p) => s + monthlyShare(p, targets), 0)
   const groceries = targets.envelopeGroceries
   const outings = targets.envelope - targets.envelopeGroceries
 
@@ -135,12 +135,20 @@ export function BudgetTab() {
                   className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-sm transition-colors enabled:hover:bg-accent"
                 >
                   <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="truncate">{planned.name}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate">{planned.name}</span>
+                    {planned.period === 'yearly' && (
+                      <span className="block text-xs text-muted-foreground">
+                        par an · <Amount cents={monthlyShare(planned, targets)} />
+                        /mois
+                      </span>
+                    )}
+                  </span>
                 </button>
                 <MoneyInput
                   value={targets.planned[planned.id] ?? 0}
                   onChange={(v) => setTarget((t) => ({ ...t, planned: { ...t.planned, [planned.id]: v } }))}
-                  label={`Montant prévu pour ${planned.name}`}
+                  label={`Montant prévu ${planned.period === 'yearly' ? 'par an ' : ''}pour ${planned.name}`}
                 />
               </li>
             ))}
@@ -283,14 +291,17 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
   const settings = useSettings()
   const [name, setName] = useState(planned?.name ?? '')
   const [amount, setAmount] = useState(0)
+  const [period, setPeriod] = useState(planned?.period ?? 'monthly')
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
     if (planned) {
       settings.updatePlanned(planned.id, { name: name.trim() })
+      useSettings.getState().setPlannedPeriod(planned.id, period)
     } else {
       const id = settings.addPlanned(name.trim())
-      if (amount > 0) settings.setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: amount } }))
+      if (period === 'yearly') useSettings.getState().updatePlanned(id, { period })
+      if (amount > 0) useSettings.getState().setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: amount } }))
     }
     onDone()
   }
@@ -313,8 +324,30 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
           className={cn(inputClass, 'h-10 w-full')}
         />
       </Field>
+      <Field label="Périodicité">
+        <div className="flex gap-2" role="group" aria-label="Périodicité">
+          {(
+            [
+              ['monthly', 'Mensuelle'],
+              ['yearly', 'Annuelle'],
+            ] as const
+          ).map(([value, label]) => (
+            <Button
+              key={value}
+              type="button"
+              variant={period === value ? 'secondary' : 'ghost'}
+              aria-pressed={period === value}
+              onClick={() => setPeriod(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </Field>
       {!planned && (
-        <Field label={`Montant prévu à partir de ${formatMonth(month).toLowerCase()}`}>
+        <Field
+          label={`Montant prévu ${period === 'yearly' ? 'par an ' : ''}à partir de ${formatMonth(month).toLowerCase()}`}
+        >
           <MoneyInput value={amount} onChange={setAmount} label="Montant prévu" />
         </Field>
       )}
