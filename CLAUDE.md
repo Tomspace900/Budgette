@@ -16,7 +16,7 @@
   données en masse (« tout effacer », « rétablir par défaut », conversion qui réinitialise).
   Une suppression porte sur un élément précis et se rattrape.
 - Règles de calcul du budget : la section « Règles du budget » du README décrit celles en
-  vigueur, `docs/plan-budget.md` celles décidées. Un changement de calcul met à jour le README et
-  retire du plan ce qui est fait.
+  vigueur, `docs/plan-budget.md` les questions ouvertes et les décisions pas encore codées. Un
+  changement de calcul met à jour le README et retire du plan ce qui est fait.
 - Pas de textes d'aide ni d'infobulles qui expliquent l'app à un utilisateur : l'utilisateur est
   le développeur. On garde les libellés, les états, les erreurs et les alertes calculées.

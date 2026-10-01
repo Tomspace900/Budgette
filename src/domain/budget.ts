@@ -95,8 +95,15 @@ export interface MonthBudget {
     net: number
     /** Part des revenus épargnée, ou null sans revenu. */
     rate: number | null
-    /** Depuis janvier de la même année, mois affiché compris ; renseigné par `computeMonth`. */
-    year: { net: number; rate: number | null } | null
+    /**
+     * Depuis janvier de la même année, mois affiché compris, avec les exceptionnelles de la
+     * période ; renseigné par `computeMonth`.
+     */
+    year: {
+      net: number
+      rate: number | null
+      exceptional: { total: number; transactions: Transaction[] }
+    } | null
   }
   livret: { net: number; target: number }
   saveback: number
@@ -131,14 +138,20 @@ export function computeMonth(
   // Épargne réelle de l'année : les mois de relevés de janvier au mois affiché.
   let income = 0
   let net = 0
-  const months = [...new Set(transactions.map((t) => t.budgetMonth))]
+  const exceptional: Transaction[] = []
+  const months = [...new Set(transactions.map((t) => t.budgetMonth))].sort()
   for (const m of months) {
     if (m.slice(0, 4) !== month.slice(0, 4) || m > month) continue
-    const r = m === month ? base.realSavings : computeBase(transactions, m, settings, exceptionalIds).realSavings
-    income += r.salary + r.otherIncome.total
-    net += r.net
+    const b = m === month ? base : computeBase(transactions, m, settings, exceptionalIds)
+    income += b.realSavings.salary + b.realSavings.otherIncome.total
+    net += b.realSavings.net
+    exceptional.push(...b.exceptional.transactions)
   }
-  const year = { net, rate: income > 0 ? net / income : null }
+  const year = {
+    net,
+    rate: income > 0 ? net / income : null,
+    exceptional: { total: sum(exceptional), transactions: exceptional },
+  }
   const lines = base.lines.map((l) =>
     l.yearly ? { ...l, yearly: { ...l.yearly, reserve: yearlyReserve(transactions, l.id, month, settings, exceptionalIds) } } : l,
   )

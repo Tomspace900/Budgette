@@ -33,8 +33,7 @@ Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisé
 Un seul budget, tous comptes confondus : le compte qui paie ne change aucun calcul. Le code de
 référence est `src/domain/budget.ts` (calculs) et `src/domain/settings.ts` (classement).
 
-Cette section décrit les règles en vigueur. Les évolutions décidées et pas encore codées
-(exceptionnelles de l'année) sont dans
+Cette section décrit les règles en vigueur. Les questions encore ouvertes sont dans
 [`docs/plan-budget.md`](docs/plan-budget.md).
 
 Deux résultats, qui répondent à deux questions :
@@ -112,7 +111,7 @@ salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + bu
 ```
 
 - Affichée avec le **taux d'épargne** (épargne réelle / revenus), pour le mois et depuis janvier
-  de la même année.
+  de la même année, avec le total et la liste des exceptionnelles depuis janvier.
 - Les virements vers le Livret A et le PEA n'y figurent pas : ils déplacent de l'argent qui reste
   à moi.
 

@@ -140,7 +140,7 @@ Budget quotidien : ${euros(b.envelope.spent)} dépensés sur ${euros(b.envelope.
 ${b.envelope.parts.map((p) => `- ${p.name} : ${euros(p.actual)} / ${euros(p.target)}`).join('\n')}
 
 Marge : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Exceptionnel hors budget : ${euros(b.exceptional.total)}.
-Épargne réelle du mois : ${euros(b.realSavings.net)} (salaire ${euros(b.realSavings.salary)}, autres revenus ${euros(b.realSavings.otherIncome.total)}, dépenses ${euros(b.realSavings.spent)})${b.realSavings.year ? ` ; depuis janvier : ${euros(b.realSavings.year.net)}` : ''}.
+Épargne réelle du mois : ${euros(b.realSavings.net)} (salaire ${euros(b.realSavings.salary)}, autres revenus ${euros(b.realSavings.otherIncome.total)}, dépenses ${euros(b.realSavings.spent)})${b.realSavings.year ? ` ; depuis janvier : ${euros(b.realSavings.year.net)}, dont ${euros(b.realSavings.year.exceptional.total)} d'exceptionnelles` : ''}.
 Livret A : net du mois ${euros(b.livret.net)}, matelas sanctuarisé ${euros(settings.livretFloor)}.
 Tranches Livret A vers PEA : ${b.tranches.map((t) => `${t.label} ${t.month} ${t.done ? 'faite' : 'à faire'}`).join(', ')}.
 

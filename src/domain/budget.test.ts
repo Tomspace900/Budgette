@@ -80,6 +80,7 @@ describe('autres revenus et épargne réelle', () => {
     const all = [...december, ...february, ...march]
     const year = computeMonth(all, '2026-03', settings, new Set(['canape'])).realSavings.year!
     expect(year.net).toBe(250000 + b.realSavings.net)
+    expect(year.exceptional).toMatchObject({ total: -90000, transactions: [expect.objectContaining({ id: 'canape' })] })
     expect(year.rate).toBeCloseTo(year.net / (250000 + 274100))
   })
 })
