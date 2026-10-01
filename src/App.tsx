@@ -20,7 +20,6 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { type Command, CommandPalette } from '@/components/CommandPalette'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
-import { MonthSwitcher } from '@/components/MonthSwitcher'
 import { Toaster } from '@/components/Toaster'
 import { TransactionSheet } from '@/components/TransactionSheet'
 import { AppLogo } from '@/components/AppLogo'
@@ -62,8 +61,6 @@ const NAV: { view: View; label: string; icon: LucideIcon; desktopOnly?: boolean 
   { view: 'settings', label: 'Réglages', icon: SlidersHorizontal },
 ]
 
-/** Le sélecteur de mois n'a de sens que sur ces écrans ; les autres ne dépendent pas du mois affiché. */
-const MONTHLY: View[] = ['overview']
 
 export default function App() {
   const transactions = useLedger((s) => s.transactions)
@@ -330,22 +327,14 @@ export default function App() {
           <div className="flex min-w-0 items-center gap-2.5">
             {/* Sur ordinateur, le logo est déjà en tête de la barre latérale. */}
             <AppLogo className="md:hidden" />
-            {/* Sur téléphone, le sélecteur de mois ne laisse de place qu'au logo ; l'onglet actif
-                reste signalé par la barre du bas. */}
             <h1
               key={welcome ? 'welcome' : current}
-              className={cn(
-                'truncate text-base font-semibold tracking-tight animate-in duration-300 fade-in motion-safe:slide-in-from-bottom-1',
-                month && MONTHLY.includes(current) && 'max-md:sr-only',
-              )}
+              className="truncate text-base font-semibold tracking-tight animate-in duration-300 fade-in motion-safe:slide-in-from-bottom-1"
             >
               {welcome ? 'Budgette' : nav.find((n) => n.view === current)?.label}
             </h1>
           </div>
           <div className="flex items-center gap-1">
-            {month && MONTHLY.includes(current) && (
-              <MonthSwitcher months={months} month={month} onChange={setSelectedMonth} />
-            )}
             <Button
               variant="ghost"
               size="icon"
