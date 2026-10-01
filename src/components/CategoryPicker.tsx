@@ -39,10 +39,9 @@ export function CategoryPicker({
   })
   const options: PickerOption[] = [
     ...before,
-    ...categories
-      .filter((c) => !isSystemCategory(c.id))
-      .map((c) => option(c, withSystem ? 'Dépenses' : undefined)),
-    ...(withSystem ? categories.filter((c) => isSystemCategory(c.id)).map((c) => option(c, 'Revenus, épargne, virements')) : []),
+    ...categories.filter((c) => !isSystemCategory(c.id) && c.nature !== 'income').map((c) => option(c, 'Dépenses')),
+    ...categories.filter((c) => c.nature === 'income').map((c) => option(c, 'Autres revenus')),
+    ...(withSystem ? categories.filter((c) => isSystemCategory(c.id)).map((c) => option(c, 'Salaire, épargne, virements')) : []),
     ...after,
   ]
   return (

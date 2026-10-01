@@ -1,7 +1,7 @@
 import { ACCOUNTS } from '../accounts'
 import { computeBase, computeMonth } from '../budget'
 import { formatMonth, shiftMonth } from '../budgetMonth'
-import { resolveCategory, type Settings } from '../settings'
+import { isOtherIncome, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 import type { SelectionRow } from './selection'
 
@@ -26,7 +26,7 @@ const RULES = `<consignes>
 Lire les données :
 - Les catégories de l'appli sont larges (« Restos et sorties » mêle bars, restaurants, cafés). Pour un type de dépense plus fin (bars, livraisons, taxis…), identifie toi-même les opérations concernées d'après le marchand, le code MCC (5813 bars, 5812 restaurants, 5814 restauration rapide), la catégorie de la banque, le montant et le jour. Parcours toute la période demandée avant de conclure.
 - Un mois cité sans année est le plus récent jusqu'à la date du jour. Si la période sort de l'historique fourni, dis-le.
-- Les virements internes entre comptes ne sont pas des dépenses ; Salaire, Intérêts, Investissement et Épargne non plus. Les relevés n'ont pas d'heure.
+- Les virements internes entre comptes ne sont pas des dépenses ; Salaire, Intérêts, Investissement, Épargne et les catégories de revenu non plus. Les relevés n'ont pas d'heure.
 - Pas de conseil en investissement.
 
 Outil selectionner_operations :
@@ -81,6 +81,7 @@ export function buildChatContext(
     const resolution = resolveCategory(t, settings)
     const category = names.get(resolution.categoryId) ?? ''
     if (resolution.source === 'system') return category
+    if (isOtherIncome(t, settings)) return `${category} (autre revenu, hors budget)`
     const planned = settings.planned.find((p) => p.id === resolution.plannedId)
     if (exceptionalIds.has(t.id)) return `${category} (exceptionnel, hors budget)`
     if (planned) return `${category} (dépense prévue : ${planned.name})`
@@ -117,7 +118,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles), une épargne vers le Livret A et un investissement vers le PEA. Ce qui reste est la « marge » : tout dépassement l'entame. Les dépenses exceptionnelles sont hors budget.
+Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles), une épargne vers le Livret A et un investissement vers le PEA. Ce qui reste est la « marge » : tout dépassement l'entame. Les autres revenus (cadeaux reçus, ventes, intérêts, Saveback) et les dépenses exceptionnelles sont hors budget ; ils comptent dans l'« épargne réelle » : tous les revenus moins toutes les dépenses.
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 
@@ -133,6 +134,7 @@ Budget quotidien : ${euros(b.envelope.spent)} dépensés sur ${euros(b.envelope.
 ${b.envelope.parts.map((p) => `- ${p.name} : ${euros(p.actual)} / ${euros(p.target)}`).join('\n')}
 
 Marge : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Exceptionnel hors budget : ${euros(b.exceptional.total)}.
+Épargne réelle du mois : ${euros(b.realSavings.net)} (salaire ${euros(b.realSavings.salary)}, autres revenus ${euros(b.realSavings.otherIncome.total)}, dépenses ${euros(b.realSavings.spent)})${b.realSavings.year ? ` ; depuis janvier : ${euros(b.realSavings.year.net)}` : ''}.
 Livret A : net du mois ${euros(b.livret.net)}, matelas sanctuarisé ${euros(settings.livretFloor)}.
 Tranches Livret A vers PEA : ${b.tranches.map((t) => `${t.label} ${t.month} ${t.done ? 'faite' : 'à faire'}`).join(', ')}.
 

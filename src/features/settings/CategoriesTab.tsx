@@ -26,27 +26,30 @@ export function CategoriesTab() {
     setEdit({ category })
     setOpen(true)
   }
+  const row = (c: Category) => {
+    const count = rules.filter((r) => r.categoryId === c.id).length
+    return (
+      <ListRow
+        key={c.id}
+        icon={<CategoryIcon category={c} className="size-4" />}
+        label={c.name}
+        detail={`${count} règle${count > 1 ? 's' : ''}${c.builtin ? ' · fournie avec l’app' : ''}`}
+        onClick={() => openEdit(c)}
+      />
+    )
+  }
+  const mine = categories.filter((c) => !isSystemCategory(c.id))
   return (
     <div className="space-y-6">
       <Section title="Dépenses">
-        {categories
-          .filter((c) => !isSystemCategory(c.id))
-          .map((c) => {
-            const count = rules.filter((r) => r.categoryId === c.id).length
-            return (
-              <ListRow
-                key={c.id}
-                icon={<CategoryIcon category={c} className="size-4" />}
-                label={c.name}
-                detail={`${count} règle${count > 1 ? 's' : ''}${c.builtin ? ' · fournie avec l’app' : ''}`}
-                onClick={() => openEdit(c)}
-              />
-            )
-          })}
+        {mine.filter((c) => c.nature !== 'income').map(row)}
         <AddRow label="Nouvelle catégorie" onClick={() => openEdit(null)} />
       </Section>
+      {mine.some((c) => c.nature === 'income') && (
+        <Section title="Autres revenus">{mine.filter((c) => c.nature === 'income').map(row)}</Section>
+      )}
       <Section
-        title="Revenus, épargne, virements"
+        title="Salaire, épargne, virements"
       >
         {categories
           .filter((c) => isSystemCategory(c.id))
@@ -73,11 +76,16 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
   const [name, setName] = useState(category?.name ?? '')
   const [color, setColor] = useState<CategoryColor>(initial.color)
   const [icon, setIcon] = useState<IconName>(initial.icon)
+  const [nature, setNature] = useState(category?.nature ?? 'expense')
+  // Les catégories dont l'app a besoin (Courses, Divers) et les catégories système gardent leur nature.
+  const fixedNature = !!category?.builtin
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
     const id = category?.id ?? settings.addCategory(name.trim())
-    useSettings.getState().updateCategory(id, { name: name.trim(), color, icon })
+    useSettings
+      .getState()
+      .updateCategory(id, { name: name.trim(), color, icon, ...(fixedNature ? {} : { nature }) })
     onDone()
   }
   const Preview = ICON_COMPONENTS[icon]
@@ -102,6 +110,28 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
           />
         </div>
       </Field>
+      {!fixedNature && (
+        <Field label="Nature">
+          <div className="flex gap-2" role="group" aria-label="Nature">
+            {(
+              [
+                ['expense', 'Dépense'],
+                ['income', 'Revenu'],
+              ] as const
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                variant={nature === value ? 'secondary' : 'ghost'}
+                aria-pressed={nature === value}
+                onClick={() => setNature(value)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        </Field>
+      )}
       <Field label="Couleur">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Couleur">
           {(Object.keys(CATEGORY_COLORS) as CategoryColor[]).map((c) => (

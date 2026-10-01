@@ -29,7 +29,7 @@ interface SettingsState extends Settings {
   removeRule: (id: string) => void
   /** Renvoie l'identifiant de la catégorie créée. */
   addCategory: (name: string) => string
-  updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color'>>) => void
+  updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'nature'>>) => void
   removeCategory: (id: string) => void
   /** Renvoie l'identifiant de la dépense prévue créée. */
   addPlanned: (name: string) => string

@@ -1,4 +1,14 @@
-import { categoryKind, cushionTarget, GROCERIES, isClassifiable, resolveCategory, type Settings, targetsFor } from './settings'
+import {
+  categoryKind,
+  cushionTarget,
+  GROCERIES,
+  INTEREST,
+  isClassifiable,
+  isOtherIncome,
+  resolveCategory,
+  type Settings,
+  targetsFor,
+} from './settings'
 import type { Transaction } from './types'
 
 export interface LineResult {
@@ -62,6 +72,22 @@ export interface MonthBudget {
    */
   categories: LineResult[]
   exceptional: { total: number; transactions: Transaction[] }
+  /**
+   * Épargne réelle : tous les revenus moins toutes les dépenses au réel, exceptionnelles
+   * comprises. Les virements vers le Livret A ou le PEA n'y figurent pas : l'argent reste à soi.
+   */
+  realSavings: {
+    salary: number
+    /** Autres revenus : catégories de revenu, intérêts, Saveback. Hors marge. */
+    otherIncome: { total: number; transactions: Transaction[] }
+    /** Dépenses prévues, budget quotidien et exceptionnelles, en positif. */
+    spent: number
+    net: number
+    /** Part des revenus épargnée, ou null sans revenu. */
+    rate: number | null
+    /** Depuis janvier de la même année, mois affiché compris ; renseigné par `computeMonth`. */
+    year: { net: number; rate: number | null } | null
+  }
   livret: { net: number; target: number }
   saveback: number
   tranches: Tranche[]
@@ -92,7 +118,18 @@ export function computeMonth(
       cumulative += computeBase(transactions, m, settings, exceptionalIds).cushion.left
     }
   }
-  return { ...base, cushion: { ...base.cushion, cumulative } }
+  // Épargne réelle de l'année : les mois de relevés de janvier au mois affiché.
+  let income = 0
+  let net = 0
+  const months = [...new Set(transactions.map((t) => t.budgetMonth))]
+  for (const m of months) {
+    if (m.slice(0, 4) !== month.slice(0, 4) || m > month) continue
+    const r = m === month ? base.realSavings : computeBase(transactions, m, settings, exceptionalIds).realSavings
+    income += r.salary + r.otherIncome.total
+    net += r.net
+  }
+  const year = { net, rate: income > 0 ? net / income : null }
+  return { ...base, cushion: { ...base.cushion, cumulative }, realSavings: { ...base.realSavings, year } }
 }
 
 /**
@@ -113,12 +150,15 @@ export function computeBase(
   const salary = inMonth.filter((t) => t.isSalary && t.flow !== 'internal')
   const exceptional: Transaction[] = []
   const daily: Transaction[] = []
+  const otherIncome = inMonth.filter((t) => isOtherIncome(t, settings))
+  const isIncome = new Set(otherIncome)
 
-  // Tout se mesure aux catégories, quel que soit le compte qui a payé : une dépense prévue,
-  // une exceptionnelle, sinon le budget quotidien.
+  // Tout se mesure aux catégories, quel que soit le compte qui a payé : un autre revenu, une
+  // dépense prévue, une exceptionnelle, sinon le budget quotidien.
   for (const t of inMonth.filter(isClassifiable)) {
     const { plannedId, categoryId } = resolveCategory(t, settings)
     byCategory.get(categoryId)!.push(t)
+    if (isIncome.has(t)) continue
     // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois.
     if (exceptionalIds.has(t.id)) exceptional.push(t)
     else if (plannedId) byPlanned.get(plannedId)!.push(t)
@@ -132,7 +172,10 @@ export function computeBase(
   const tr = inMonth.filter((t) => t.account === 'tr')
   const trades = inMonth.filter((t) => t.account === 'pea' && t.kind === 'trade')
   const plan = trades.filter((t) => t.note?.startsWith('Savings plan'))
-  const livret = inMonth.filter((t) => t.account === 'livretA' && t.rawLabel !== 'VIR PEA')
+  // Les intérêts du livret sont un autre revenu, pas un versement.
+  const livret = inMonth.filter(
+    (t) => t.account === 'livretA' && t.rawLabel !== 'VIR PEA' && resolveCategory(t, settings).categoryId !== INTEREST,
+  )
 
   const expense = (id: string, name: string, target: number, list: Transaction[]): LineResult => ({
     id,
@@ -193,7 +236,7 @@ export function computeBase(
       cumulative: null,
     },
     categories: settings.categories
-      .filter((c) => categoryKind(c.id) === 'expense')
+      .filter((c) => categoryKind(c.id, settings) === 'expense')
       .map((c): LineResult => {
         const list = byCategory.get(c.id)!
         return { ...expense(c.id, c.name, 0, list), exceptional: spentOf(list.filter((t) => exceptionalIds.has(t.id))) }
@@ -201,9 +244,23 @@ export function computeBase(
       .filter((c) => c.transactions.length > 0)
       .sort((a, b) => b.actual - a.actual),
     exceptional: { total: sum(exceptional), transactions: exceptional },
+    realSavings: realSavingsOf(sum(salary), otherIncome, planned + spent - sum(exceptional)),
     livret: { net: sum(livret), target: targets.livretProvision },
     saveback: sum(tr.filter((t) => t.bankType?.includes('SAVEBACK'))),
     tranches: tranches(transactions, settings),
+  }
+}
+
+function realSavingsOf(salary: number, otherIncome: Transaction[], spent: number): MonthBudget['realSavings'] {
+  const income = salary + sum(otherIncome)
+  const net = income - spent
+  return {
+    salary,
+    otherIncome: { total: sum(otherIncome), transactions: otherIncome },
+    spent,
+    net,
+    rate: income > 0 ? net / income : null,
+    year: null,
   }
 }
 

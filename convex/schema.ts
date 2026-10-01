@@ -68,6 +68,7 @@ export const settingsFields = {
       builtin: v.optional(v.boolean()),
       icon: v.optional(v.string()),
       color: v.optional(v.string()),
+      nature: v.optional(v.union(v.literal('expense'), v.literal('income'))),
     }),
   ),
   planned: v.array(v.object({ id: v.string(), name: v.string() })),
