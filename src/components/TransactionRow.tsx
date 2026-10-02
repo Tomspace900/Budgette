@@ -30,8 +30,13 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
         onClick={() => openTransaction(t.id)}
         className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent active:bg-accent"
       >
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary" aria-hidden>
+        {/* L'anneau dit la banque : rose BoursoBank, noir Trade Republic. */}
+        <span
+          className={cn('grid size-8 shrink-0 place-items-center rounded-full bg-secondary ring-[1.5px]', ACCOUNTS[t.account].ring)}
+          title={ACCOUNTS[t.account].name}
+        >
           <CategoryIcon category={category} />
+          <span className="sr-only">{ACCOUNTS[t.account].name}</span>
         </span>
         <span className="min-w-0 flex-1">
           <span className={cn('block truncate text-sm', internal && 'text-muted-foreground')}>{t.label}</span>
@@ -42,12 +47,10 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
                 <span aria-hidden>·</span>
               </>
             )}
-            {/* Catégorie, compte, dépense prévue, puis la place dans le budget. */}
+            {/* Catégorie, dépense prévue, puis la place dans le budget ; le compte est l'anneau. */}
             <span className={cn('truncate', !unclassified && !internal && 'text-foreground/80')}>
               {category?.name}
             </span>
-            <span aria-hidden>·</span>
-            <span className="shrink-0">{ACCOUNTS[t.account].short}</span>
             {planned && (
               <>
                 <span aria-hidden>·</span>
