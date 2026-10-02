@@ -35,8 +35,8 @@ export function OverviewView({
   /** Mois couverts par les relevés, du plus ancien au plus récent. */
   months: string[]
   onSelectMonth: (month: string) => void
-  /** Ouvre le choix de fichiers ; absent sur téléphone, où l'on n'importe pas. */
-  onImport?: () => void
+  /** Ouvre le choix de fichiers. */
+  onImport: () => void
   /** Ouvre Opérations sur les opérations à classer. */
   onReview: () => void
 }) {
@@ -117,8 +117,7 @@ export function OverviewView({
           <div className="flex flex-wrap gap-2">
             {stale && (
               <Banner icon={FileUp} onClick={onImport}>
-                Relevés à jour au {formatShortDate(lastStatement)}
-                {onImport ? ' · Importer' : ' · à importer sur ordinateur'}
+                Relevés à jour au {formatShortDate(lastStatement)} · Importer
               </Banner>
             )}
             {toClassify > 0 && (

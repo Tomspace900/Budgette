@@ -1,5 +1,5 @@
 import { useAuthActions } from '@convex-dev/auth/react'
-import { LogOut } from 'lucide-react'
+import { FileUp, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { Button } from '@/components/ui/button'
@@ -25,7 +25,8 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['id']
 
-export function SettingsView() {
+/** `onImport` : ouvre le choix de fichiers, depuis Données (seul accès à l'import sur téléphone). */
+export function SettingsView({ onImport }: { onImport: () => void }) {
   // L'onglet est gardé dans l'adresse : un rechargement y ramène.
   const [tab, setTabState] = useState<Tab>(
     () => TABS.find((t) => t.path !== undefined && t.path === navigation.section())?.id ?? 'budget',
@@ -42,16 +43,19 @@ export function SettingsView() {
       {tab === 'budget' && <BudgetTab />}
       {tab === 'categories' && <CategoriesTab />}
       {tab === 'rules' && <RulesTab />}
-      {tab === 'data' && <DataTab />}
+      {tab === 'data' && <DataTab onImport={onImport} />}
       {tab === 'account' && <AccountTab />}
     </SwipeTabs>
   )
 }
 
 /** Relevés importés et sauvegardes. */
-function DataTab() {
+function DataTab({ onImport }: { onImport: () => void }) {
   return (
     <div className="space-y-8">
+      <Button variant="secondary" size="sm" onClick={onImport}>
+        <FileUp /> Importer des relevés CSV
+      </Button>
       <ImportHistory />
       <BackupSection />
     </div>

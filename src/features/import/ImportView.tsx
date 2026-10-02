@@ -30,7 +30,7 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
       <input
         ref={input}
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
         multiple
         hidden
         onChange={(e) => {
