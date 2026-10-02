@@ -4,7 +4,7 @@ import type { Transaction } from '../src/domain/types'
 import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
 import { requireOwner } from './lib'
-import { transactionFields } from './schema'
+import { bank, transactionFields } from './schema'
 
 const { txId: _txId, ...transactionInput } = transactionFields
 /** Opération telle que le navigateur la produit : `id` côté domaine, `txId` en base. */
@@ -13,7 +13,7 @@ const transaction = v.object({ id: v.string(), ...transactionInput })
 const account = transactionFields.account
 const importMeta = {
   fileName: v.string(),
-  bank: v.union(v.literal('boursobank'), v.literal('traderepublic')),
+  bank,
   accounts: v.array(account),
   from: v.string(),
   to: v.string(),

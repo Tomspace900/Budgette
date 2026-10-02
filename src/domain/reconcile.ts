@@ -2,34 +2,36 @@ import { BOURSO_INTERNAL_PARENTS } from './parsers/bourso'
 import { TR_INTERNAL_TYPES } from './parsers/tradeRepublic'
 import type { Flow, Transaction } from './types'
 
-/** Écart maximal entre l'émission chez Bourso et la réception chez Trade Republic. */
+/** Écart maximal entre l'émission d'un virement et sa réception sur un autre de mes comptes. */
 const PAIRING_WINDOW_DAYS = 3
 
 /**
  * Requalifie les flux à partir de l'ensemble des opérations connues :
  * - tout mouvement du Livret A retrouve son miroir sur le compte courant, même quand
  *   Bourso le range ailleurs (« Loyer septembre » classé en revenu immobilier) ;
- * - un virement reçu chez Trade Republic depuis un IBAN BoursoBank connu est interne ;
- * - un virement Bourso à mon nom est « self », puis interne s'il retrouve son miroir chez TR.
+ * - un virement reçu chez Trade Republic depuis un de mes IBAN connus (BoursoBank, Caisse
+ *   d'Épargne) est interne ;
+ * - un virement à mon nom est « self », puis interne s'il retrouve son miroir sur un autre de
+ *   mes comptes (Trade Republic, ou BoursoBank ↔ Caisse d'Épargne).
  * Fonction pure et idempotente, relancée à chaque import.
  */
 export function reconcile(transactions: Transaction[]): Transaction[] {
-  const boursoNumbers = new Set(
+  const ownNumbers = new Set(
     transactions.flatMap((t) => (t.accountNumber ? [t.accountNumber] : [])),
   )
-  const fromBourso = (t: Transaction) =>
+  const fromOwnAccount = (t: Transaction) =>
     t.counterpartyIban !== undefined &&
-    [...boursoNumbers].some((n) => t.counterpartyIban!.includes(n))
+    [...ownNumbers].some((n) => t.counterpartyIban!.includes(n))
 
-  // Mes noms, tels que Trade Republic les reçoit de BoursoBank.
+  // Mes noms, tels que Trade Republic les reçoit de mes autres banques.
   const ownerNames = new Set(
-    transactions.filter(fromBourso).map((t) => nameKey(t.counterpartyName ?? '')),
+    transactions.filter(fromOwnAccount).map((t) => nameKey(t.counterpartyName ?? '')),
   )
   ownerNames.delete('')
 
   const result = transactions.map((t): Transaction => {
     const { pairedWith: _, ...rest } = t
-    return { ...rest, flow: baseFlow(t, fromBourso(t), ownerNames) }
+    return { ...rest, flow: baseFlow(t, fromOwnAccount(t), ownerNames) }
   })
 
   const used = new Set<string>()
@@ -50,14 +52,19 @@ export function reconcile(transactions: Transaction[]): Transaction[] {
     t.pairedWith = mirror.id
   }
 
-  const trInbound = result.filter(
-    (t) => t.account === 'tr' && t.kind === 'transfer' && t.flow === 'internal' && t.amount > 0,
+  // Réceptions possibles : virement reçu chez TR depuis un IBAN connu, ou à mon nom ailleurs.
+  const inbound = result.filter(
+    (t) =>
+      t.kind === 'transfer' &&
+      t.amount > 0 &&
+      (t.flow === 'self' || (t.account === 'tr' && t.flow === 'internal')),
   )
   for (const t of result) {
     if (t.flow !== 'self' || t.amount >= 0) continue
-    const mirror = trInbound.find(
+    const mirror = inbound.find(
       (m) =>
         !used.has(m.id) &&
+        m.account !== t.account &&
         m.amount === -t.amount &&
         Math.abs(daysBetween(m.date, t.bookedOn)) <= PAIRING_WINDOW_DAYS,
     )
@@ -65,15 +72,16 @@ export function reconcile(transactions: Transaction[]): Transaction[] {
     used.add(mirror.id)
     t.flow = 'internal'
     t.pairedWith = mirror.id
+    mirror.flow = 'internal'
     mirror.pairedWith = t.id
   }
   return result
 }
 
-function baseFlow(t: Transaction, fromBourso: boolean, ownerNames: Set<string>): Flow {
+function baseFlow(t: Transaction, fromOwnAccount: boolean, ownerNames: Set<string>): Flow {
   if (t.account === 'tr' || t.account === 'pea') {
     if (TR_INTERNAL_TYPES.includes(t.bankType ?? '')) return 'internal'
-    return t.kind === 'transfer' && fromBourso ? 'internal' : 'external'
+    return t.kind === 'transfer' && fromOwnAccount ? 'internal' : 'external'
   }
   if (BOURSO_INTERNAL_PARENTS.includes(t.bankParentCategory ?? '')) return 'internal'
   if (t.kind === 'transfer' && ownerNames.has(nameKey(t.label))) return 'self'

@@ -79,7 +79,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
           </span>
         </span>
         <Amount cents={t.amount} tone={internal ? 'muted' : 'auto'} sign className="text-sm" />
-        {/* Un point discret dit la banque : rose BoursoBank, noir Trade Republic. */}
+        {/* Un point discret dit la banque : rose BoursoBank, noir Trade Republic, rouge Caisse d'Épargne. */}
         <span
           className={cn('size-1.5 shrink-0 rounded-full', ACCOUNTS[t.account].dot)}
           title={ACCOUNTS[t.account].name}

@@ -2,7 +2,8 @@ import { authTables } from '@convex-dev/auth/server'
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
-const account = v.union(v.literal('bourso'), v.literal('livretA'), v.literal('tr'), v.literal('pea'))
+const account = v.union(v.literal('bourso'), v.literal('livretA'), v.literal('tr'), v.literal('pea'), v.literal('ce'))
+export const bank = v.union(v.literal('boursobank'), v.literal('traderepublic'), v.literal('caisseepargne'))
 
 /** Opération normalisée, telle que produite par les parsers de `src/domain`. */
 export const transactionFields = {
@@ -120,7 +121,7 @@ export default defineSchema({
     userId: v.id('users'),
     fileName: v.string(),
     importedAt: v.string(),
-    bank: v.union(v.literal('boursobank'), v.literal('traderepublic')),
+    bank,
     accounts: v.array(account),
     from: v.string(),
     to: v.string(),
