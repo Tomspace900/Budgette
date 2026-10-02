@@ -191,8 +191,9 @@ faux, un salaire versé ici serait reconnu par son payeur s'il l'est déjà aill
 Le numéro est tiré du nom du fichier (`accountNumber`) ; renommer le fichier le perd, sans autre
 effet. Il sert au rapprochement : un virement reçu chez Trade Republic dont l'IBAN contient ce
 numéro est interne. Les virements entre BoursoBank et la Caisse d'Épargne n'ont pas d'IBAN de
-contrepartie : un virement dont le libellé porte un de **mes noms** (Réglages → Règles) est
-interne, et il est apparié à son miroir (montant opposé, 3 jours près) quand il le trouve.
+contrepartie : un virement dont le libellé porte un de **mes noms** (Réglages → Règles) devient
+interne quand il retrouve son miroir (même montant au centime, signe opposé, 3 jours près) ;
+sans miroir, il se classe comme les autres.
 Bourso range parfois l'envoi en « Mouvements internes débiteurs » plutôt qu'à mon nom : il est
 alors apparié lui aussi. La forme exacte du nom dans un virement reçu de
 Bourso n'a pas encore été observée.
