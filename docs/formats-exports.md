@@ -190,9 +190,10 @@ faux, un salaire versé ici serait reconnu par son payeur s'il l'est déjà aill
 
 Le numéro est tiré du nom du fichier (`accountNumber`) ; renommer le fichier le perd, sans autre
 effet. Il sert au rapprochement : un virement reçu chez Trade Republic dont l'IBAN contient ce
-numéro est interne. Les virements à mon nom entre BoursoBank et la Caisse d'Épargne sont
-appariés par montant opposé à 3 jours près (`reconcile.ts`) ; « mon nom » est appris des
-virements reçus chez Trade Republic depuis un de mes IBAN.
+numéro est interne. Les virements entre BoursoBank et la Caisse d'Épargne n'ont pas d'IBAN de
+contrepartie : ils sont appariés par montant opposé à 3 jours près quand un des deux libellés
+porte un de **mes noms** (Réglages → Règles). La forme exacte du nom dans un virement reçu de
+Bourso n'a pas encore été observée.
 
 ### Identifiant
 
@@ -261,7 +262,7 @@ Reconnu à l'en-tête `datetime,date,account_type,` ; colonnes lues par nom.
 | 15–17 | `original_amount`, `original_currency`, `fx_rate` | opérations en devise ; vides observés | non lus |
 | 18 | `description` | texte généré (ci-dessous) | `note` ; enseigne d'une carte |
 | 19 | `transaction_id` | UUID | identifiant `tr:<uuid>` : un réimport retrouve l'opération |
-| 20 | `counterparty_name` | contrepartie d'un virement | `counterpartyName` (apprend mon nom) |
+| 20 | `counterparty_name` | contrepartie d'un virement | `counterpartyName` (comparé à mes noms) |
 | 21 | `counterparty_iban` | IBAN de la contrepartie | `counterpartyIban` (virement interne si c'est un de mes comptes) |
 | 22 | `payment_reference` | référence de paiement | non lu |
 | 23 | `mcc_code` | code marchand, cartes seulement (`5411` alimentation, `5812` restauration) | `mcc`, utilisable dans les règles |

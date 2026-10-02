@@ -85,6 +85,8 @@ export const settingsFields = {
   targetHistory: v.array(
     v.object({ from: v.string(), targets: v.object({ ...targetFields, planned: v.record(v.string(), v.number()) }) }),
   ),
+  /** Mes noms, tels que les banques les écrivent : un virement qui en porte un est à moi. */
+  ownerNames: v.optional(v.array(v.string())),
   projection: v.object({
     annualRate: v.number(),
     years: v.number(),

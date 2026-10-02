@@ -2,6 +2,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test'
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api } from './_generated/api'
 import schema from './schema'
@@ -77,6 +78,23 @@ describe('relevés', () => {
     const byId = new Map((await owner.query(api.ledger.transactions, {})).map((t) => [t.id, t]))
     expect(byId.get('b:1')).toMatchObject({ flow: 'internal', pairedWith: 'tr:1' })
     expect(byId.get('tr:1')).toMatchObject({ flow: 'internal', pairedWith: 'b:1' })
+  })
+
+  it('mes noms enregistrés requalifient les virements déjà importés', async () => {
+    const { owner } = await setup()
+    const out = tx('b:2', { kind: 'transfer', amount: -15000, label: 'DUPONT Camille', bookedOn: '2026-09-10', date: '2026-09-10' })
+    const inbound = tx('ce:2', { account: 'ce', kind: 'transfer', amount: 15000, label: 'M DUPONT CAMILLE', bookedOn: '2026-09-11', date: '2026-09-11' })
+    await owner.mutation(api.ledger.importFile, file([out, inbound]))
+    expect((await owner.query(api.ledger.transactions, {})).map((t) => t.flow)).toEqual(['external', 'external'])
+
+    const { assignments: _a, plannedLinks: _p, smoothing: _s, ...defaults } = DEFAULT_SETTINGS
+    await owner.mutation(api.settings.save, { settings: { ...defaults, ownerNames: ['Camille Dupont'] } })
+    const byId = new Map((await owner.query(api.ledger.transactions, {})).map((t) => [t.id, t]))
+    expect(byId.get('b:2')).toMatchObject({ flow: 'internal', pairedWith: 'ce:2' })
+    expect(byId.get('ce:2')).toMatchObject({ flow: 'internal', pairedWith: 'b:2' })
+
+    await owner.mutation(api.settings.save, { settings: defaults })
+    expect((await owner.query(api.ledger.transactions, {})).map((t) => t.flow)).toEqual(['external', 'external'])
   })
 
   it('un solde plus ancien ne remplace pas un solde plus récent', async () => {

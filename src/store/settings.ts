@@ -44,6 +44,7 @@ interface SettingsState extends Settings {
    */
   setPlannedPeriod: (id: string, period: 'monthly' | 'yearly') => void
   setProjection: (patch: Partial<Settings['projection']>) => void
+  setOwnerNames: (names: string[]) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -158,6 +159,7 @@ export const useSettings = create<SettingsState>()((set) => ({
         }),
 
       setProjection: (patch) => set(({ projection }) => ({ projection: { ...projection, ...patch } })),
+      setOwnerNames: (ownerNames) => set({ ownerNames }),
 
 }))
 
@@ -165,8 +167,8 @@ export const useSettings = create<SettingsState>()((set) => ({
 type SyncedSettings = StoredSettings
 
 function syncedPart(state: Settings): SyncedSettings {
-  const { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, projection } = state
-  return { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, projection }
+  const { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, ownerNames, projection } = state
+  return { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, ownerNames, projection }
 }
 
 /** État des réglages à un instant donné, pour pouvoir défaire une suppression. */

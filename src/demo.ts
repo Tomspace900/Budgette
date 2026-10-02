@@ -8,6 +8,8 @@ import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { receiveRemoteSettings, useSettings } from '@/store/settings'
 
+const DEMO_OWNER_NAMES = ['Camille Dupont']
+
 export function loadDemo(): void {
   const files = [
     ...[BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv)),
@@ -17,6 +19,7 @@ export function loadDemo(): void {
   receiveRemoteSettings({
     ...defaults,
     startMonth: '2026-01',
+    ownerNames: DEMO_OWNER_NAMES,
     livretFloor: 300_000,
     tranches: { amount: 100_000, months: ['2026-03', '2026-06', '2026-09'] },
     rules: [{ id: 'demo-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...defaults.rules],
@@ -36,7 +39,7 @@ export function loadDemo(): void {
   })
   useLedger.setState({
     loaded: true,
-    transactions: reconcile(files.flatMap((f) => f.transactions)),
+    transactions: reconcile(files.flatMap((f) => f.transactions), DEMO_OWNER_NAMES),
     imports: files.map((f, i) => ({
       id: `demo-${i}`,
       fileName: `${f.bank}-fictif.csv`,
