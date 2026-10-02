@@ -23,6 +23,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
   const planned = settings.planned.find((p) => p.id === resolution.plannedId)
   const fromAi = useAi((s) => s.acceptedIds.includes(t.id)) && resolution.source === 'manual'
   const unclassified = resolution.categoryId === FALLBACK
+  const smoothMonths = settings.smoothing[t.id]
 
   return (
     <li>
@@ -61,7 +62,15 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
                 <span className="shrink-0 text-warn">Exceptionnelle</span>
               </>
             )}
-            {t.flow === 'self' && !exceptional && (
+            {!exceptional && smoothMonths !== undefined && (
+              <>
+                <span aria-hidden>·</span>
+                <span className="shrink-0 text-warn">
+                  Lissée · <span className="num">{smoothMonths}</span> mois
+                </span>
+              </>
+            )}
+            {t.flow === 'self' && !exceptional && smoothMonths === undefined && (
               <>
                 <span aria-hidden>·</span>
                 <span className="shrink-0 text-warn">À mon nom</span>
