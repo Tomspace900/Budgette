@@ -10,9 +10,10 @@ const PAIRING_WINDOW_DAYS = 3
  * - tout mouvement du Livret A retrouve son miroir sur le compte courant, même quand
  *   Bourso le range ailleurs (« Loyer septembre » classé en revenu immobilier) ;
  * - un virement Trade Republic depuis ou vers un de mes IBAN connus est interne ;
- * - un virement dont le libellé porte un de mes noms est « self » ;
+ * - un virement dont le libellé porte un de mes noms est interne, miroir retrouvé ou non ;
  * - un virement retrouve son miroir (montant opposé, autre compte, 3 jours d'écart au plus) dès
- *   qu'un des deux côtés est prouvé à moi, par mon nom ou par l'IBAN : les deux deviennent internes.
+ *   qu'un des deux côtés est prouvé à moi (mon nom, l'IBAN, ou « Mouvements internes » chez
+ *   Bourso) : les deux deviennent internes.
  * Fonction pure et idempotente, relancée à chaque import et à chaque changement de mes noms.
  */
 export function reconcile(transactions: Transaction[], ownerNames: string[] = []): Transaction[] {
@@ -28,12 +29,15 @@ export function reconcile(transactions: Transaction[], ownerNames: string[] = []
     return names.some((name) => name.every((w) => words.has(w)))
   }
 
-  // Virements prouvés à moi par l'IBAN de la contrepartie.
-  const byIban = new Set<string>()
+  // Virements internes d'après la banque (IBAN chez TR, catégorie chez Bourso) : à moi, mais
+  // leur miroir sur un autre compte reste à trouver.
+  const ownTransfer = new Set<string>()
   const result = transactions.map((t): Transaction => {
     const { pairedWith: _, ...rest } = t
     const flow = baseFlow(t, fromOwnAccount(t), isMine(t))
-    if (flow === 'internal' && t.kind === 'transfer' && fromOwnAccount(t)) byIban.add(t.id)
+    if (flow === 'internal' && t.kind === 'transfer' && !TR_INTERNAL_TYPES.includes(t.bankType ?? '')) {
+      ownTransfer.add(t.id)
+    }
     return { ...rest, flow }
   })
 
@@ -56,9 +60,9 @@ export function reconcile(transactions: Transaction[], ownerNames: string[] = []
     t.pairedWith = mirror.id
   }
 
-  const proven = (t: Transaction) => t.flow === 'self' || byIban.has(t.id)
+  const proven = (t: Transaction) => t.flow === 'self' || ownTransfer.has(t.id)
   const candidate = (t: Transaction) =>
-    t.kind === 'transfer' && !used.has(t.id) && (t.flow !== 'internal' || byIban.has(t.id))
+    t.kind === 'transfer' && !used.has(t.id) && (t.flow !== 'internal' || ownTransfer.has(t.id))
   // Les virements à mon nom d'abord : ils l'emportent sur un virement à un tiers du même montant.
   const outgoing = result
     .filter((t) => t.amount < 0 && candidate(t))
@@ -84,6 +88,9 @@ export function reconcile(transactions: Transaction[], ownerNames: string[] = []
     mirror.flow = 'internal'
     mirror.pairedWith = t.id
   }
+  // Tous mes comptes sont suivis : de l'argent à mon nom n'est ni une dépense ni un revenu,
+  // même quand son miroir manque (relevé pas encore importé, délai plus long).
+  for (const t of result) if (t.flow === 'self') t.flow = 'internal'
   return result
 }
 

@@ -152,6 +152,27 @@ describe("rapprochement Caisse d'Épargne", () => {
     expect(find(all, 'ce', 2000).flow).toBe('external')
   })
 
+  it('un virement à mon nom sans miroir est interne quand même', () => {
+    const alone = reconcile(ce, ['Camille Dupont'])
+    expect(find(alone, 'ce', 15000).flow).toBe('internal')
+    expect(find(alone, 'ce', 15000).pairedWith).toBeUndefined()
+    expect(alone.some((t) => t.flow === 'self')).toBe(false)
+  })
+
+  it('apparie un « Mouvement interne » Bourso avec son arrivée à la Caisse d\'Épargne', () => {
+    const toCe = parseBankCsv(
+      BOURSO.replace(
+        /^(.*\n)/,
+        '$1"2026-03-05";"2026-03-05";"VIR Virement vers CE";"Vir Virement Vers Ce";"Mouvements internes débiteurs";"Mouvements internes débiteurs";"-42,00";;00012345678;Perso;1490.40;Non\n',
+      ),
+    ).transactions
+    const arrival = parseBankCsv(
+      `${header}\n06/03/2026;M DUPONT CAMILLE;VIR SEPA DUPONT CAMILLE;;;Virement recu;;;;+42,00;06/03/2026;06/03/2026;0`,
+    ).transactions
+    const list = reconcile([...toCe, ...arrival])
+    expect(find(list, 'ce', 4200)).toMatchObject({ flow: 'internal', pairedWith: find(list, 'bourso', -4200).id })
+  })
+
   it('sans mes noms, ces virements restent externes', () => {
     const anonymous = reconcile(statements)
     expect(find(anonymous, 'bourso', -15000)).toMatchObject({ flow: 'external' })
@@ -186,7 +207,7 @@ describe('rapprochement et budget', () => {
   const all = reconcile([BOURSO, LIVRET, TR].flatMap((csv) => parseBankCsv(csv).transactions))
   const find = (predicate: (t: (typeof all)[number]) => boolean) => all.find(predicate)!
 
-  it('apparie le virement vers Trade Republic et laisse le reste à mon nom', () => {
+  it('apparie le virement vers Trade Republic', () => {
     const out = find((t) => t.account === 'bourso' && t.amount === -30000)
     expect(out).toMatchObject({ flow: 'internal', pairedWith: 'tr:t1' })
     expect(find((t) => t.id === 'tr:t1')).toMatchObject({ flow: 'internal', pairedWith: out.id })

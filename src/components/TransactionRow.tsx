@@ -70,12 +70,6 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
                 </span>
               </>
             )}
-            {t.flow === 'self' && !exceptional && smoothMonths === undefined && (
-              <>
-                <span aria-hidden>·</span>
-                <span className="shrink-0 text-warn">À mon nom</span>
-              </>
-            )}
           </span>
         </span>
         <Amount cents={t.amount} tone={internal ? 'muted' : 'auto'} sign className="text-sm" />

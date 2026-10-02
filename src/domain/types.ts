@@ -11,7 +11,7 @@ export type TxKind =
 
 /**
  * - internal : mouvement entre mes comptes, neutre pour la consommation
- * - self     : virement à mon nom non rapproché (ex. échéance de crédit), à qualifier par le budget
+ * - self     : plus produit (virement à mon nom, désormais interne) ; gardé pour les données existantes
  * - external : flux réel avec un tiers
  */
 export type Flow = 'internal' | 'self' | 'external'
