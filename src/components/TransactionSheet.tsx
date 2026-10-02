@@ -215,7 +215,6 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             </Row>
           )}
           {t.note && t.note !== t.label && <Row label="Détail">{t.note}</Row>}
-          {t.flow === 'self' && <Row label="Rapprochement">À mon nom, sans opération en face</Row>}
         </dl>
       </Group>
 
