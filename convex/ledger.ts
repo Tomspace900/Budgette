@@ -1,8 +1,7 @@
 import { v } from 'convex/values'
-import { reconcile } from '../src/domain/reconcile'
-import type { Transaction } from '../src/domain/types'
 import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
+import { saveReconciled, toDomain } from './flows'
 import { requireOwner } from './lib'
 import { bank, transactionFields } from './schema'
 
@@ -20,11 +19,6 @@ const importMeta = {
   balanceCheck: v.optional(v.object({ checkedDays: v.number(), mismatches: v.array(v.string()) })),
 }
 const balance = v.object({ account, amount: v.number(), asOf: v.string() })
-
-function toDomain(doc: Doc<'transactions'>): Transaction {
-  const { _id, _creationTime, userId: _owner, txId, ...rest } = doc
-  return { id: txId, ...rest }
-}
 
 /** Toutes les opérations du propriétaire. Les calculs se font ensuite dans le navigateur. */
 export const transactions = query({
@@ -76,7 +70,7 @@ export const importFile = mutation({
   returns: v.object({ added: v.number(), duplicates: v.number() }),
   handler: async (ctx, { transactions: incoming, closingBalances, ...file }) => {
     const userId = await requireOwner(ctx)
-    const added = await upsert(ctx, userId, incoming)
+    const added = await saveReconciled(ctx, userId, incoming)
     await setBalances(ctx, userId, closingBalances)
     await ctx.db.insert('imports', {
       userId,
@@ -109,7 +103,7 @@ export const restore = mutation({
       .collect()
     for (const a of annotations) await ctx.db.delete(a._id)
 
-    await upsert(ctx, userId, args.transactions)
+    await saveReconciled(ctx, userId, args.transactions)
     await setBalances(ctx, userId, args.closingBalances)
     const exceptional = new Set(args.exceptionalIds)
     const smoothing = args.smoothing ?? {}
@@ -132,32 +126,6 @@ export const restore = mutation({
     return null
   },
 })
-
-/** Insère ou met à jour les opérations, requalifie les flux, et renvoie le nombre de nouvelles. */
-async function upsert(ctx: MutationCtx, userId: Id<'users'>, incoming: Transaction[]): Promise<number> {
-  const existing = await ctx.db
-    .query('transactions')
-    .withIndex('by_user_txId', (q) => q.eq('userId', userId))
-    .collect()
-  const docIds = new Map(existing.map((d) => [d.txId, d._id]))
-  const byId = new Map(existing.map((d) => [d.txId, toDomain(d)]))
-  let added = 0
-  for (const t of incoming) {
-    if (!byId.has(t.id)) added++
-    byId.set(t.id, t)
-  }
-
-  const before = new Map(existing.map((d) => [d.txId, JSON.stringify(toDomain(d))]))
-  for (const t of reconcile([...byId.values()])) {
-    const { id, ...fields } = t
-    const docId = docIds.get(id)
-    if (!docId) await ctx.db.insert('transactions', { userId, txId: id, ...fields })
-    else if (before.get(id) !== JSON.stringify(t)) {
-      await ctx.db.replace(docId, { userId, txId: id, ...fields })
-    }
-  }
-  return added
-}
 
 async function setBalances(
   ctx: MutationCtx,

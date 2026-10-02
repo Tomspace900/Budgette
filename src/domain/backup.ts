@@ -39,6 +39,7 @@ export function buildBackup(ledger: LedgerData, settings: Settings, now: Date): 
       planned: settings.planned,
       rules: settings.rules,
       targetHistory: settings.targetHistory,
+      ownerNames: settings.ownerNames,
       assignments: settings.assignments,
       plannedLinks: settings.plannedLinks,
       smoothing: settings.smoothing,

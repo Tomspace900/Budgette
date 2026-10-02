@@ -108,6 +108,8 @@ export interface Settings {
    * opération. Choix fait sur l'opération, comme une exceptionnelle.
    */
   smoothing: Record<string, number>
+  /** Mes noms, tels que les banques les écrivent : un virement qui en porte un est à moi. */
+  ownerNames?: string[]
   /** Hypothèses de la projection du PEA. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */

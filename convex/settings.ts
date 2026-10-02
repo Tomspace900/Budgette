@@ -1,6 +1,7 @@
 import { v } from 'convex/values'
 import type { Id } from './_generated/dataModel'
 import { mutation, query, type QueryCtx } from './_generated/server'
+import { saveReconciled } from './flows'
 import { requireOwner } from './lib'
 import { settingsFields } from './schema'
 
@@ -36,6 +37,10 @@ export const save = mutation({
     const doc = await settingsDoc(ctx, userId)
     if (doc) await ctx.db.replace(doc._id, { userId, ...args.settings })
     else await ctx.db.insert('settings', { userId, ...args.settings })
+    // Mes noms décident des virements internes : les flux enregistrés sont requalifiés.
+    if (JSON.stringify(doc?.ownerNames ?? []) !== JSON.stringify(args.settings.ownerNames ?? [])) {
+      await saveReconciled(ctx, userId)
+    }
     return null
   },
 })

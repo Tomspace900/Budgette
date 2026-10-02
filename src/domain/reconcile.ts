@@ -6,32 +6,35 @@ import type { Flow, Transaction } from './types'
 const PAIRING_WINDOW_DAYS = 3
 
 /**
- * Requalifie les flux à partir de l'ensemble des opérations connues :
+ * Requalifie les flux à partir de l'ensemble des opérations connues et de mes noms (Réglages) :
  * - tout mouvement du Livret A retrouve son miroir sur le compte courant, même quand
  *   Bourso le range ailleurs (« Loyer septembre » classé en revenu immobilier) ;
- * - un virement reçu chez Trade Republic depuis un de mes IBAN connus (BoursoBank, Caisse
- *   d'Épargne) est interne ;
- * - un virement à mon nom est « self », puis interne s'il retrouve son miroir sur un autre de
- *   mes comptes (Trade Republic, ou BoursoBank ↔ Caisse d'Épargne).
- * Fonction pure et idempotente, relancée à chaque import.
+ * - un virement Trade Republic depuis ou vers un de mes IBAN connus est interne ;
+ * - un virement dont le libellé porte un de mes noms est « self » ;
+ * - un virement retrouve son miroir (montant opposé, autre compte, 3 jours d'écart au plus) dès
+ *   qu'un des deux côtés est prouvé à moi, par mon nom ou par l'IBAN : les deux deviennent internes.
+ * Fonction pure et idempotente, relancée à chaque import et à chaque changement de mes noms.
  */
-export function reconcile(transactions: Transaction[]): Transaction[] {
+export function reconcile(transactions: Transaction[], ownerNames: string[] = []): Transaction[] {
   const ownNumbers = new Set(
     transactions.flatMap((t) => (t.accountNumber ? [t.accountNumber] : [])),
   )
   const fromOwnAccount = (t: Transaction) =>
     t.counterpartyIban !== undefined &&
     [...ownNumbers].some((n) => t.counterpartyIban!.includes(n))
+  const names = ownerNames.map(nameWords).filter((words) => words.length > 0)
+  const isMine = (t: Transaction) => {
+    const words = new Set(nameWords(`${t.label} ${t.counterpartyName ?? ''}`))
+    return names.some((name) => name.every((w) => words.has(w)))
+  }
 
-  // Mes noms, tels que Trade Republic les reçoit de mes autres banques.
-  const ownerNames = new Set(
-    transactions.filter(fromOwnAccount).map((t) => nameKey(t.counterpartyName ?? '')),
-  )
-  ownerNames.delete('')
-
+  // Virements prouvés à moi par l'IBAN de la contrepartie.
+  const byIban = new Set<string>()
   const result = transactions.map((t): Transaction => {
     const { pairedWith: _, ...rest } = t
-    return { ...rest, flow: baseFlow(t, fromOwnAccount(t), ownerNames) }
+    const flow = baseFlow(t, fromOwnAccount(t), isMine(t))
+    if (flow === 'internal' && t.kind === 'transfer' && fromOwnAccount(t)) byIban.add(t.id)
+    return { ...rest, flow }
   })
 
   const used = new Set<string>()
@@ -47,28 +50,34 @@ export function reconcile(transactions: Transaction[]): Transaction[] {
     )
     if (!mirror) continue
     used.add(mirror.id)
+    used.add(t.id)
     mirror.flow = 'internal'
     mirror.pairedWith = t.id
     t.pairedWith = mirror.id
   }
 
-  // Réceptions possibles : virement reçu chez TR depuis un IBAN connu, ou à mon nom ailleurs.
-  const inbound = result.filter(
-    (t) =>
-      t.kind === 'transfer' &&
-      t.amount > 0 &&
-      (t.flow === 'self' || (t.account === 'tr' && t.flow === 'internal')),
-  )
-  for (const t of result) {
-    if (t.flow !== 'self' || t.amount >= 0) continue
-    const mirror = inbound.find(
+  const proven = (t: Transaction) => t.flow === 'self' || byIban.has(t.id)
+  const candidate = (t: Transaction) =>
+    t.kind === 'transfer' && !used.has(t.id) && (t.flow !== 'internal' || byIban.has(t.id))
+  // Les virements à mon nom d'abord : ils l'emportent sur un virement à un tiers du même montant.
+  const outgoing = result
+    .filter((t) => t.amount < 0 && candidate(t))
+    .sort((a, b) => Number(proven(b)) - Number(proven(a)))
+  const incoming = result
+    .filter((t) => t.amount > 0 && candidate(t))
+    .sort((a, b) => Number(proven(b)) - Number(proven(a)))
+  for (const t of outgoing) {
+    if (used.has(t.id)) continue
+    const mirror = incoming.find(
       (m) =>
         !used.has(m.id) &&
         m.account !== t.account &&
         m.amount === -t.amount &&
-        Math.abs(daysBetween(m.date, t.bookedOn)) <= PAIRING_WINDOW_DAYS,
+        (proven(t) || proven(m)) &&
+        Math.abs(daysBetween(m.date, t.date)) <= PAIRING_WINDOW_DAYS,
     )
     if (!mirror) continue
+    used.add(t.id)
     used.add(mirror.id)
     t.flow = 'internal'
     t.pairedWith = mirror.id
@@ -78,24 +87,32 @@ export function reconcile(transactions: Transaction[]): Transaction[] {
   return result
 }
 
-function baseFlow(t: Transaction, fromOwnAccount: boolean, ownerNames: Set<string>): Flow {
+function baseFlow(t: Transaction, fromOwnAccount: boolean, mine: boolean): Flow {
   if (t.account === 'tr' || t.account === 'pea') {
     if (TR_INTERNAL_TYPES.includes(t.bankType ?? '')) return 'internal'
-    return t.kind === 'transfer' && fromOwnAccount ? 'internal' : 'external'
+    if (t.kind === 'transfer' && fromOwnAccount) return 'internal'
+  } else if (BOURSO_INTERNAL_PARENTS.includes(t.bankParentCategory ?? '')) {
+    return 'internal'
   }
-  if (BOURSO_INTERNAL_PARENTS.includes(t.bankParentCategory ?? '')) return 'internal'
-  if (t.kind === 'transfer' && ownerNames.has(nameKey(t.label))) return 'self'
+  if (t.kind === 'transfer' && mine) return 'self'
   return 'external'
 }
 
-/** « DUPONT Camille » et « M CAMILLE DUPONT » → « camille dupont » */
-function nameKey(name: string): string {
-  return name
+/** Civilités ignorées dans un nom. */
+const TITLES = new Set(['m', 'mr', 'mme', 'mlle', 'monsieur', 'madame', 'mademoiselle'])
+
+/**
+ * Mots d'un nom, sans casse, accents, ponctuation ni civilité : « M. Camille DUPONT » →
+ * camille, dupont. Un nom correspond quand tous ses mots figurent dans le libellé, dans
+ * n'importe quel ordre.
+ */
+export function nameWords(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w.length > 1 && w !== 'mme' && w !== 'mr')
-    .sort()
-    .join(' ')
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !TITLES.has(w))
 }
 
 function daysBetween(a: string, b: string): number {

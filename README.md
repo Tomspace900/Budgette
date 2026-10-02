@@ -66,15 +66,27 @@ suppriment pas, et gardent leur nature.
 Catégorie d'une opération, dans l'ordre :
 
 1. le **choix manuel** ;
-2. la catégorie **détectée** : Virement interne (mouvement rapproché entre mes comptes : Livret A
-   et compte courant le même jour, virement reçu chez Trade Republic depuis un de mes IBAN,
-   virement à mon nom retrouvé au même montant sur un autre de mes comptes à 3 jours près), Salaire
+2. la catégorie **détectée** : Virement interne (mouvement rapproché entre mes comptes, voir
+   ci-dessous), Salaire
    (catégorie BoursoBank « Salaire fixe » ou « Revenus du travail », ou virement du même payeur
    qu'un salaire reconnu d'au moins la moitié du plus petit de ses salaires), Intérêts (intérêts
    et Saveback), Investissement (PEA, ordres), Épargne (Livret A) ;
 3. la première **règle** qui correspond (marchand mémorisé, ou libellé qui contient un texte) ;
 4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
    d'argent (la catégorie de revenu de ce nom, à défaut « Divers »).
+
+**Virement interne.** Un mouvement entre mes comptes est neutre. Il est reconnu :
+
+- entre le Livret A et le compte courant BoursoBank, au même montant le même jour (ou par la
+  catégorie « Mouvements internes » de Bourso) ;
+- chez Trade Republic, quand l'IBAN de la contrepartie est un de mes comptes connus ;
+- entre deux comptes de banques différentes, quand un virement retrouve son miroir (montant
+  opposé, autre compte, 3 jours d'écart au plus) et qu'au moins un des deux côtés est prouvé à
+  moi : par l'IBAN, ou par **mes noms** (Réglages → Règles). Un nom correspond quand tous ses
+  mots figurent dans le libellé, sans tenir compte de la casse, des accents, de l'ordre ni des
+  civilités. Modifier mes noms requalifie aussitôt toutes les opérations.
+
+Un virement à mon nom sans miroir reste « à mon nom » et se classe comme les autres.
 
 Une opération qui tombe dans le repli est « à classer » : Gemini la classe mois par mois,
 marchand par marchand, parmi les dépenses et les revenus, et la validation mémorise le marchand
