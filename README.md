@@ -80,14 +80,19 @@ Catégorie d'une opération, dans l'ordre :
 - entre le Livret A et le compte courant BoursoBank, au même montant le même jour (ou par la
   catégorie « Mouvements internes » de Bourso) ;
 - chez Trade Republic, quand l'IBAN de la contrepartie est un de mes comptes connus ;
-- entre deux comptes de banques différentes, quand un virement retrouve son miroir (même
-  montant au centime, de signe opposé, sur un autre compte, 3 jours d'écart au plus) et qu'au
-  moins un des deux côtés est prouvé à moi : par **mes noms** (Réglages → Règles), l'IBAN, ou la
-  catégorie « Mouvements internes » de Bourso. Un nom correspond quand tous ses mots figurent
-  dans le libellé, sans tenir compte de la casse, des accents, de l'ordre ni des civilités.
-  Modifier mes noms requalifie aussitôt toutes les opérations.
+- quand son libellé porte un de **mes noms** (Réglages → Règles), miroir retrouvé ou non : tous
+  mes comptes sont suivis, de l'argent à mon nom n'est ni une dépense ni un revenu, et le montant
+  d'un virement peut différer de ce qu'il finance (un montant rond envoyé pour couvrir des
+  prélèvements). Un nom correspond quand tous ses mots figurent dans le libellé, sans
+  tenir compte de la casse, des accents, de l'ordre ni des civilités. Modifier mes noms
+  requalifie aussitôt toutes les opérations ;
+- entre deux comptes de banques différentes, quand un virement sans nom retrouve son miroir
+  (même montant au centime, de signe opposé, sur un autre compte, 3 jours d'écart au plus) et que
+  l'autre côté est prouvé à moi : par mon nom, l'IBAN, ou la catégorie « Mouvements internes » de
+  Bourso.
 
-Un virement à mon nom sans miroir n'est pas interne : il se classe comme les autres.
+Ce qu'un virement interne finance (un prêt prélevé sur l'autre compte) compte au moment du
+prélèvement, dans sa catégorie.
 
 Une opération qui tombe dans le repli est « à classer » : Gemini la classe mois par mois,
 marchand par marchand, parmi les dépenses et les revenus, et la validation mémorise le marchand

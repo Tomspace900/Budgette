@@ -10,8 +10,9 @@ const PAIRING_WINDOW_DAYS = 3
  * - tout mouvement du Livret A retrouve son miroir sur le compte courant, même quand
  *   Bourso le range ailleurs (« Loyer septembre » classé en revenu immobilier) ;
  * - un virement Trade Republic depuis ou vers un de mes IBAN connus est interne ;
- * - un virement dont le libellé porte un de mes noms est « self » : à moi, mais il ne devient
- *   interne qu'avec son miroir ;
+ * - un virement dont le libellé porte un de mes noms est interne, miroir retrouvé ou non : tous
+ *   mes comptes sont suivis, et le montant varie parfois d'un côté à l'autre (virement arrondi
+ *   pour couvrir des prélèvements) ;
  * - un virement retrouve son miroir (montant opposé, autre compte, 3 jours d'écart au plus) dès
  *   qu'un des deux côtés est prouvé à moi (mon nom, l'IBAN, ou « Mouvements internes » chez
  *   Bourso) : les deux deviennent internes.
@@ -89,6 +90,7 @@ export function reconcile(transactions: Transaction[], ownerNames: string[] = []
     mirror.flow = 'internal'
     mirror.pairedWith = t.id
   }
+  for (const t of result) if (t.flow === 'self') t.flow = 'internal'
   return result
 }
 
