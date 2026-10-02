@@ -103,7 +103,8 @@ export function RulesTab() {
 
 /** Mes noms : un virement dont le libellé en porte un est à moi, et devient interne avec son miroir. */
 function OwnerNames() {
-  const names = useSettings((s) => s.ownerNames ?? [])
+  // Sélectionner `s.ownerNames ?? []` créerait un tableau neuf à chaque lecture : rendu sans fin.
+  const names = useSettings((s) => s.ownerNames) ?? []
   const setOwnerNames = useSettings((s) => s.setOwnerNames)
   const [draft, setDraft] = useState('')
   const add = () => {
