@@ -1,11 +1,11 @@
 import type { AccountId, Transaction } from './types'
 
-/** `ring` : couleur de la banque autour de l'icône d'une opération (rose BoursoBank, noir TR). */
-export const ACCOUNTS: Record<AccountId, { name: string; short: string; ring: string }> = {
-  bourso: { name: 'BoursoBank', short: 'Bourso', ring: 'ring-bourso' },
-  livretA: { name: 'Livret A', short: 'Livret A', ring: 'ring-bourso' },
-  tr: { name: 'Trade Republic', short: 'TR', ring: 'ring-foreground' },
-  pea: { name: 'PEA', short: 'PEA', ring: 'ring-foreground' },
+/** `dot` : couleur de la banque, en point à droite d'une opération (rose BoursoBank, noir TR). */
+export const ACCOUNTS: Record<AccountId, { name: string; short: string; dot: string }> = {
+  bourso: { name: 'BoursoBank', short: 'Bourso', dot: 'bg-bourso' },
+  livretA: { name: 'Livret A', short: 'Livret A', dot: 'bg-bourso' },
+  tr: { name: 'Trade Republic', short: 'TR', dot: 'bg-foreground' },
+  pea: { name: 'PEA', short: 'PEA', dot: 'bg-foreground' },
 }
 
 /** Nature d'une opération, telle qu'affichée. */
