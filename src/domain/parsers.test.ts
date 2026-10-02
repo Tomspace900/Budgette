@@ -152,12 +152,14 @@ describe("rapprochement Caisse d'Épargne", () => {
     expect(find(all, 'ce', 2000).flow).toBe('external')
   })
 
-  it("un virement à mon nom n'est interne qu'avec son miroir, au centime près", () => {
+  it('un virement à mon nom est interne, même sans miroir au centime près', () => {
     const alone = reconcile(ce, ['Camille Dupont'])
-    expect(find(alone, 'ce', 15000)).toMatchObject({ flow: 'self' })
+    expect(find(alone, 'ce', 15000).flow).toBe('internal')
     expect(find(alone, 'ce', 15000).pairedWith).toBeUndefined()
     const off = reconcile([...bourso.map((t) => (t.amount === -15000 ? { ...t, amount: -15100 } : t)), ...ce], ['Camille Dupont'])
-    expect(find(off, 'ce', 15000).flow).toBe('self')
+    expect(find(off, 'ce', 15000)).toMatchObject({ flow: 'internal' })
+    expect(find(off, 'bourso', -15100).flow).toBe('internal')
+    expect(off.some((t) => t.flow === 'self')).toBe(false)
   })
 
   it('apparie un « Mouvement interne » Bourso avec son arrivée à la Caisse d\'Épargne', () => {
