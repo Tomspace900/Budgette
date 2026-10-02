@@ -47,8 +47,8 @@ import { toast } from '@/store/toast'
 import { api } from '../convex/_generated/api'
 
 /**
- * Écrans de l'application. L'import se fait depuis un ordinateur : sur téléphone, il n'a pas
- * d'onglet, et l'historique des imports se retrouve dans Réglages → Données.
+ * Écrans de l'application. Sur téléphone, l'import n'a pas d'onglet : il passe par Réglages →
+ * Données (avec l'historique des imports) et par le bandeau de l'Aperçu.
  */
 const NAV: { view: View; label: string; icon: LucideIcon; desktopOnly?: boolean }[] = [
   { view: 'overview', label: 'Aperçu', icon: LayoutDashboard },
@@ -87,7 +87,7 @@ export default function App() {
   const empty = transactions.length === 0
   // Un écran gardé dans l'historique peut ne plus exister sur cet appareil (Import sur téléphone).
   const current: View = empty ? 'import' : nav.some((n) => n.view === view) ? view : 'overview'
-  // Sans aucune opération sur téléphone : rien à consulter, l'import se fait depuis un ordinateur.
+  // Sans aucune opération sur téléphone : un écran d'accueil propose l'import.
   const welcome = empty && !isDesktop
   const latestMonth = months.at(-1) ?? ''
 
@@ -347,7 +347,7 @@ export default function App() {
               month={month}
               months={months}
               onSelectMonth={setSelectedMonth}
-              onImport={isDesktop ? () => filePicker.current?.click() : undefined}
+              onImport={() => filePicker.current?.click()}
               onReview={() => {
                 setTxQuery('')
                 setToClassify(true)
@@ -366,7 +366,7 @@ export default function App() {
             />
           )}
           {current === 'savings' && latestMonth && <SavingsView month={latestMonth} />}
-          {current === 'settings' && !empty && <SettingsView />}
+          {current === 'settings' && !empty && <SettingsView onImport={() => filePicker.current?.click()} />}
           </ErrorBoundary>
         </main>
       </div>
@@ -374,7 +374,8 @@ export default function App() {
       <input
         ref={filePicker}
         type="file"
-        accept=".csv,text/csv"
+        // Android annonce parfois un CSV sous un autre type : sans eux, le fichier est grisé.
+        accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
         multiple
         hidden
         onChange={(e) => {
@@ -422,18 +423,17 @@ export default function App() {
   )
 }
 
-/** Premier lancement sur téléphone : les relevés s'importent depuis un ordinateur. */
+/** Premier lancement sur téléphone, sans aucun relevé. */
 function MobileWelcome({ onPick }: { onPick: () => void }) {
   return (
     <div className="flex flex-col items-center gap-3 px-2 py-16 text-center">
       <FileUp className="size-6 text-muted-foreground" aria-hidden />
       <h2 className="text-base font-medium">Aucun relevé pour l'instant</h2>
       <p className="max-w-xs text-sm text-muted-foreground">
-        Ouvrez Budgette sur un ordinateur et déposez-y vos exports CSV BoursoBank, Trade Republic et Caisse d'Épargne.
-        Ils apparaîtront ici aussitôt.
+        Exports CSV BoursoBank, Trade Republic et Caisse d'Épargne
       </p>
-      <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onPick}>
-        Importer depuis ce téléphone
+      <Button size="sm" onClick={onPick}>
+        <FileUp /> Importer des relevés CSV
       </Button>
     </div>
   )
