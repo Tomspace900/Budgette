@@ -7,7 +7,7 @@ import { confirm } from '@/store/confirm'
 import { type ImportFailure, type ImportRecord, useLedger } from '@/store/ledger'
 import { toast } from '@/store/toast'
 
-const BANK_NAME = { boursobank: 'BoursoBank', traderepublic: 'Trade Republic' }
+const BANK_NAME = { boursobank: 'BoursoBank', traderepublic: 'Trade Republic', caisseepargne: "Caisse d'Épargne" }
 
 interface ImportViewProps {
   failures: ImportFailure[]

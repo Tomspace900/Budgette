@@ -34,8 +34,9 @@
     --color-warn: var(--warn);
     --color-ai: var(--ai);
     --color-ai-foreground: var(--ai-foreground);
-    /* Banques : rose BoursoBank ; Trade Republic prend la couleur du texte. */
+    /* Banques : rose BoursoBank, rouge Caisse d'Épargne ; Trade Republic prend la couleur du texte. */
     --color-bourso: var(--bourso);
+    --color-caisse-epargne: var(--caisse-epargne);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -71,6 +72,7 @@
     --ai: #9d8cf5;
     --ai-foreground: #000000;
     --bourso: #f0509e;
+    --caisse-epargne: #f2444f;
     /* Voile derrière les volets et la palette. */
     --overlay: rgb(0 0 0 / 0.7);
     /* Couleurs des catégories, réglées pour fond sombre. */
@@ -116,6 +118,7 @@
         --ai: #5b47d6;
         --ai-foreground: #ffffff;
         --bourso: #d4006e;
+        --caisse-epargne: #d6001c;
         --overlay: rgb(10 10 11 / 0.35);
         /* Couleurs des catégories, réglées pour fond clair. */
         --cat-blue: #2a78d6;

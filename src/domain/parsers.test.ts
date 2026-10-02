@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeBase, computeMonth } from './budget'
-import { BOURSO, LIVRET, TR } from './fixtures'
+import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { reconcile } from './reconcile'
 import { DEFAULT_SETTINGS, type Settings } from './settings'
@@ -55,6 +55,108 @@ describe('Trade Republic', () => {
     expect(kinds).toEqual({ 'tr:i1': 'interest', 'tr:t1': 'transfer', 'tr:t2': 'transfer', 'tr:t3': 'transfer', 'tr:b1': 'trade', 'tr:c1': 'card', 'tr:c2': 'card' })
     expect(parsed.transactions.find((t) => t.id === 'tr:c1')).toMatchObject({ amount: -4230, mcc: '5411', label: 'SUPER MARCHE' })
     expect(parsed.transactions.find((t) => t.id === 'tr:b1')).toMatchObject({ account: 'pea', amount: -28050 })
+  })
+})
+
+describe("Caisse d'Épargne", () => {
+  const parsed = parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME)
+  const byLabel = (label: string) => parsed.transactions.find((t) => t.label === label)!
+
+  it('lit débit et crédit, dates françaises, numéro de compte tiré du nom du fichier', () => {
+    expect(parsed).toMatchObject({ bank: 'caisseepargne', accounts: ['ce'], from: '2026-03-02', to: '2026-03-09', closingBalances: {} })
+    expect(parsed.transactions.map((t) => t.amount)).toEqual([-2450, 1200, -1530, -800, 800])
+    expect(parsed.transactions.every((t) => t.accountNumber === '00011122233')).toBe(true)
+    expect(parseBankCsv(CAISSE_EPARGNE).transactions[0].accountNumber).toBeUndefined()
+  })
+
+  it("date une carte du jour d'achat et nettoie les libellés", () => {
+    expect(byLabel('LA PETITE TABLE')).toMatchObject({
+      kind: 'card',
+      bookedOn: '2026-03-09',
+      date: '2026-03-07',
+      rawLabel: 'CB PETITE TABLE FACT 070326',
+      bankParentCategory: 'Alimentation',
+      bankCategory: 'Restaurant',
+      bankType: 'Carte bancaire',
+    })
+    expect(byLabel('ASSURANCE EXEMPLE')).toMatchObject({ kind: 'directDebit', note: undefined })
+    expect(byLabel('COTISATIONS BANCAIRES').kind).toBe('other')
+  })
+
+  it('garde le motif du virement reçu, sans tiret ni répétition, et oublie « A categoriser »', () => {
+    expect(byLabel('M MARTIN LEA')).toMatchObject({
+      kind: 'transfer',
+      note: 'Remb. cine',
+      bankCategory: undefined,
+      bankParentCategory: undefined,
+    })
+  })
+
+  it('garde deux opérations identiques distinctes, quel que soit le nom du fichier', () => {
+    const twice = parseBankCsv(`${CAISSE_EPARGNE}\n${CAISSE_EPARGNE.split('\n')[1]}`)
+    const ids = twice.transactions.map((t) => t.id)
+    expect(new Set(ids).size).toBe(6)
+    expect(parsed.transactions.map((t) => t.id)).toEqual(ids.slice(0, 5))
+  })
+
+  it('refuse une ligne sans montant ou avec deux', () => {
+    const header = CAISSE_EPARGNE.split('\n')[0]
+    expect(() => parseBankCsv(`${header}\n02/03/2026;X;X;;;Frais bancaires;;;;;02/03/2026;02/03/2026;0`)).toThrow('ligne 2')
+    expect(() => parseBankCsv(`${header}\n02/03/2026;X;X;;;Frais bancaires;;;-1,00;+1,00;02/03/2026;02/03/2026;0`)).toThrow('ligne 2')
+  })
+})
+
+describe('Trade Republic, export où la description est générique', () => {
+  it("prend l'enseigne dans le nom", () => {
+    const row =
+      '"2026-03-08T12:00:00Z","2026-03-08","DEFAULT","CASH","CARD_TRANSACTION","","PAINS EXEMPLE   4784835","","","","-3.900000","","","EUR","","","","TR Card Transaction","c3","","","","5462"'
+    const card = parseBankCsv(`${TR}\n${row}`).transactions.find((t) => t.id === 'tr:c3')!
+    expect(card.label).toBe('PAINS EXEMPLE')
+  })
+})
+
+describe('rapprochement Caisse d\'Épargne', () => {
+  // Mon nom est connu par le virement reçu chez Trade Republic depuis mon IBAN BoursoBank.
+  const header = CAISSE_EPARGNE.split('\n')[0]
+  const ce = parseBankCsv(
+    [
+      header,
+      '11/03/2026;M DUPONT CAMILLE;VIR SEPA DUPONT CAMILLE;;Virement depuis CE-;Virement recu;;;;+150,00;11/03/2026;11/03/2026;0',
+      '12/03/2026;M DUPONT CAMILLE;VIR SEPA DUPONT CAMILLE;;;Virement emis;;;-60,00;;12/03/2026;12/03/2026;0',
+    ].join('\n'),
+    CAISSE_EPARGNE_FILE_NAME,
+  ).transactions
+  const bourso = parseBankCsv(
+    BOURSO.replace(
+      /^(.*\n)/,
+      `$1${[
+        '2026-03-10;2026-03-10;"VIR SEPA DUPONT Camille";"Vir Sepa Dupont Camille";"Virements émis";"Virements émis";"-150,00";;00012345678;Perso;1490.40;Non',
+        '2026-03-13;2026-03-13;"VIR SEPA DUPONT CAMILLE";"Vir Sepa Dupont Camille";"Virements reçus";"Virements reçus";"60,00";;00012345678;Perso;1490.40;Non',
+      ].join('\n')}\n`,
+    ),
+  ).transactions
+  const all = reconcile([...bourso, ...ce, ...parseBankCsv(TR).transactions])
+  const find = (account: string, amount: number) => all.find((t) => t.account === account && t.amount === amount)!
+
+  it('apparie les virements à mon nom entre BoursoBank et la Caisse d\'Épargne, dans les deux sens', () => {
+    expect(find('bourso', -15000)).toMatchObject({ flow: 'internal', pairedWith: find('ce', 15000).id })
+    expect(find('ce', 15000)).toMatchObject({ flow: 'internal', pairedWith: find('bourso', -15000).id })
+    expect(find('ce', -6000)).toMatchObject({ flow: 'internal', pairedWith: find('bourso', 6000).id })
+    expect(find('bourso', 6000).flow).toBe('internal')
+  })
+
+  it('ne touche pas au rapprochement existant avec Trade Republic', () => {
+    expect(find('bourso', -30000)).toMatchObject({ flow: 'internal', pairedWith: 'tr:t1' })
+    expect(find('tr', 30000)).toMatchObject({ flow: 'internal', pairedWith: find('bourso', -30000).id })
+  })
+
+  it('reconnaît un virement reçu chez Trade Republic depuis mon IBAN Caisse d\'Épargne', () => {
+    const inbound = parseBankCsv(
+      `${TR.split('\n')[0]}\n"2026-03-12T09:00:00Z","2026-03-12","DEFAULT","CASH","TRANSFER_INBOUND","","M DUPONT CAMILLE","","","","60.000000","","","EUR","","","","Incoming transfer","t9","M DUPONT CAMILLE","FR7611315000010001112223399","",""`,
+    ).transactions
+    const withTr = reconcile([...ce, ...inbound])
+    expect(withTr.find((t) => t.id === 'tr:t9')).toMatchObject({ flow: 'internal' })
+    expect(withTr.find((t) => t.account === 'ce' && t.amount === -6000)).toMatchObject({ flow: 'internal', pairedWith: 'tr:t9' })
   })
 })
 

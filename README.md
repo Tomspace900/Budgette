@@ -1,7 +1,7 @@
 # Budgette
 
-Budget personnel global, tous comptes confondus, à partir des relevés BoursoBank, Livret A et
-Trade Republic : le compte qui paie ne change rien au budget.
+Budget personnel global, tous comptes confondus, à partir des relevés BoursoBank, Livret A,
+Trade Republic et Caisse d'Épargne : le compte qui paie ne change rien au budget.
 Front React + Vite, données et authentification sur Convex, hébergement sur Vercel.
 
 ## Développement
@@ -27,6 +27,7 @@ n'existe que sur le serveur de développement.
 - `convex` : schéma, fonctions, authentification (mot de passe + clés d'accès), appels Gemini.
 
 Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisées sont envoyées.
+Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
 ## Règles du budget
 
@@ -65,7 +66,9 @@ suppriment pas, et gardent leur nature.
 Catégorie d'une opération, dans l'ordre :
 
 1. le **choix manuel** ;
-2. la catégorie **détectée** : Virement interne (mouvement rapproché entre mes comptes), Salaire
+2. la catégorie **détectée** : Virement interne (mouvement rapproché entre mes comptes : Livret A
+   et compte courant le même jour, virement reçu chez Trade Republic depuis un de mes IBAN,
+   virement à mon nom retrouvé au même montant sur un autre de mes comptes à 3 jours près), Salaire
    (catégorie BoursoBank « Salaire fixe » ou « Revenus du travail », ou virement du même payeur
    qu'un salaire reconnu d'au moins la moitié du plus petit de ses salaires), Intérêts (intérêts
    et Saveback), Investissement (PEA, ordres), Épargne (Livret A) ;

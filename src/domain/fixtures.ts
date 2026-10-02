@@ -34,3 +34,15 @@ export const TR = [
   '"2026-03-06T12:00:00Z","2026-03-06","DEFAULT","CASH","CARD_TRANSACTION","","SARL EXEMPLE","","","","-42.300000","","","EUR","","","","SUPER MARCHE    1234567","c1","","","","5411"',
   '"2026-03-07T20:00:00Z","2026-03-07","DEFAULT","CASH","CARD_TRANSACTION","","LE BISTROT","","","","-18.000000","","","EUR","","","","LE BISTROT","c2","","","","5812"',
 ].join('\n')
+
+/** Export Caisse d'Épargne : un seul compte, numéro dans le nom du fichier. */
+export const CAISSE_EPARGNE_FILE_NAME = '00011122233_01032026_31032026.csv'
+
+export const CAISSE_EPARGNE = [
+  'Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informations complementaires;Type operation;Categorie;Sous categorie;Debit;Credit;Date operation;Date de valeur;Pointage operation',
+  '09/03/2026;LA PETITE TABLE;CB PETITE TABLE FACT 070326;00000000-0000-4000-8000-000000000001;;Carte bancaire;Alimentation;Restaurant;-24,50;;07/03/2026;09/03/2026;0',
+  "06/03/2026;M MARTIN LEA;VIR INST MARTIN LEA;;Remb. cine-Remb. cine-;Virement recu;A categoriser - rentree d'argent;Virement recu - a categoriser;;+12,00;06/03/2026;06/03/2026;0",
+  '05/03/2026;ASSURANCE EXEMPLE;PRLV SEPA ASSURANCE EXEMPLE;REF0000000001;REF0000000001-;Prelevement;Banque et assurances;Assurances;-15,30;;05/03/2026;05/03/2026;0',
+  '02/03/2026;COTISATIONS BANCAIRES;COTIS FORMULE EXEMPLE;;;Frais bancaires;Banque et assurances;Frais bancaires;-8,00;;02/03/2026;02/03/2026;0',
+  '02/03/2026;REMISE COTISATIONS;REMB COTIS FORMULE EXEMPLE;;;Frais bancaires;Banque et assurances;Frais bancaires;;+8,00;02/03/2026;02/03/2026;0',
+].join('\n')

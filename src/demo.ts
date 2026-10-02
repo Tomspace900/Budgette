@@ -1,6 +1,6 @@
 // Mode démonstration (serveur de développement uniquement, voir `isDemo`) : remplit les stores
 // avec des relevés et un budget fictifs. Jamais chargé en production.
-import { BOURSO, LIVRET, TR } from '@/domain/fixtures'
+import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from '@/domain/fixtures'
 import { parseBankCsv } from '@/domain/parsers'
 import { reconcile } from '@/domain/reconcile'
 import { DEFAULT_SETTINGS } from '@/domain/settings'
@@ -9,7 +9,10 @@ import { useLedger } from '@/store/ledger'
 import { receiveRemoteSettings, useSettings } from '@/store/settings'
 
 export function loadDemo(): void {
-  const files = [BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv))
+  const files = [
+    ...[BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv)),
+    parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME),
+  ]
   const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
   receiveRemoteSettings({
     ...defaults,

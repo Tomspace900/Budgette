@@ -90,8 +90,10 @@ function labelOf(kind: TxKind, name: string, description: string): string {
   if (kind === 'interest') return 'Intérêts'
   if (kind === 'card') {
     // La description porte l'enseigne (« U EXPRESS 9235287 »), le nom parfois
-    // seulement la raison sociale (« SARL SARL DISCAP »).
-    const shop = description.replace(/\s*\d{6,}$/, '').replace(/\s+/g, ' ').trim()
+    // seulement la raison sociale (« SARL SARL DISCAP »). Certains exports n'ont en
+    // description que « TR Card Transaction » : l'enseigne est alors dans le nom.
+    const source = /^TR Card Transaction$/i.test(description.trim()) ? name : description
+    const shop = source.replace(/\s*\d{6,}$/, '').replace(/\s+/g, ' ').trim()
     return shop || name
   }
   return name || description

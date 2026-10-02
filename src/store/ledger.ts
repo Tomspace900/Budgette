@@ -69,7 +69,7 @@ export const useLedger = create<LedgerState>()((set, get) => ({
     const failures: ImportFailure[] = []
     for (const file of files) {
       try {
-        const parsed = parseBankCsv(decodeCsv(await file.arrayBuffer()))
+        const parsed = parseBankCsv(decodeCsv(await file.arrayBuffer()), file.name)
         const meta = {
           fileName: file.name,
           bank: parsed.bank,

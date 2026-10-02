@@ -1,4 +1,4 @@
-export type AccountId = 'bourso' | 'livretA' | 'tr' | 'pea'
+export type AccountId = 'bourso' | 'livretA' | 'tr' | 'pea' | 'ce'
 
 export type TxKind =
   | 'card'
@@ -32,12 +32,12 @@ export interface Transaction {
   /** Nom lisible du marchand ou du tiers. */
   label: string
   rawLabel: string
-  /** Description longue de l'opération (Trade Republic). */
+  /** Description longue (Trade Republic) ou motif du virement (Caisse d'Épargne). */
   note?: string
   isSalary: boolean
   bankCategory?: string
   bankParentCategory?: string
-  /** Type d'opération brut (Trade Republic). */
+  /** Type d'opération brut (Trade Republic, Caisse d'Épargne). */
   bankType?: string
   /** Code marchand (Trade Republic). */
   mcc?: string
@@ -58,7 +58,7 @@ export interface BalanceCheck {
 }
 
 export interface ParsedFile {
-  bank: 'boursobank' | 'traderepublic'
+  bank: 'boursobank' | 'traderepublic' | 'caisseepargne'
   accounts: AccountId[]
   transactions: Transaction[]
   from: string

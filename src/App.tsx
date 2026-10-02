@@ -241,7 +241,7 @@ export default function App() {
       icon: n.icon,
       run: () => setView(n.view),
     })),
-    { id: 'import', label: 'Importer des relevés CSV', keywords: 'fichier bourso trade republic', shortcut: 'I', icon: FileUp, run: () => filePicker.current?.click() },
+    { id: 'import', label: 'Importer des relevés CSV', keywords: 'fichier bourso trade republic caisse epargne', shortcut: 'I', icon: FileUp, run: () => filePicker.current?.click() },
     { id: 'signout', label: 'Se déconnecter', keywords: 'compte quitter', icon: LogOut, run: () => void signOut() },
     ...(empty
       ? []
@@ -429,7 +429,7 @@ function MobileWelcome({ onPick }: { onPick: () => void }) {
       <FileUp className="size-6 text-muted-foreground" aria-hidden />
       <h2 className="text-base font-medium">Aucun relevé pour l'instant</h2>
       <p className="max-w-xs text-sm text-muted-foreground">
-        Ouvrez Budgette sur un ordinateur et déposez-y vos exports CSV BoursoBank et Trade Republic.
+        Ouvrez Budgette sur un ordinateur et déposez-y vos exports CSV BoursoBank, Trade Republic et Caisse d'Épargne.
         Ils apparaîtront ici aussitôt.
       </p>
       <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onPick}>
