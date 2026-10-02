@@ -50,8 +50,13 @@ export function TransactionsView({
   const [categoryId, setCategoryId] = useState('all')
   // Les virements entre ses propres comptes ne sont ni des dépenses ni des revenus : masqués d'office.
   const [hideInternal, setHideInternal] = useState(true)
-  const [onlyExceptional, setOnlyExceptional] = useState(false)
+  // Hors budget du mois : les exceptionnelles et les dépenses lissées.
+  const [onlyOutside, setOnlyOutside] = useState(false)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
+  const isOutside = useMemo(() => {
+    const ids = new Set([...exceptionalIds, ...Object.keys(settings.smoothing)])
+    return (t: Transaction) => ids.has(t.id)
+  }, [exceptionalIds, settings.smoothing])
   const reviewing = useAi((s) => s.suggestions.length > 0)
   const searching = query.trim() !== ''
   const unclassified = useMemo(
@@ -78,7 +83,7 @@ export function TransactionsView({
       .filter((t) => categoryId === 'all' || resolveCategory(t, settings).categoryId === categoryId)
       .filter((t) => !hideInternal || t.flow !== 'internal')
       .filter((t) => !classifying || unclassified.has(t.id))
-      .filter((t) => !onlyExceptional || exceptionalIds.includes(t.id))
+      .filter((t) => !onlyOutside || isOutside(t))
       // Par mois budgétaire d'abord : le salaire de fin de mois ouvre le mois qu'il finance,
       // comme dans l'Aperçu, et les totaux de chaque mois sont les mêmes.
       .sort((a, b) => b.budgetMonth.localeCompare(a.budgetMonth) || b.date.localeCompare(a.date) || a.amount - b.amount)
@@ -90,15 +95,15 @@ export function TransactionsView({
       groups.set(key, day)
     }
     return [...groups.values()]
-  }, [scope, account, categoryId, hideInternal, classifying, unclassified, onlyExceptional, exceptionalIds, settings])
+  }, [scope, account, categoryId, hideInternal, classifying, unclassified, onlyOutside, isOutside, settings])
 
   const visible = useMemo(() => days.flatMap((d) => d.list), [days])
   const count = visible.length
   const out = visible.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0)
   const into = visible.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0)
-  const hasExceptional = scope.some((t) => exceptionalIds.includes(t.id))
+  const hasOutside = scope.some(isOutside)
   // Sur tout l'historique, la somme n'apprend rien ; sur une recherche ou un filtre, si.
-  const narrowed = searching || account !== 'all' || categoryId !== 'all' || onlyExceptional || classifying
+  const narrowed = searching || account !== 'all' || categoryId !== 'all' || onlyOutside || classifying
 
   // Totaux de chaque mois, sur toutes ses opérations visibles et pas seulement celles affichées.
   const monthTotals = useMemo(() => {
@@ -114,7 +119,7 @@ export function TransactionsView({
 
   // Affichage progressif : les jours jusqu'à `WINDOW_DAYS` × `pages` avant la plus récente.
   // Une autre recherche ou un autre filtre repart de la première tranche.
-  const filterKey = [query, account, categoryId, hideInternal, classifying, onlyExceptional].join('|')
+  const filterKey = [query, account, categoryId, hideInternal, classifying, onlyOutside].join('|')
   const [paging, setPaging] = useState({ key: filterKey, pages: 1 })
   const pages = paging.key === filterKey ? paging.pages : 1
   const newest = days.reduce((max, d) => (d.date > max ? d.date : max), '')
@@ -186,10 +191,10 @@ export function TransactionsView({
             },
           ]}
         />
-        {hasExceptional && (
-          <Chip active={onlyExceptional} onClick={() => setOnlyExceptional((v) => !v)}>
+        {hasOutside && (
+          <Chip active={onlyOutside} onClick={() => setOnlyOutside((v) => !v)}>
             <Flag className="size-3 text-warn" aria-hidden />
-            Exceptionnelles
+            Hors budget
           </Chip>
         )}
         <Chip active={!hideInternal} onClick={() => setHideInternal((v) => !v)}>

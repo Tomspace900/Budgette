@@ -99,7 +99,8 @@ mois suivi ni avant les relevés), moins ce qui lui a été payé ; négative, c
 les mois suivants rattrapent. Passer une dépense de mensuelle à annuelle multiplie ses cibles
 par 12 (et l'inverse les divise) : sa part mensuelle ne change pas.
 
-Dans la fiche d'une dépense, « Dans le budget » choisit sa place :
+Dans la fiche d'une dépense, « Place dans le budget » la range (le filtre « Hors budget » des
+opérations montre les lissées et les exceptionnelles) :
 
 - **Dans le budget du mois** (par défaut) : budget quotidien ou dépense prévue.
 - **Lissée sur N mois** (2 à 60, 12 proposé) : elle sort du budget de son mois et pèse sur la

@@ -1,5 +1,6 @@
 import { CalendarClock, CalendarRange, RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
 import { Amount } from '@/components/Amount'
+import { Button } from '@/components/ui/button'
 import { inputClass } from '@/components/MoneyInput'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
@@ -18,7 +19,8 @@ const AUTO = '__auto'
 const plannedIcon = <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 
 /**
- * Détail d'une opération : on y reclasse, on la marque exceptionnelle, on crée une règle.
+ * Détail d'une opération : son classement (catégorie, dépense prévue, règle), sa place dans le
+ * budget (du mois, lissée, exceptionnelle), puis ses détails bancaires.
  * Un seul exemplaire dans l'app, ouvert depuis n'importe quelle liste.
  */
 export function TransactionSheet({ onSearch }: { onSearch: (query: string) => void }) {
@@ -104,118 +106,156 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
     group: 'Classement',
   }
 
+  const canRemember = resolution.source === 'manual' || plannedManual
+  const categoryNote =
+    resolution.source === 'rule'
+      ? ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)
+      : resolution.source === 'manual'
+        ? 'choisie à la main'
+        : detected
+          ? detectedReason(t)
+          : 'à classer'
+
   return (
-    <div className="space-y-5 p-4">
-      <section className="space-y-2">
-        <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          Catégorie
-          {resolution.source === 'rule' && <span>· {ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)}</span>}
-          {resolution.source === 'manual' && <span>· choisie à la main</span>}
-          {resolution.source === 'manual' && fromAi && (
-            <Sparkles className="size-3 text-ai" aria-label="proposée par Gemini" />
-          )}
-          {detected && <span>· {detectedReason(t)}</span>}
-        </h3>
-        <CategoryPicker
-          label={`Catégorie de ${t.label}`}
-          value={resolution.categoryId}
-          onChange={reclassify}
-          className="h-10 w-full"
-          after={resolution.source === 'manual' ? [backToRules] : []}
-        />
-      </section>
-
-      {isExpense && (
-        <section className="space-y-2">
-          <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            Dépense prévue
-            {plannedManual ? <span>· choisie à la main</span> : resolution.plannedId && <span>· par une règle</span>}
-          </h3>
-          <Picker
-            label={`Dépense prévue de ${t.label}`}
-            value={resolution.plannedId ?? NOT_PLANNED}
-            onChange={relink}
-            className="h-10 w-full"
-            options={[
-              { value: NOT_PLANNED, label: 'Aucune : budget quotidien', icon: plannedIcon },
-              ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
-              ...(plannedManual ? [backToRules] : []),
-            ]}
-          />
-        </section>
-      )}
-
-      {(resolution.source === 'manual' || plannedManual) && (
-        <button
-          type="button"
-          onClick={createRule}
-          className="flex min-h-10 w-full items-center gap-2 rounded-lg px-1 text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
+    <div className="space-y-6 p-4">
+      <Group title="Classement">
+        <Field
+          label="Catégorie"
+          note={
+            <>
+              {categoryNote}
+              {resolution.source === 'manual' && fromAi && (
+                <Sparkles className="ml-1 inline size-3 text-ai" aria-label="proposée par Gemini" />
+              )}
+            </>
+          }
         >
-          <Wand2 className="size-4 shrink-0" aria-hidden />
-          <span className="truncate">Toujours classer « {t.label} » ainsi</span>
-        </button>
-      )}
-
-      {canFlag && (
-        <section className="space-y-2">
-          <h3 className="text-xs text-muted-foreground">Dans le budget</h3>
-          <div className="flex items-center gap-2">
+          <CategoryPicker
+            label={`Catégorie de ${t.label}`}
+            value={resolution.categoryId}
+            onChange={reclassify}
+            className="h-10 w-full"
+            after={resolution.source === 'manual' ? [backToRules] : []}
+          />
+        </Field>
+        {isExpense && (
+          <Field
+            label="Dépense prévue"
+            note={plannedManual ? 'choisie à la main' : resolution.plannedId ? 'par une règle' : undefined}
+          >
             <Picker
-              label={`Place de ${t.label} dans le budget`}
-              value={treatment}
-              onChange={(next) => setTreatment(next as Treatment)}
-              className="h-10 min-w-0 flex-1"
+              label={`Dépense prévue de ${t.label}`}
+              value={resolution.plannedId ?? NOT_PLANNED}
+              onChange={relink}
+              className="h-10 w-full"
               options={[
-                { value: 'month', label: 'Dans le budget du mois', icon: treatmentIcon },
-                { value: 'smoothed', label: 'Lissée sur plusieurs mois', icon: treatmentIcon },
-                { value: 'exceptional', label: 'Exceptionnelle, hors budget', icon: treatmentIcon },
+                { value: NOT_PLANNED, label: 'Aucune : budget quotidien', icon: plannedIcon },
+                ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
+                ...(plannedManual ? [backToRules] : []),
               ]}
             />
-            {treatment === 'smoothed' && (
-              <label className="flex shrink-0 items-center gap-1.5 text-sm">
-                <input
-                  key={smoothMonths}
-                  aria-label="Nombre de mois du lissage"
-                  inputMode="numeric"
-                  defaultValue={smoothMonths}
-                  onBlur={(e) => {
-                    const n = Math.round(Number(e.target.value))
-                    if (Number.isInteger(n) && n >= 2 && n <= 60) settings.smooth(t.id, n)
-                    else e.target.value = String(smoothMonths)
-                  }}
-                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                  className={cn(inputClass, 'num h-10 w-14 text-right')}
-                />
-                mois
-              </label>
-            )}
+          </Field>
+        )}
+        {canRemember && (
+          // Action délibérée : un bouton à part, pas une ligne cliquable sur toute la largeur.
+          <div className="flex items-center justify-between gap-3 border-t pt-3">
+            <span className="min-w-0 truncate text-xs text-muted-foreground">
+              Toujours classer « {t.label} » ainsi
+            </span>
+            <Button type="button" variant="outline" size="sm" onClick={createRule}>
+              <Wand2 /> Créer la règle
+            </Button>
           </div>
-        </section>
+        )}
+      </Group>
+
+      {canFlag && (
+        <Group title="Budget">
+          <Field label="Place dans le budget">
+            <div className="flex items-center gap-2">
+              <Picker
+                label={`Place de ${t.label} dans le budget`}
+                value={treatment}
+                onChange={(next) => setTreatment(next as Treatment)}
+                className="h-10 min-w-0 flex-1"
+                options={[
+                  { value: 'month', label: 'Dans le budget du mois', icon: treatmentIcon },
+                  { value: 'smoothed', label: 'Lissée sur plusieurs mois', icon: treatmentIcon },
+                  { value: 'exceptional', label: 'Exceptionnelle, hors budget', icon: treatmentIcon },
+                ]}
+              />
+              {treatment === 'smoothed' && (
+                <label className="flex shrink-0 items-center gap-1.5 text-sm">
+                  <input
+                    key={smoothMonths}
+                    aria-label="Nombre de mois du lissage"
+                    inputMode="numeric"
+                    defaultValue={smoothMonths}
+                    onBlur={(e) => {
+                      const n = Math.round(Number(e.target.value))
+                      if (Number.isInteger(n) && n >= 2 && n <= 60) settings.smooth(t.id, n)
+                      else e.target.value = String(smoothMonths)
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                    className={cn(inputClass, 'num h-10 w-14 text-right')}
+                  />
+                  mois
+                </label>
+              )}
+            </div>
+          </Field>
+        </Group>
       )}
 
-      <dl className="divide-y rounded-xl border text-sm">
-        <Row label="Compte">{ACCOUNTS[t.account].name}</Row>
-        <Row label="Type">{internal ? `${KIND_LABEL[t.kind]} interne` : KIND_LABEL[t.kind]}</Row>
-        {t.rawLabel !== t.label && (
-          <Row label="Libellé bancaire">
-            <span className="num text-xs break-all">{t.rawLabel}</span>
-          </Row>
-        )}
-        {t.note && t.note !== t.label && <Row label="Détail">{t.note}</Row>}
-        {t.flow === 'self' && <Row label="Rapprochement">À mon nom, sans opération en face</Row>}
-      </dl>
+      <Group title="Détails" bare>
+        <dl className="divide-y text-sm">
+          <Row label="Compte">{ACCOUNTS[t.account].name}</Row>
+          <Row label="Type">{internal ? `${KIND_LABEL[t.kind]} interne` : KIND_LABEL[t.kind]}</Row>
+          {t.rawLabel !== t.label && (
+            <Row label="Libellé bancaire">
+              <span className="num text-xs break-all">{t.rawLabel}</span>
+            </Row>
+          )}
+          {t.note && t.note !== t.label && <Row label="Détail">{t.note}</Row>}
+          {t.flow === 'self' && <Row label="Rapprochement">À mon nom, sans opération en face</Row>}
+        </dl>
+      </Group>
 
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
+        className="text-muted-foreground"
         onClick={() => {
           closeTransaction()
           onSearch(t.label)
         }}
-        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-1 text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
-        <Search className="size-4 shrink-0" aria-hidden />
-        <span className="truncate">Toutes les opérations « {t.label} »</span>
-      </button>
+        <Search /> Toutes les opérations « {t.label} »
+      </Button>
+    </div>
+  )
+}
+
+/** Bloc titré de la fiche : un titre, puis une carte. */
+function Group({ title, bare, children }: { title: string; bare?: boolean; children: React.ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2 text-xs font-medium text-muted-foreground">{title}</h3>
+      <div className={cn('rounded-xl border', bare ? '' : 'space-y-4 p-3')}>{children}</div>
+    </section>
+  )
+}
+
+/** Champ de la fiche : son libellé, d'où vient sa valeur, puis le contrôle. */
+function Field({ label, note, children }: { label: string; note?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="flex items-baseline justify-between gap-3 text-xs">
+        <span className="font-medium">{label}</span>
+        {note && <span className="min-w-0 truncate text-muted-foreground">{note}</span>}
+      </p>
+      {children}
     </div>
   )
 }
