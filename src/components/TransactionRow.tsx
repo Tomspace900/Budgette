@@ -1,11 +1,10 @@
-import { CalendarClock, Sparkles } from 'lucide-react'
+import { CalendarClock, CalendarRange } from 'lucide-react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { ACCOUNTS } from '@/domain/accounts'
 import { FALLBACK, resolveCategory } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
-import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { openTransaction } from '@/store/transactionSheet'
@@ -21,7 +20,6 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
   const resolution = resolveCategory(t, settings)
   const category = settings.categories.find((c) => c.id === resolution.categoryId)
   const planned = settings.planned.find((p) => p.id === resolution.plannedId)
-  const fromAi = useAi((s) => s.acceptedIds.includes(t.id)) && resolution.source === 'manual'
   const unclassified = resolution.categoryId === FALLBACK
   const smoothMonths = settings.smoothing[t.id]
 
@@ -44,18 +42,21 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
                 <span aria-hidden>·</span>
               </>
             )}
+            {/* Catégorie, compte, dépense prévue, puis la place dans le budget. */}
             <span className={cn('truncate', !unclassified && !internal && 'text-foreground/80')}>
               {category?.name}
             </span>
-            {planned && (
-              <span className="flex min-w-0 shrink-[3] items-center gap-1">
-                <CalendarClock className="size-3 shrink-0" aria-label="Dépense prévue" />
-                <span className="truncate">{planned.name}</span>
-              </span>
-            )}
-            {fromAi && <Sparkles className="size-3 shrink-0 text-ai" aria-label="Classée par Gemini" />}
             <span aria-hidden>·</span>
             <span className="shrink-0">{ACCOUNTS[t.account].short}</span>
+            {planned && (
+              <>
+                <span aria-hidden>·</span>
+                <span className="flex min-w-0 items-center gap-1">
+                  <CalendarClock className="size-3 shrink-0" aria-label="Dépense prévue" />
+                  <span className="truncate">{planned.name}</span>
+                </span>
+              </>
+            )}
             {exceptional && (
               <>
                 <span aria-hidden>·</span>
@@ -65,8 +66,9 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
             {!exceptional && smoothMonths !== undefined && (
               <>
                 <span aria-hidden>·</span>
-                <span className="shrink-0 text-warn">
-                  Lissée · <span className="num">{smoothMonths}</span> mois
+                <span className="flex shrink-0 items-center gap-1 text-warn" aria-label={`Lissée sur ${smoothMonths} mois`}>
+                  <CalendarRange className="size-3 shrink-0" aria-hidden />
+                  <span className="num">{smoothMonths}</span> mois
                 </span>
               </>
             )}
