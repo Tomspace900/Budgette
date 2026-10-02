@@ -118,7 +118,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
 
   return (
     <div className="space-y-6 p-4">
-      <Group title="Classement">
+      <div className="space-y-4">
         <Field
           label="Catégorie"
           note={
@@ -158,7 +158,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
         )}
         {canRemember && (
           // Action délibérée : un bouton à part, pas une ligne cliquable sur toute la largeur.
-          <div className="flex items-center justify-between gap-3 border-t pt-3">
+          <div className="flex items-center justify-between gap-3">
             <span className="min-w-0 truncate text-xs text-muted-foreground">
               Toujours classer « {t.label} » ainsi
             </span>
@@ -167,10 +167,8 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             </Button>
           </div>
         )}
-      </Group>
 
-      {canFlag && (
-        <Group title="Budget">
+        {canFlag && (
           <Field label="Place dans le budget">
             <div className="flex items-center gap-2">
               <Picker
@@ -204,8 +202,8 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
               )}
             </div>
           </Field>
-        </Group>
-      )}
+        )}
+      </div>
 
       <Group title="Détails" bare>
         <dl className="divide-y text-sm">
