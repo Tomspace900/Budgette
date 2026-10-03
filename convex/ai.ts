@@ -11,6 +11,7 @@ import {
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
+import { reconcile } from '../src/domain/reconcile'
 import { withInferredSalaries } from '../src/domain/salary'
 import {
   DEFAULT_SETTINGS,
@@ -23,6 +24,7 @@ import {
 import type { Transaction } from '../src/domain/types'
 import { api, internal } from './_generated/api'
 import { action, internalQuery, query, type QueryCtx } from './_generated/server'
+import { toDomain } from './flows'
 import { ownerId, requireOwner } from './lib'
 import { settingsDoc } from './settings'
 
@@ -84,9 +86,7 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
   ])
   const stored = saved ? (({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved) : DEFAULT_SETTINGS
   return {
-    transactions: withInferredSalaries(
-      docs.map(({ _id, _creationTime, userId: _owner, txId, ...rest }) => ({ id: txId, ...rest })),
-    ),
+    transactions: withInferredSalaries(reconcile(docs.map(toDomain), stored.ownerNames ?? [])),
     settings: {
       ...stored,
       // Comme dans le navigateur, avant même que les réglages nettoyés soient réenregistrés.

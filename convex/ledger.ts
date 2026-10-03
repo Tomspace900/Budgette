@@ -1,7 +1,7 @@
 import { v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
-import { saveReconciled, toDomain } from './flows'
+import { reconciledTransactions, upsertTransactions } from './flows'
 import { requireOwner } from './lib'
 import { bank, transactionFields } from './schema'
 
@@ -20,18 +20,14 @@ const importMeta = {
 }
 const balance = v.object({ account, amount: v.number(), asOf: v.string() })
 
-/** Toutes les opérations du propriétaire. Les calculs se font ensuite dans le navigateur. */
+/**
+ * Toutes les opérations du propriétaire, flux entre comptes requalifiés à la lecture. Les autres
+ * calculs se font ensuite dans le navigateur.
+ */
 export const transactions = query({
   args: {},
   returns: v.array(transaction),
-  handler: async (ctx) => {
-    const userId = await requireOwner(ctx)
-    const docs = await ctx.db
-      .query('transactions')
-      .withIndex('by_user_txId', (q) => q.eq('userId', userId))
-      .collect()
-    return docs.map(toDomain)
-  },
+  handler: async (ctx) => reconciledTransactions(ctx, await requireOwner(ctx)),
 })
 
 /** Historique des imports et derniers soldes connus. */
@@ -63,14 +59,14 @@ export const meta = query({
 
 /**
  * Enregistre un relevé déjà lu par le navigateur. Une opération connue est mise à jour
- * (le dernier export fait foi), puis les flux internes sont requalifiés sur l'ensemble.
+ * (le dernier export fait foi) ; les flux entre comptes se requalifient à la lecture.
  */
 export const importFile = mutation({
   args: { ...importMeta, transactions: v.array(transaction), closingBalances: v.array(balance) },
   returns: v.object({ added: v.number(), duplicates: v.number() }),
   handler: async (ctx, { transactions: incoming, closingBalances, ...file }) => {
     const userId = await requireOwner(ctx)
-    const added = await saveReconciled(ctx, userId, incoming)
+    const added = await upsertTransactions(ctx, userId, incoming)
     await setBalances(ctx, userId, closingBalances)
     await ctx.db.insert('imports', {
       userId,
@@ -103,7 +99,7 @@ export const restore = mutation({
       .collect()
     for (const a of annotations) await ctx.db.delete(a._id)
 
-    await saveReconciled(ctx, userId, args.transactions)
+    await upsertTransactions(ctx, userId, args.transactions)
     await setBalances(ctx, userId, args.closingBalances)
     const exceptional = new Set(args.exceptionalIds)
     const smoothing = args.smoothing ?? {}

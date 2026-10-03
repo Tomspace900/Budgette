@@ -27,6 +27,8 @@ n'existe que sur le serveur de développement.
 - `convex` : schéma, fonctions, authentification (mot de passe + clés d'accès), appels Gemini.
 
 Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisées sont envoyées.
+Les flux entre comptes (`src/domain/reconcile.ts`) se recalculent à chaque lecture : une règle de
+rapprochement modifiée s'applique à tout l'historique sans réimport.
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
 ## Règles du budget

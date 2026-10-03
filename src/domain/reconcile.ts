@@ -16,7 +16,8 @@ const PAIRING_WINDOW_DAYS = 3
  * - un virement retrouve son miroir (montant opposé, autre compte, 3 jours d'écart au plus) dès
  *   qu'un des deux côtés est prouvé à moi (mon nom, l'IBAN, ou « Mouvements internes » chez
  *   Bourso) : les deux deviennent internes.
- * Fonction pure et idempotente, relancée à chaque import et à chaque changement de mes noms.
+ * Fonction pure et idempotente, appliquée à chaque lecture des opérations (`convex/flows.ts`) :
+ * les flux enregistrés à l'import ne comptent pas.
  */
 export function reconcile(transactions: Transaction[], ownerNames: string[] = []): Transaction[] {
   const ownNumbers = new Set(
