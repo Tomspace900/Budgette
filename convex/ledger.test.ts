@@ -80,6 +80,19 @@ describe('relevés', () => {
     expect(byId.get('tr:1')).toMatchObject({ flow: 'internal', pairedWith: 'b:1' })
   })
 
+  it('une opération enregistrée avec un flux périmé est requalifiée à la lecture', async () => {
+    const { t, owner } = await setup()
+    // Comme une opération rapprochée par une règle qui n'existe plus : rien à réimporter.
+    await owner.mutation(api.ledger.importFile, file([tx('a')]))
+    await t.run(async (ctx) => {
+      const doc = (await ctx.db.query('transactions').collect())[0]
+      await ctx.db.patch(doc._id, { flow: 'internal', pairedWith: 'disparu' })
+    })
+    const [a] = await owner.query(api.ledger.transactions, {})
+    expect(a.flow).toBe('external')
+    expect(a.pairedWith).toBeUndefined()
+  })
+
   it('mes noms enregistrés requalifient les virements déjà importés', async () => {
     const { owner } = await setup()
     const out = tx('b:2', { kind: 'transfer', amount: -15000, label: 'DUPONT Camille', bookedOn: '2026-09-10', date: '2026-09-10' })
