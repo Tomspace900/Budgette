@@ -80,51 +80,76 @@ export function knownAccounts(accounts: readonly Account[] = [], transactions: r
 }
 
 /**
- * Rapproche les comptes lus dans un relevé (identifiant provisoire, type deviné) des comptes
- * connus : même banque et même numéro (comparé aussi aux numéros des opérations déjà importées),
- * sinon même identifiant, sinon le seul compte connu de cette banque et de ce type quand l'un des
- * deux n'a pas de numéro (relevé Caisse d'Épargne renommé, import ancien). Un compte qu'aucun ne
- * retrouve est nouveau. Renvoie l'identifiant retenu pour chaque compte lu et les comptes nouveaux.
+ * Compte lu dans un relevé, rapproché des comptes connus. `match` : le compte connu retenu, ou
+ * proposé ; `sure` : retrouvé par son numéro ou son identifiant, sans rien demander.
  */
-export function matchAccounts(
+export interface AccountProposal {
+  account: Account
+  match?: AccountId
+  sure: boolean
+}
+
+/**
+ * Rapproche les comptes lus dans un relevé (identifiant provisoire, type deviné) des comptes
+ * connus. Sûr : même banque et même numéro (comparé aussi aux numéros des opérations déjà
+ * importées), sinon même identifiant. Proposé seulement : le seul compte connu de cette banque et
+ * de ce type quand l'un des deux n'a pas de numéro (relevé Caisse d'Épargne renommé). Ce qui n'est
+ * pas sûr se confirme à l'import.
+ */
+export function proposeAccounts(
   parsed: readonly Account[],
   accounts: readonly Account[],
   transactions: readonly Transaction[],
-): { ids: Map<AccountId, AccountId>; created: Account[] } {
+): AccountProposal[] {
   const known = knownAccounts(accounts, transactions)
-  const ids = new Map<AccountId, AccountId>()
-  const created: Account[] = []
-  for (const p of parsed) {
+  return parsed.map((p) => {
     const byNumber =
       p.number === undefined
         ? undefined
         : (known.find((a) => a.bank === p.bank && a.number === p.number) ??
           known.find((a) => a.bank === p.bank && transactions.some((t) => t.account === a.id && t.accountNumber === p.number)))
+    const sure = (byNumber ?? known.find((a) => a.id === p.id))?.id
+    if (sure !== undefined) return { account: p, match: sure, sure: true }
     const alike = known.filter((a) => a.bank === p.bank && a.type === p.type)
     const byKind = alike.length === 1 && (p.number === undefined || alike[0].number === undefined) ? alike[0] : undefined
-    const id = (byNumber ?? known.find((a) => a.id === p.id) ?? byKind)?.id
-    ids.set(p.id, id ?? p.id)
-    if (id === undefined && !created.some((a) => a.id === p.id)) created.push(p)
-  }
-  return { ids, created }
+    return { account: p, match: byKind?.id, sure: false }
+  })
 }
 
 /**
- * Relevé lu, rattaché aux comptes connus : ses opérations et ses soldes portent l'identifiant
- * retenu par `matchAccounts`. `created` : les comptes nouveaux, à ajouter aux réglages.
+ * Choix fait pour un compte lu : le compte connu auquel il correspond, ou le compte à créer
+ * (nom et type confirmés).
+ */
+export type AccountChoice = { id: AccountId; target: AccountId } | { id: AccountId; create: Account }
+
+/** Choix sans rien demander : chaque compte lu va au compte proposé, sinon devient un compte nouveau. */
+export function defaultChoices(proposals: readonly AccountProposal[]): AccountChoice[] {
+  return proposals.map(({ account, match }) => (match === undefined ? { id: account.id, create: account } : { id: account.id, target: match }))
+}
+
+/** Identifiant libre pour un compte nouveau : celui que le relevé propose, suffixé s'il est pris. */
+export function freeAccountId(id: AccountId, taken: readonly AccountId[]): AccountId {
+  if (!taken.includes(id)) return id
+  let n = 2
+  while (taken.includes(`${id}-${n}`)) n++
+  return `${id}-${n}`
+}
+
+/**
+ * Relevé lu, rattaché aux comptes choisis : ses opérations et ses soldes portent l'identifiant
+ * retenu. `created` : les comptes nouveaux, à ajouter aux réglages.
  */
 export function assignAccounts(
   parsed: ParsedFile,
-  accounts: readonly Account[],
-  transactions: readonly Transaction[],
+  choices: readonly AccountChoice[],
 ): { accountIds: AccountId[]; transactions: Transaction[]; closingBalances: Record<AccountId, number>; created: Account[] } {
-  const { ids, created } = matchAccounts(parsed.accounts, accounts, transactions)
+  const ids = new Map(choices.map((c) => [c.id, 'target' in c ? c.target : c.create.id]))
   const idOf = (id: AccountId) => ids.get(id) ?? id
   return {
     accountIds: [...new Set(parsed.accounts.map((a) => idOf(a.id)))],
     transactions: parsed.transactions.map((t) => ({ ...t, account: idOf(t.account) })),
     closingBalances: Object.fromEntries(Object.entries(parsed.closingBalances).map(([id, amount]) => [idOf(id), amount])),
-    created,
+    created: choices.flatMap((c) => ('create' in c ? [c.create] : [])),
   }
 }
 

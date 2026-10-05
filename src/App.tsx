@@ -16,6 +16,7 @@ import { useAuthActions } from '@convex-dev/auth/react'
 import { useQuery } from 'convex/react'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Command, CommandPalette } from '@/components/CommandPalette'
+import { AccountPromptDialog } from '@/components/AccountPromptDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Toaster } from '@/components/Toaster'
@@ -411,6 +412,7 @@ export default function App() {
       />
       <Toaster />
       <ConfirmDialog />
+      <AccountPromptDialog />
 
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm">

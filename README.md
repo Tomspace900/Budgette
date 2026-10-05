@@ -31,8 +31,10 @@ Les flux entre comptes (`src/domain/reconcile.ts`) se recalculent à chaque lect
 rapprochement modifiée s'applique à tout l'historique sans réimport.
 
 Les comptes sont des réglages (`src/domain/accounts.ts`, Réglages → Données) : un relevé décrit
-les siens (banque, numéro, type deviné), l'import les rapproche des comptes connus par leur numéro
-et ajoute les nouveaux. Le type (compte courant, épargne, placement) se corrige dans les réglages.
+les siens (banque, numéro, type deviné). L'import retrouve les comptes connus par leur numéro ;
+pour un compte qu'il ne retrouve pas à coup sûr, il demande s'il s'agit d'un compte existant ou
+d'un compte nouveau, avec son nom et son type (compte courant, épargne, placement), qui se
+modifient ensuite dans les réglages.
 Les comptes des premiers imports gardent leurs identifiants (`bourso`, `livretA`, `tr`, `pea`,
 `ce`).
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).

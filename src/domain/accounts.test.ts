@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { type Account, accountOf, assignAccounts } from './accounts'
+import { type Account, accountOf, assignAccounts, defaultChoices, freeAccountId, proposeAccounts } from './accounts'
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { reconcile } from './reconcile'
 import { DEFAULT_SETTINGS, resolveCategory, SAVINGS } from './settings'
-import type { Transaction } from './types'
+import type { ParsedFile, Transaction } from './types'
+
+const BOURSO_ID = 'boursobank:00012345678'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -21,6 +23,10 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   ...over,
 })
 
+/** Import sans rien demander : chaque compte lu va au compte proposé, sinon devient nouveau. */
+const importAs = (file: ParsedFile, accounts: Account[], stored: Transaction[]) =>
+  assignAccounts(file, defaultChoices(proposeAccounts(file.accounts, accounts, stored)))
+
 describe('comptes des premiers imports', () => {
   // Opérations enregistrées avant que les comptes soient des réglages.
   const stored = [
@@ -29,14 +35,16 @@ describe('comptes des premiers imports', () => {
     tx('c', { account: 'ce', accountNumber: '00011122233' }),
   ]
 
-  it('gardent leur identifiant au réimport : rien ne change de compte', () => {
-    const bourso = assignAccounts(parseBankCsv(BOURSO), [], stored)
-    expect(bourso.accountIds).toEqual(['bourso'])
-    expect(new Set(bourso.transactions.map((t) => t.account))).toEqual(new Set(['bourso']))
-    expect(bourso.closingBalances).toEqual({ bourso: 149040 })
-    expect(bourso.created).toEqual([])
-    expect(assignAccounts(parseBankCsv(LIVRET), [], stored).accountIds).toEqual(['livretA'])
-    expect(assignAccounts(parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME), [], stored).accountIds).toEqual(['ce'])
+  it('sont retrouvés par leur numéro, sans rien demander, et gardent leur identifiant', () => {
+    const bourso = parseBankCsv(BOURSO)
+    expect(proposeAccounts(bourso.accounts, [], stored)).toEqual([{ account: bourso.accounts[0], match: 'bourso', sure: true }])
+    const assigned = importAs(bourso, [], stored)
+    expect(assigned.accountIds).toEqual(['bourso'])
+    expect(new Set(assigned.transactions.map((t) => t.account))).toEqual(new Set(['bourso']))
+    expect(assigned.closingBalances).toEqual({ bourso: 149040 })
+    expect(assigned.created).toEqual([])
+    expect(importAs(parseBankCsv(LIVRET), [], stored).accountIds).toEqual(['livretA'])
+    expect(importAs(parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME), [], stored).accountIds).toEqual(['ce'])
   })
 
   it('gardent leur type et leur nom sans réglage', () => {
@@ -45,29 +53,43 @@ describe('comptes des premiers imports', () => {
   })
 })
 
-describe('compte découvert à l’import', () => {
-  it('un autre numéro chez la même banque est un compte nouveau, au type deviné', () => {
+describe('compte inconnu à l’import', () => {
+  it('un autre numéro chez la même banque est à confirmer, proposé comme compte nouveau au type deviné', () => {
     const stored = [tx('b', { account: 'bourso', accountNumber: '00012345678' })]
-    const ldds = BOURSO.replaceAll('00012345678;Perso', '00099999999;"LDDS"')
-    const assigned = assignAccounts(parseBankCsv(ldds), [], stored)
-    expect(assigned.accountIds).toEqual(['boursobank:00099999999'])
-    expect(assigned.created).toEqual([
-      { id: 'boursobank:00099999999', bank: 'boursobank', type: 'savings', name: 'LDDS', number: '00099999999' },
-    ])
+    const ldds = parseBankCsv(BOURSO.replaceAll('00012345678;Perso', '00099999999;"LDDS"'))
+    const [proposal] = proposeAccounts(ldds.accounts, [], stored)
+    expect(proposal).toEqual({
+      account: { id: 'boursobank:00099999999', bank: 'boursobank', type: 'savings', name: 'LDDS', number: '00099999999' },
+      match: undefined,
+      sure: false,
+    })
   })
 
-  it('est retrouvé ensuite par son numéro', () => {
-    const known: Account[] = [{ id: 'boursobank:00012345678', bank: 'boursobank', type: 'current', name: 'Perso', number: '00012345678' }]
-    expect(assignAccounts(parseBankCsv(BOURSO), known, []).created).toEqual([])
+  it('prend le nom et le type confirmés, ou rejoint le compte existant choisi', () => {
+    const file = parseBankCsv(BOURSO)
+    const created = { ...file.accounts[0], name: 'Joint', type: 'current' as const }
+    expect(assignAccounts(file, [{ id: BOURSO_ID, create: created }]).created).toEqual([created])
+    const merged = assignAccounts(file, [{ id: BOURSO_ID, target: 'bourso' }])
+    expect(merged).toMatchObject({ accountIds: ['bourso'], created: [] })
+    expect(merged.transactions.every((t) => t.account === 'bourso')).toBe(true)
   })
 
-  it("un relevé Caisse d'Épargne renommé, sans numéro, retrouve le seul compte de la banque", () => {
+  it('un compte créé est retrouvé ensuite par son numéro', () => {
+    const known: Account[] = [{ id: BOURSO_ID, bank: 'boursobank', type: 'current', name: 'Perso', number: '00012345678' }]
+    expect(proposeAccounts(parseBankCsv(BOURSO).accounts, known, [])[0]).toMatchObject({ match: BOURSO_ID, sure: true })
+  })
+
+  it("un relevé Caisse d'Épargne renommé, sans numéro, propose le seul compte de la banque, à confirmer", () => {
     const known: Account[] = [
       { id: 'caisseepargne:00011122233', bank: 'caisseepargne', type: 'current', name: 'CE', number: '00011122233' },
     ]
-    const assigned = assignAccounts(parseBankCsv(CAISSE_EPARGNE, 'releve.csv'), known, [])
-    expect(assigned.accountIds).toEqual(['caisseepargne:00011122233'])
-    expect(assigned.created).toEqual([])
+    const [proposal] = proposeAccounts(parseBankCsv(CAISSE_EPARGNE, 'releve.csv').accounts, known, [])
+    expect(proposal).toMatchObject({ match: 'caisseepargne:00011122233', sure: false })
+  })
+
+  it('un compte nouveau prend un identifiant libre', () => {
+    expect(freeAccountId('ce', ['bourso'])).toBe('ce')
+    expect(freeAccountId('ce', ['ce', 'ce-2'])).toBe('ce-3')
   })
 })
 
