@@ -72,15 +72,17 @@ Toutes les catégories sont dans Réglages → Catégories et se choisissent par
 | Épargne | Épargne, Investissement | ni dépense ni revenu |
 | Virement interne | Virement interne | neutre |
 
-Une base vierge reçoit des réglages génériques, pour tout le monde (`DEFAULT_SETTINGS` dans
-`src/domain/settings.ts`) : quatorze catégories de dépense (logement, courses, restos, transports,
-santé, abonnements et télécoms, shopping, loisirs, voyages, enfants, impôts, banque et assurances,
-cadeaux, divers), des dépenses prévues sans montant (loyer, crédit, énergie, box et mobile,
-assurances, abonnement de transport) et des règles pour les seuls fournisseurs nationaux
-d'énergie, de télécoms et d'assurance. Aucun montant ni marchand propre à quelqu'un.
+Une base vierge (`DEFAULT_SETTINGS` dans `src/domain/settings.ts`) ne reçoit que des catégories
+standard, à renommer ou supprimer : quatorze de dépense (logement, courses, restos, transports,
+santé, abonnements et télécoms, shopping, loisirs, voyages, enfants, impôts, banque et
+assurances, cadeaux, divers) et trois de revenu (aides et allocations, cadeaux reçus, autres
+revenus), plus deux objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue,
+aucune règle : tout cela se crée dans l'application.
 
-Une catégorie créée est une dépense ou un revenu. Les catégories fournies se renomment mais ne se
-suppriment pas, et gardent leur nature.
+Une catégorie créée est une dépense ou un revenu. Les catégories dont l'application a besoin
+(Salaire, Intérêts, Épargne, Investissement, Virement interne, et les replis « Courses et
+quotidien », « Divers », « Autres revenus ») se renomment mais ne se suppriment pas, et gardent
+leur nature ; les autres catégories standard se suppriment comme celles qu'on crée.
 
 Catégorie d'une opération, dans l'ordre :
 

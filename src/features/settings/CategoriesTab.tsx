@@ -12,7 +12,7 @@ import {
   categoryColor,
   categoryStyle,
 } from '@/domain/categoryStyle'
-import { CATEGORY_GROUPS, type Category, natureOf } from '@/domain/settings'
+import { CATEGORY_GROUPS, type Category, isBuiltinCategory, natureOf } from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AddRow, Field, ListRow, Section } from './parts'
@@ -33,7 +33,7 @@ export function CategoriesTab() {
         key={c.id}
         icon={<CategoryIcon category={c} className="size-4" />}
         label={c.name}
-        detail={`${count} règle${count > 1 ? 's' : ''}${c.builtin ? ' · fournie avec l’app' : ''}`}
+        detail={`${count} règle${count > 1 ? 's' : ''}${isBuiltinCategory(c) ? ' · fournie avec l’app' : ''}`}
         onClick={() => openEdit(c)}
       />
     )
@@ -61,7 +61,7 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
   const [icon, setIcon] = useState<IconName>(initial.icon)
   const [nature, setNature] = useState<'expense' | 'income'>(category?.nature === 'income' ? 'income' : 'expense')
   // Les catégories fournies (Courses, Divers, Salaire, Épargne…) gardent leur nature.
-  const fixedNature = !!category?.builtin
+  const fixedNature = !!category && isBuiltinCategory(category)
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
@@ -159,7 +159,7 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
         <Button type="submit" disabled={!valid}>
           {category ? 'Enregistrer' : 'Ajouter'}
         </Button>
-        {category && !category.builtin && (
+        {category && !isBuiltinCategory(category) && (
           <Button
             type="button"
             variant="ghost"

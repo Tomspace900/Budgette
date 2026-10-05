@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SETTINGS,
-  FALLBACK,
   INTERNAL,
   INTEREST,
   INVESTMENT,
-  isRetiredRule,
+  isBuiltinCategory,
+  OTHER_INCOME,
   NOT_PLANNED,
   resolveCategory,
   SALARY,
@@ -13,6 +13,7 @@ import {
   type Settings,
 } from './settings'
 import type { Transaction } from './types'
+import { TEST_SETTINGS } from './testSettings'
 
 const tx = (over: Partial<Transaction>): Transaction => ({
   id: 'x',
@@ -41,70 +42,64 @@ describe('catégorie de chaque opération', () => {
       [{ account: 'livretA', kind: 'other' }, SAVINGS],
     ]
     for (const [over, categoryId] of cases) {
-      expect(resolveCategory(tx(over), DEFAULT_SETTINGS)).toEqual({ categoryId, source: 'detected' })
+      expect(resolveCategory(tx(over), TEST_SETTINGS)).toEqual({ categoryId, source: 'detected' })
     }
   })
 
   it('un choix manuel passe avant la détection, une règle non', () => {
     const paie = tx({ amount: 270000, kind: 'transfer', rawLabel: 'VIR MANTRA' })
     // La paie que la banque n'a pas reconnue se range à la main en Salaire.
-    expect(resolveCategory(paie, { ...DEFAULT_SETTINGS, assignments: { x: SALARY } })).toMatchObject({ categoryId: SALARY, source: 'manual' })
+    expect(resolveCategory(paie, { ...TEST_SETTINGS, assignments: { x: SALARY } })).toMatchObject({ categoryId: SALARY, source: 'manual' })
     const interne = tx({ flow: 'internal', kind: 'transfer', rawLabel: 'VIR DIVERS' })
-    const rule: Settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'u', categoryId: 'shopping', contains: 'DIVERS' }] }
+    const rule: Settings = { ...TEST_SETTINGS, rules: [{ id: 'u', categoryId: 'shopping', contains: 'DIVERS' }] }
     expect(resolveCategory(interne, rule)).toEqual({ categoryId: INTERNAL, source: 'detected' })
     expect(resolveCategory(interne, { ...rule, assignments: { x: 'shopping' } }).categoryId).toBe('shopping')
   })
 
   it('une dépense prévue s’ajoute à la catégorie sans la remplacer', () => {
     const t = tx({ rawLabel: 'PRLV SEPA EDF' })
-    expect(resolveCategory(t, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'housing', plannedId: 'gas', source: 'rule' })
+    expect(resolveCategory(t, TEST_SETTINGS)).toMatchObject({ categoryId: 'housing', plannedId: 'gas', source: 'rule' })
     // Reclassée à la main, elle reste rattachée à sa dépense prévue.
-    const manual = { ...DEFAULT_SETTINGS, assignments: { x: 'subscriptions' } }
+    const manual = { ...TEST_SETTINGS, assignments: { x: 'subscriptions' } }
     expect(resolveCategory(t, manual)).toMatchObject({ categoryId: 'subscriptions', plannedId: 'gas', source: 'manual' })
   })
 
   it('le rattachement se choisit ou se retire à la main', () => {
     const t = tx({ rawLabel: 'PRLV SEPA EDF' })
-    const detached = { ...DEFAULT_SETTINGS, plannedLinks: { x: NOT_PLANNED } }
+    const detached = { ...TEST_SETTINGS, plannedLinks: { x: NOT_PLANNED } }
     expect(resolveCategory(t, detached).plannedId).toBeUndefined()
-    const linked = { ...DEFAULT_SETTINGS, plannedLinks: { x: 'rent' } }
+    const linked = { ...TEST_SETTINGS, plannedLinks: { x: 'rent' } }
     expect(resolveCategory(t, linked)).toMatchObject({ categoryId: 'housing', plannedId: 'rent' })
   })
 
   it('une dépense prévue se rattache quel que soit le compte qui la paie', () => {
     const t = tx({ account: 'tr', kind: 'card', rawLabel: 'EDF' })
-    expect(resolveCategory(t, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'housing', plannedId: 'gas' })
+    expect(resolveCategory(t, TEST_SETTINGS)).toMatchObject({ categoryId: 'housing', plannedId: 'gas' })
   })
 })
 
 describe('repli', () => {
   it('une dépense inconnue va en Divers, une rentrée inconnue en Autres revenus', () => {
-    expect(resolveCategory(tx({ amount: -1000 }), DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'misc', source: 'default' })
-    expect(resolveCategory(tx({ amount: 1000 }), DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'otherIncome', source: 'default' })
+    expect(resolveCategory(tx({ amount: -1000 }), TEST_SETTINGS)).toMatchObject({ categoryId: 'misc', source: 'default' })
+    expect(resolveCategory(tx({ amount: 1000 }), TEST_SETTINGS)).toMatchObject({ categoryId: 'otherIncome', source: 'default' })
   })
 
   it('suit une catégorie de revenu créée à la main sous ce nom, et sinon Divers', () => {
-    const base = DEFAULT_SETTINGS.categories.filter((c) => c.nature !== 'income')
-    const mine: Settings = { ...DEFAULT_SETTINGS, categories: [...base, { id: 'a1b2', name: 'Autres revenus', nature: 'income' }] }
+    const base = TEST_SETTINGS.categories.filter((c) => c.nature !== 'income')
+    const mine: Settings = { ...TEST_SETTINGS, categories: [...base, { id: 'a1b2', name: 'Autres revenus', nature: 'income' }] }
     expect(resolveCategory(tx({ amount: 1000 }), mine).categoryId).toBe('a1b2')
-    expect(resolveCategory(tx({ amount: 1000 }), { ...DEFAULT_SETTINGS, categories: base }).categoryId).toBe('misc')
+    expect(resolveCategory(tx({ amount: 1000 }), { ...TEST_SETTINGS, categories: base }).categoryId).toBe('misc')
   })
 })
 
 describe('réglages d’une base vierge', () => {
-  it('ne gardent que des règles qui rattachent à une dépense prévue ou laissent en « Divers »', () => {
-    // Une règle d'enseigne sans dépense prévue serait retirée au chargement des réglages.
-    expect(DEFAULT_SETTINGS.rules.filter(isRetiredRule)).toEqual([])
-    expect(DEFAULT_SETTINGS.rules.every((r) => r.plannedId !== undefined || r.categoryId === FALLBACK)).toBe(true)
+  it('n’ont ni dépense prévue ni règle : ce qui est propre à chacun se règle dans l’application', () => {
+    expect(DEFAULT_SETTINGS.planned).toEqual([])
+    expect(DEFAULT_SETTINGS.rules).toEqual([])
   })
 
-  it('rattachent chaque règle à une catégorie et une dépense prévue existantes', () => {
-    const categories = new Set(DEFAULT_SETTINGS.categories.map((c) => c.id))
-    const planned = new Set(DEFAULT_SETTINGS.planned.map((p) => p.id))
-    for (const r of DEFAULT_SETTINGS.rules) {
-      expect(categories.has(r.categoryId)).toBe(true)
-      if (r.plannedId) expect(planned.has(r.plannedId)).toBe(true)
-    }
+  it('fournissent « Autres revenus », repli d’une rentrée d’argent, non supprimable même dans d’anciens réglages', () => {
+    expect(isBuiltinCategory({ id: OTHER_INCOME })).toBe(true)
+    expect(isBuiltinCategory({ id: 'shopping' })).toBe(false)
   })
 })
-

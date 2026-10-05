@@ -3,7 +3,8 @@ import { computeBase, computeMonth } from './budget'
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { nameWords, reconcile } from './reconcile'
-import { DEFAULT_SETTINGS, type Settings } from './settings'
+import { type Settings } from './settings'
+import { TEST_SETTINGS } from './testSettings'
 
 // Comptes d'un premier import : chacun est nouveau et garde l'identifiant que le relevé lui donne.
 const BOURSO_ID = 'boursobank:00012345678'
@@ -232,13 +233,13 @@ describe('rapprochement et budget', () => {
 
   it('calcule le mois : dépenses prévues, budget quotidien, coussin, DCA', () => {
     const settings: Settings = {
-      ...DEFAULT_SETTINGS,
+      ...TEST_SETTINGS,
       accounts: ACCOUNTS,
       rules: [
         { id: 'u-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
         { id: 'u-super', categoryId: 'daily', contains: 'SUPER MARCHE' },
         { id: 'u-paul', categoryId: 'daily', contains: 'BOULANGERIE' },
-        ...DEFAULT_SETTINGS.rules,
+        ...TEST_SETTINGS.rules,
       ],
       targetHistory: [
         {
@@ -284,7 +285,7 @@ describe('rapprochement et budget', () => {
   })
 
   it('la marge cumulée ne compte que les mois précédents', () => {
-    const settings: Settings = { ...DEFAULT_SETTINGS, startMonth: '2026-02' }
+    const settings: Settings = { ...TEST_SETTINGS, startMonth: '2026-02' }
     expect(computeMonth(all, '2026-02', settings, new Set()).cushion.cumulative).toBe(0)
     // Mars en cours n'y entre pas : son budget quotidien pas encore dépensé n'est pas un gain.
     expect(computeMonth(all, '2026-03', settings, new Set()).cushion.cumulative).toBe(
@@ -295,7 +296,7 @@ describe('rapprochement et budget', () => {
 
   it('anticipe ce qui doit encore passer ce mois-ci', () => {
     const settings: Settings = {
-      ...DEFAULT_SETTINGS,
+      ...TEST_SETTINGS,
       targetHistory: [
         {
           from: '2026-01',
@@ -317,8 +318,8 @@ describe('rapprochement et budget', () => {
 
   it('une dépense exceptionnelle garde sa catégorie mais sort du budget du mois', () => {
     const orange = find((t) => t.label === 'Orange')
-    const before = computeMonth(all, '2026-03', DEFAULT_SETTINGS, new Set())
-    const after = computeMonth(all, '2026-03', DEFAULT_SETTINGS, new Set([orange.id]))
+    const before = computeMonth(all, '2026-03', TEST_SETTINGS, new Set())
+    const after = computeMonth(all, '2026-03', TEST_SETTINGS, new Set([orange.id]))
     const telecom = (b: typeof before) => b.lines.find((l) => l.id === 'telecom')!
     const subscriptions = (b: typeof before) => b.categories.find((c) => c.id === 'subscriptions')!
 
