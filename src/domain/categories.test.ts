@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SETTINGS,
+  FALLBACK,
   INTERNAL,
   INTEREST,
   INVESTMENT,
+  isRetiredRule,
   NOT_PLANNED,
   resolveCategory,
   SALARY,
@@ -88,3 +90,21 @@ describe('repli', () => {
     expect(resolveCategory(tx({ amount: 1000 }), { ...DEFAULT_SETTINGS, categories: base }).categoryId).toBe('misc')
   })
 })
+
+describe('réglages d’une base vierge', () => {
+  it('ne gardent que des règles qui rattachent à une dépense prévue ou laissent en « Divers »', () => {
+    // Une règle d'enseigne sans dépense prévue serait retirée au chargement des réglages.
+    expect(DEFAULT_SETTINGS.rules.filter(isRetiredRule)).toEqual([])
+    expect(DEFAULT_SETTINGS.rules.every((r) => r.plannedId !== undefined || r.categoryId === FALLBACK)).toBe(true)
+  })
+
+  it('rattachent chaque règle à une catégorie et une dépense prévue existantes', () => {
+    const categories = new Set(DEFAULT_SETTINGS.categories.map((c) => c.id))
+    const planned = new Set(DEFAULT_SETTINGS.planned.map((p) => p.id))
+    for (const r of DEFAULT_SETTINGS.rules) {
+      expect(categories.has(r.categoryId)).toBe(true)
+      if (r.plannedId) expect(planned.has(r.plannedId)).toBe(true)
+    }
+  })
+})
+

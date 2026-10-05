@@ -199,7 +199,7 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
             aria-label="Le libellé contient"
             value={contains}
             onChange={(e) => setContains(e.target.value)}
-            placeholder="CARREFOUR, NAVIGO…"
+            placeholder="CARREFOUR, SNCF…"
             className={cn(inputClass, 'h-10 w-full')}
           />
         </Field>

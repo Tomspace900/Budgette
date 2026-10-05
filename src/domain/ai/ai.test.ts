@@ -49,7 +49,7 @@ describe('classification', () => {
 
   it('une dépense exceptionnelle garde sa catégorie dans le contexte du copilote', () => {
     const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(['bouygues']), '2026-09-30').system
-    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (exceptionnelle, hors budget)')
+    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et télécoms (exceptionnelle, hors budget)')
   })
 
   it('soumet chaque marchand une fois, avec ses indices et les marchands déjà classés', () => {
@@ -166,7 +166,7 @@ describe('contexte du copilote', () => {
     const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30').system
     expect(context).toContain("Mois affiché dans l'application : Septembre 2026.")
     expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (budget quotidien)\n')
-    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et services (dépense prévue : Box et mobile)')
+    expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et télécoms (dépense prévue : Box et mobile)')
     expect(context).toContain('- Divers : 66.89')
     expect(context).toContain('| Virement interne')
     expect(context).toContain('- Salaire : 2500.00 / 0.00')

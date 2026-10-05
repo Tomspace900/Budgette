@@ -48,9 +48,13 @@ const DEFAULTS: Record<string, { icon: CategoryIcon; color: CategoryColor }> = {
   subscriptions: { icon: 'Repeat', color: 'red' },
   health: { icon: 'HeartPulse', color: 'magenta' },
   finance: { icon: 'PiggyBank', color: 'aqua' },
+  kids: { icon: 'Baby', color: 'yellow' },
+  taxes: { icon: 'Landmark', color: 'violet' },
+  // Catégorie des anciennes bases vierges, encore présente dans des réglages enregistrés.
   work: { icon: 'Briefcase', color: 'blue' },
   giftsOut: { icon: 'Gift', color: 'red' },
   misc: { icon: 'Tag', color: 'gray' },
+  benefits: { icon: 'Landmark', color: 'green' },
   giftsIn: { icon: 'Gift', color: 'green' },
   otherIncome: { icon: 'Banknote', color: 'green' },
   salary: { icon: 'Banknote', color: 'green' },

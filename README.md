@@ -68,9 +68,16 @@ Toutes les catégories sont dans Réglages → Catégories et se choisissent par
 | --- | --- | --- |
 | Dépense | Courses, Restos et sorties… Divers | budget quotidien, dépense prévue, lissée ou exceptionnelle |
 | Salaire | Salaire | le revenu du budget |
-| Revenu | Intérêts, Autres revenus, Cadeaux reçus | autre revenu : bonus hors marge, dans l'épargne réelle |
+| Revenu | Intérêts, Aides et allocations, Cadeaux reçus, Autres revenus | autre revenu : bonus hors marge, dans l'épargne réelle |
 | Épargne | Épargne, Investissement | ni dépense ni revenu |
 | Virement interne | Virement interne | neutre |
+
+Une base vierge reçoit des réglages génériques, pour tout le monde (`DEFAULT_SETTINGS` dans
+`src/domain/settings.ts`) : quatorze catégories de dépense (logement, courses, restos, transports,
+santé, abonnements et télécoms, shopping, loisirs, voyages, enfants, impôts, banque et assurances,
+cadeaux, divers), des dépenses prévues sans montant (loyer, crédit, énergie, box et mobile,
+assurances, abonnement de transport) et des règles pour les seuls fournisseurs nationaux
+d'énergie, de télécoms et d'assurance. Aucun montant ni marchand propre à quelqu'un.
 
 Une catégorie créée est une dépense ou un revenu. Les catégories fournies se renomment mais ne se
 suppriment pas, et gardent leur nature.
