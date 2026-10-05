@@ -11,13 +11,13 @@ const RADIUS = 4
 /** Écart entre deux segments empilés, dans la couleur du fond. */
 const GAP = 2
 
-/** Couleurs des deux séries : bleu pour le Livret A, vert d'eau pour le PEA (validées en clair et en sombre). */
+/** Couleurs des deux séries : bleu pour les livrets, vert d'eau pour les placements (validées en clair et en sombre). */
 const SERIES = {
-  livret: { label: 'Livret A', color: 'var(--cat-blue)' },
-  pea: { label: 'PEA, versements nets', color: 'var(--cat-aqua)' },
+  livret: { label: 'Livrets', color: 'var(--cat-blue)' },
+  pea: { label: 'Placements, investi', color: 'var(--cat-aqua)' },
 } as const
 
-/** Épargne réelle en fin de mois : Livret A et versements sur le PEA, empilés. */
+/** Épargne réelle en fin de mois : solde des livrets et sommes investies sur les placements, empilés. */
 export function SavingsHistoryChart({ data }: { data: SavingsPoint[] }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -52,7 +52,7 @@ export function SavingsHistoryChart({ data }: { data: SavingsPoint[] }) {
             width={width}
             height={HEIGHT}
             role="img"
-            aria-label="Épargne en fin de mois, Livret A et PEA"
+            aria-label="Épargne en fin de mois, livrets et placements"
             className="block touch-pan-y"
             onPointerLeave={() => setHover(null)}
           >
@@ -61,7 +61,7 @@ export function SavingsHistoryChart({ data }: { data: SavingsPoint[] }) {
               const x = cx(i) - bar / 2
               const livretH = h(p.livret ?? 0)
               const peaH = h(p.pea)
-              // Le PEA, au-dessus, porte l'arrondi ; un écart sépare les deux segments.
+              // Les placements, au-dessus, portent l'arrondi ; un écart sépare les deux segments.
               const peaBottom = base - livretH - (livretH > 0 && peaH > 0 ? GAP : 0)
               return (
                 <g key={p.month} className={cn('transition-opacity', hover !== null && hover !== i && 'opacity-50')}>

@@ -120,7 +120,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles), une épargne vers le Livret A et un investissement vers le PEA. Ce qui reste est la « marge » : tout dépassement l'entame. Les autres revenus (cadeaux reçus, ventes, intérêts, Saveback) sont hors budget. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Une dépense lissée sort du budget de son mois et pèse sur la marge pour 1/N de son montant pendant les N mois choisis, à partir de son mois. L'« épargne réelle » compte tous les revenus moins toutes les dépenses, au réel.
+Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame. Les autres revenus (cadeaux reçus, ventes, intérêts, Saveback) sont hors budget. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Une dépense lissée sort du budget de son mois et pèse sur la marge pour 1/N de son montant pendant les N mois choisis, à partir de son mois. L'« épargne réelle » compte tous les revenus moins toutes les dépenses, au réel.
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 
@@ -143,8 +143,7 @@ ${b.envelope.parts.map((p) => `- ${p.name} : ${euros(p.actual)} / ${euros(p.targ
 
 Marge : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Exceptionnelles du mois (hors budget) : ${euros(b.exceptional.total)} ; part du mois des dépenses lissées : ${euros(b.cushion.smoothed.charge)}.
 Épargne réelle du mois : ${euros(b.realSavings.net)} (salaire ${euros(b.realSavings.salary)}, autres revenus ${euros(b.realSavings.otherIncome.total)}, dépenses ${euros(b.realSavings.spent)})${b.realSavings.year ? ` ; depuis janvier : ${euros(b.realSavings.year.net)}, dont ${euros(b.realSavings.year.exceptional.total)} d'exceptionnelles` : ''}.
-Livret A : net du mois ${euros(b.livret.net)}, matelas sanctuarisé ${euros(settings.livretFloor)}.
-Tranches Livret A vers PEA : ${b.tranches.map((t) => `${t.label} ${t.month} ${t.done ? 'faite' : 'à faire'}`).join(', ')}.
+Matelas d'urgence sanctuarisé sur les livrets : ${euros(settings.livretFloor)}.
 
 ## Opérations des ${HISTORY_MONTHS} derniers mois, du plus récent au plus ancien
 

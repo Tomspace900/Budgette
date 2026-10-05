@@ -1,5 +1,5 @@
-import { type Account, accountType } from './accounts'
-import type { Transaction } from './types'
+import { type Account, accountOf, accountType } from './accounts'
+import type { AccountId, Transaction } from './types'
 
 /**
  * Catégorie d'une opération : le seul classement de l'app. Toute opération en a une, qu'elle soit
@@ -79,8 +79,12 @@ export interface Targets {
   envelope: number
   /** Part du budget quotidien prévue pour les courses ; le reste va à tout ce qui n'en est pas. */
   envelopeGroceries: number
+  /** Cible de l'objectif « Investissement » d'avant les objectifs ; lue par `goalTarget`. */
   dca: number
+  /** Cible de l'objectif « Épargne » d'avant les objectifs ; lue par `goalTarget`. */
   livretProvision: number
+  /** Cible de chaque objectif d'épargne. */
+  goals?: Record<string, number>
   /** Cible de chaque dépense prévue. */
   planned: Record<string, number>
 }
@@ -88,9 +92,12 @@ export interface Targets {
 export interface Settings {
   /** Premier mois suivi avec ce budget ; avant, mois de rodage. */
   startMonth: string
-  /** Matelas d'urgence sanctuarisé sur le Livret A. */
+  /** Matelas d'urgence sanctuarisé sur les livrets. */
   livretFloor: number
+  /** Tranches du Livret A vers le PEA : plus utilisées, gardées pour le format enregistré. */
   tranches: { amount: number; months: string[] }
+  /** Objectifs d'épargne ; absent, `DEFAULT_GOALS`. */
+  savingsGoals?: SavingsGoal[]
   categories: Category[]
   planned: PlannedExpense[]
   /** Évaluées dans l'ordre : la première qui correspond l'emporte. */
@@ -116,16 +123,50 @@ export interface Settings {
    * Leur type décide de l'épargne, des placements et des virements toujours internes.
    */
   accounts?: Account[]
-  /** Hypothèses de la projection du PEA. */
+  /** Hypothèses de la projection des placements. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */
     annualRate: number
     years: number
-    /** Valeur actuelle du PEA saisie à la main ; null = total investi connu des relevés. */
+    /** Valeur actuelle des placements saisie à la main ; null = total investi connu des relevés. */
     peaValue: number | null
-    /** Sommes versées sur le PEA avant le premier relevé importé ; absent = 0. */
+    /** Sommes investies avant le premier relevé importé ; absent = 0. */
     peaOpening?: number
   }
+}
+
+/**
+ * Objectif d'épargne : ce qui est mis de côté (livrets) ou investi (placements) chaque mois, avec
+ * une cible dans le budget. Chaque compte d'épargne ou de placement en rejoint un : celui qu'il a
+ * choisi, sinon le premier de son type.
+ */
+export interface SavingsGoal {
+  id: string
+  name: string
+  type: 'savings' | 'investment'
+}
+
+/** Objectifs d'une base vierge ; leurs identifiants reprennent les cibles d'avant les objectifs. */
+export const DEFAULT_GOALS: SavingsGoal[] = [
+  { id: 'dca', name: 'Investissement', type: 'investment' },
+  { id: 'livret', name: 'Épargne', type: 'savings' },
+]
+
+export function goalsOf(settings: Pick<Settings, 'savingsGoals'>): SavingsGoal[] {
+  return settings.savingsGoals ?? DEFAULT_GOALS
+}
+
+/** Objectif d'un compte, ou `undefined` pour un compte courant ou sans objectif de son type. */
+export function goalOf(accountId: AccountId, settings: Pick<Settings, 'savingsGoals' | 'accounts'>): SavingsGoal | undefined {
+  const account = accountOf(accountId, settings.accounts)
+  if (account.type === 'current') return undefined
+  const goals = goalsOf(settings).filter((g) => g.type === account.type)
+  return goals.find((g) => g.id === account.goal) ?? goals[0]
+}
+
+/** Cible mensuelle d'un objectif ; les deux premiers reprennent les cibles d'avant les objectifs. */
+export function goalTarget(goalId: string, targets: Targets): number {
+  return targets.goals?.[goalId] ?? (goalId === 'dca' ? targets.dca : goalId === 'livret' ? targets.livretProvision : 0)
 }
 
 /** Réglages enregistrés d'un bloc ; les choix faits sur les opérations ont leur propre table. */
@@ -302,9 +343,10 @@ export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: str
 }
 
 /** Marge cible : salaire moins tout ce qui est planifié. */
-export function cushionTarget(settings: Pick<Settings, 'planned'>, targets: Targets): number {
+export function cushionTarget(settings: Pick<Settings, 'planned' | 'savingsGoals'>, targets: Targets): number {
   const planned = settings.planned.reduce((s, p) => s + monthlyShare(p, targets), 0)
-  return targets.salary - planned - targets.livretProvision - targets.envelope - targets.dca
+  const goals = goalsOf(settings).reduce((s, g) => s + goalTarget(g.id, targets), 0)
+  return targets.salary - planned - targets.envelope - goals
 }
 
 /** Forme comparable d'un nom de marchand : casse et espaces ignorés. */

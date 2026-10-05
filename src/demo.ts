@@ -25,7 +25,6 @@ export function loadDemo(): void {
     startMonth: '2026-01',
     ownerNames: DEMO_OWNER_NAMES,
     livretFloor: 300_000,
-    tranches: { amount: 100_000, months: ['2026-03', '2026-06', '2026-09'] },
     rules: [{ id: 'demo-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...defaults.rules],
     targetHistory: [
       {
