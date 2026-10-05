@@ -5,8 +5,8 @@ import { inputClass } from '@/components/MoneyInput'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
-import { ACCOUNTS, KIND_LABEL } from '@/domain/accounts'
-import { natureOf, NOT_PLANNED, resolveCategory, type Rule } from '@/domain/settings'
+import { accountOf, KIND_LABEL } from '@/domain/accounts'
+import { natureOf, NOT_PLANNED, resolveCategory, type Rule, type Settings } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
@@ -113,7 +113,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
       : resolution.source === 'manual'
         ? 'choisie à la main'
         : detected
-          ? detectedReason(t)
+          ? detectedReason(t, settings)
           : 'à classer'
 
   return (
@@ -207,7 +207,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
 
       <Group title="Détails" bare>
         <dl className="divide-y text-sm">
-          <Row label="Compte">{ACCOUNTS[t.account].name}</Row>
+          <Row label="Compte">{accountOf(t.account, settings.accounts).name}</Row>
           <Row label="Type">{internal ? `${KIND_LABEL[t.kind]} interne` : KIND_LABEL[t.kind]}</Row>
           {t.rawLabel !== t.label && (
             <Row label="Libellé bancaire">
@@ -283,10 +283,10 @@ type Treatment = 'month' | 'smoothed' | 'exceptional'
 const DEFAULT_SMOOTHING = 12
 const treatmentIcon = <CalendarRange className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 
-function detectedReason(t: Transaction): string {
+function detectedReason(t: Transaction, settings: Pick<Settings, 'accounts'>): string {
   if (t.flow === 'internal') return 'virement entre vos comptes'
   if (t.isSalary) return 'salaire reconnu'
-  return `opération ${ACCOUNTS[t.account].name}`
+  return `opération ${accountOf(t.account, settings.accounts).name}`
 }
 
 /** Ce qui a déclenché la règle, pour comprendre un classement inattendu. */

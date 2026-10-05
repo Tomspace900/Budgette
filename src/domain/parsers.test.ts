@@ -5,6 +5,12 @@ import { parseBankCsv } from './parsers'
 import { nameWords, reconcile } from './reconcile'
 import { DEFAULT_SETTINGS, type Settings } from './settings'
 
+// Comptes d'un premier import : chacun est nouveau et garde l'identifiant que le relevé lui donne.
+const BOURSO_ID = 'boursobank:00012345678'
+const LIVRET_ID = 'boursobank:00087654321'
+const CE_ID = 'caisseepargne:00011122233'
+const ACCOUNTS = [BOURSO, LIVRET, TR].flatMap((csv) => parseBankCsv(csv).accounts)
+
 describe('BoursoBank', () => {
   const parsed = parseBankCsv(BOURSO)
 
@@ -12,7 +18,7 @@ describe('BoursoBank', () => {
     expect(parsed.bank).toBe('boursobank')
     expect(parsed.transactions).toHaveLength(8)
     expect(parsed.transactions.at(-1)).toMatchObject({ amount: 250000, isSalary: true, budgetMonth: '2026-03' })
-    expect(parsed.closingBalances.bourso).toBe(149040)
+    expect(parsed.closingBalances[BOURSO_ID]).toBe(149040)
   })
 
   it('vérifie que le solde comptable suit les montants', () => {
@@ -35,8 +41,11 @@ describe('BoursoBank', () => {
   it('neutralise les mouvements internes et reconnaît le Livret A', () => {
     expect(parsed.transactions.filter((t) => t.flow === 'internal').map((t) => t.amount)).toEqual([-25000])
     const livret = parseBankCsv(LIVRET)
-    expect(livret.accounts).toEqual(['livretA'])
-    expect(livret.closingBalances.livretA).toBe(525000)
+    expect(livret.accounts).toEqual([
+      { id: LIVRET_ID, bank: 'boursobank', type: 'savings', name: 'LIVRET A', number: '00087654321' },
+    ])
+    expect(livret.closingBalances[LIVRET_ID]).toBe(525000)
+    expect(parsed.accounts).toMatchObject([{ id: BOURSO_ID, type: 'current', name: 'Perso' }])
   })
 
   it('refuse un fichier au mauvais format', () => {
@@ -50,7 +59,7 @@ describe('Trade Republic', () => {
 
   it('distingue carte, ordres, intérêts et virements', () => {
     expect(parsed.bank).toBe('traderepublic')
-    expect(parsed.accounts.sort()).toEqual(['pea', 'tr'])
+    expect(parsed.accounts.map((a) => [a.id, a.type]).sort()).toEqual([['pea', 'investment'], ['tr', 'current']])
     const kinds = Object.fromEntries(parsed.transactions.map((t) => [t.id, t.kind]))
     expect(kinds).toEqual({ 'tr:i1': 'interest', 'tr:t1': 'transfer', 'tr:t2': 'transfer', 'tr:t3': 'transfer', 'tr:b1': 'trade', 'tr:c1': 'card', 'tr:c2': 'card' })
     expect(parsed.transactions.find((t) => t.id === 'tr:c1')).toMatchObject({ amount: -4230, mcc: '5411', label: 'SUPER MARCHE' })
@@ -63,10 +72,10 @@ describe("Caisse d'Épargne", () => {
   const byLabel = (label: string) => parsed.transactions.find((t) => t.label === label)!
 
   it('lit débit et crédit, dates françaises, numéro de compte tiré du nom du fichier', () => {
-    expect(parsed).toMatchObject({ bank: 'caisseepargne', accounts: ['ce'], from: '2026-03-02', to: '2026-03-09', closingBalances: {} })
+    expect(parsed).toMatchObject({ bank: 'caisseepargne', accounts: [{ id: CE_ID, type: 'current', number: '00011122233' }], from: '2026-03-02', to: '2026-03-09', closingBalances: {} })
     expect(parsed.transactions.map((t) => t.amount)).toEqual([-2450, 1200, -1530, -800, 800])
     expect(parsed.transactions.every((t) => t.accountNumber === '00011122233')).toBe(true)
-    expect(parseBankCsv(CAISSE_EPARGNE).transactions[0].accountNumber).toBeUndefined()
+    expect(parseBankCsv(CAISSE_EPARGNE).transactions[0]).toMatchObject({ account: 'ce', accountNumber: undefined })
   })
 
   it("date une carte du jour d'achat et nettoie les libellés", () => {
@@ -141,24 +150,24 @@ describe("rapprochement Caisse d'Épargne", () => {
   const find = (list: typeof all, account: string, amount: number) => list.find((t) => t.account === account && t.amount === amount)!
 
   it("apparie les virements à mon nom entre BoursoBank et la Caisse d'Épargne, dans les deux sens", () => {
-    expect(find(all, 'bourso', -15000)).toMatchObject({ flow: 'internal', pairedWith: find(all, 'ce', 15000).id })
-    expect(find(all, 'ce', 15000)).toMatchObject({ flow: 'internal', pairedWith: find(all, 'bourso', -15000).id })
-    expect(find(all, 'ce', -6000)).toMatchObject({ flow: 'internal', pairedWith: find(all, 'bourso', 6000).id })
-    expect(find(all, 'bourso', 6000).flow).toBe('internal')
+    expect(find(all, BOURSO_ID, -15000)).toMatchObject({ flow: 'internal', pairedWith: find(all, CE_ID, 15000).id })
+    expect(find(all, CE_ID, 15000)).toMatchObject({ flow: 'internal', pairedWith: find(all, BOURSO_ID, -15000).id })
+    expect(find(all, CE_ID, -6000)).toMatchObject({ flow: 'internal', pairedWith: find(all, BOURSO_ID, 6000).id })
+    expect(find(all, BOURSO_ID, 6000).flow).toBe('internal')
   })
 
   it("n'apparie pas deux virements à des tiers du même montant", () => {
-    expect(find(all, 'bourso', -2000).flow).toBe('external')
-    expect(find(all, 'ce', 2000).flow).toBe('external')
+    expect(find(all, BOURSO_ID, -2000).flow).toBe('external')
+    expect(find(all, CE_ID, 2000).flow).toBe('external')
   })
 
   it('un virement à mon nom est interne, même sans miroir au centime près', () => {
     const alone = reconcile(ce, ['Camille Dupont'])
-    expect(find(alone, 'ce', 15000).flow).toBe('internal')
-    expect(find(alone, 'ce', 15000).pairedWith).toBeUndefined()
+    expect(find(alone, CE_ID, 15000).flow).toBe('internal')
+    expect(find(alone, CE_ID, 15000).pairedWith).toBeUndefined()
     const off = reconcile([...bourso.map((t) => (t.amount === -15000 ? { ...t, amount: -15100 } : t)), ...ce], ['Camille Dupont'])
-    expect(find(off, 'ce', 15000)).toMatchObject({ flow: 'internal' })
-    expect(find(off, 'bourso', -15100).flow).toBe('internal')
+    expect(find(off, CE_ID, 15000)).toMatchObject({ flow: 'internal' })
+    expect(find(off, BOURSO_ID, -15100).flow).toBe('internal')
     expect(off.some((t) => t.flow === 'self')).toBe(false)
   })
 
@@ -173,19 +182,19 @@ describe("rapprochement Caisse d'Épargne", () => {
       `${header}\n06/03/2026;M DUPONT CAMILLE;VIR SEPA DUPONT CAMILLE;;;Virement recu;;;;+42,00;06/03/2026;06/03/2026;0`,
     ).transactions
     const list = reconcile([...toCe, ...arrival])
-    expect(find(list, 'ce', 4200)).toMatchObject({ flow: 'internal', pairedWith: find(list, 'bourso', -4200).id })
+    expect(find(list, 'ce', 4200)).toMatchObject({ flow: 'internal', pairedWith: find(list, BOURSO_ID, -4200).id })
   })
 
   it('sans mes noms, ces virements restent externes', () => {
     const anonymous = reconcile(statements)
-    expect(find(anonymous, 'bourso', -15000)).toMatchObject({ flow: 'external' })
-    expect(find(anonymous, 'ce', 15000).pairedWith).toBeUndefined()
+    expect(find(anonymous, BOURSO_ID, -15000)).toMatchObject({ flow: 'external' })
+    expect(find(anonymous, CE_ID, 15000).pairedWith).toBeUndefined()
   })
 
   it("Trade Republic se rapproche par l'IBAN, avec ou sans mes noms", () => {
     for (const list of [all, reconcile(statements)]) {
-      expect(find(list, 'bourso', -30000)).toMatchObject({ flow: 'internal', pairedWith: 'tr:t1' })
-      expect(find(list, 'tr', 30000)).toMatchObject({ flow: 'internal', pairedWith: find(list, 'bourso', -30000).id })
+      expect(find(list, BOURSO_ID, -30000)).toMatchObject({ flow: 'internal', pairedWith: 'tr:t1' })
+      expect(find(list, 'tr', 30000)).toMatchObject({ flow: 'internal', pairedWith: find(list, BOURSO_ID, -30000).id })
     }
   })
 
@@ -195,7 +204,7 @@ describe("rapprochement Caisse d'Épargne", () => {
     ).transactions
     const withTr = reconcile([...ce, ...inbound])
     expect(withTr.find((t) => t.id === 'tr:t9')).toMatchObject({ flow: 'internal' })
-    expect(withTr.find((t) => t.account === 'ce' && t.amount === -6000)).toMatchObject({ flow: 'internal', pairedWith: 'tr:t9' })
+    expect(withTr.find((t) => t.account === CE_ID && t.amount === -6000)).toMatchObject({ flow: 'internal', pairedWith: 'tr:t9' })
   })
 })
 
@@ -207,23 +216,24 @@ describe('mes noms', () => {
 })
 
 describe('rapprochement et budget', () => {
-  const all = reconcile([BOURSO, LIVRET, TR].flatMap((csv) => parseBankCsv(csv).transactions))
+  const all = reconcile([BOURSO, LIVRET, TR].flatMap((csv) => parseBankCsv(csv).transactions), [], ACCOUNTS)
   const find = (predicate: (t: (typeof all)[number]) => boolean) => all.find(predicate)!
 
   it('apparie le virement vers Trade Republic', () => {
-    const out = find((t) => t.account === 'bourso' && t.amount === -30000)
+    const out = find((t) => t.account === BOURSO_ID && t.amount === -30000)
     expect(out).toMatchObject({ flow: 'internal', pairedWith: 'tr:t1' })
     expect(find((t) => t.id === 'tr:t1')).toMatchObject({ flow: 'internal', pairedWith: out.id })
   })
 
   it('apparie le Livret A au compte courant', () => {
-    const livret = find((t) => t.account === 'livretA')
-    expect(find((t) => t.id === livret.pairedWith)).toMatchObject({ account: 'bourso', amount: -25000, flow: 'internal' })
+    const livret = find((t) => t.account === LIVRET_ID)
+    expect(find((t) => t.id === livret.pairedWith)).toMatchObject({ account: BOURSO_ID, amount: -25000, flow: 'internal' })
   })
 
   it('calcule le mois : dépenses prévues, budget quotidien, coussin, DCA', () => {
     const settings: Settings = {
       ...DEFAULT_SETTINGS,
+      accounts: ACCOUNTS,
       rules: [
         { id: 'u-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
         { id: 'u-super', categoryId: 'daily', contains: 'SUPER MARCHE' },
@@ -263,9 +273,9 @@ describe('rapprochement et budget', () => {
 
     // Payer avec l'autre compte ne change rien au budget.
     const swapped = all.map((t) =>
-      t.flow === 'internal' || t.isSalary || t.account === 'livretA' || t.account === 'pea'
+      t.flow === 'internal' || t.isSalary || t.account === LIVRET_ID || t.account === 'pea'
         ? t
-        : { ...t, account: t.account === 'bourso' ? ('tr' as const) : ('bourso' as const) },
+        : { ...t, account: t.account === BOURSO_ID ? 'tr' : BOURSO_ID },
     )
     const s = computeMonth(swapped, '2026-03', settings, new Set())
     expect(s.cushion.left).toBe(b.cushion.left)

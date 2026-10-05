@@ -19,8 +19,11 @@ lisible), `rawLabel` (libellé brut), `note`, `bankCategory` / `bankParentCatego
 
 ## 1. BoursoBank — `bourso.ts`
 
-Comptes produits : `bourso` (compte courant) et `livretA` (tout compte dont le libellé contient
-« livret »).
+Un export couvre tous les comptes du client. Chacun est décrit par son numéro (`Numéro Compte`) :
+identifiant provisoire `boursobank:<numéro>`, nom tiré de `Libellé Compte`, type « épargne » quand
+ce libellé contient « livret », « LDD » ou « LEP », sinon « compte courant ». L'import le
+rapproche des comptes connus par son numéro (voir `src/domain/accounts.ts`) : les opérations des
+premiers imports restent dans `bourso` et `livretA`.
 
 ### Fichier
 
@@ -49,7 +52,7 @@ Reconnu à l'en-tête `Date Opération;` ; les 12 colonnes sont vérifiées une 
 | 6 | `Solde` (1ʳᵉ) | **montant de l'opération**, signé, format français (`"2 500,00"`, `-29,99`) | `amount` |
 | 7 | `Commentaire` | saisi par l'utilisateur, vide en pratique | non lu |
 | 8 | `Numéro Compte` | 11 chiffres avec zéros initiaux, à lire en texte | `accountNumber`, identifiant |
-| 9 | `Libellé Compte` | nom donné au compte (`Perso`, `LIVRET A`) | choix `bourso` / `livretA` |
+| 9 | `Libellé Compte` | nom donné au compte (`Perso`, `LIVRET A`) | nom et type deviné du compte |
 | 10 | `Solde` (2ᵉ) | **solde du compte en fin de journée**, point décimal, sans milliers (`1490.40`) | dernier solde connu ; contrôle de lecture |
 | 11 | `Pointage` | `Non` | non lu |
 
@@ -117,7 +120,9 @@ le dernier sert, et le Livret A est reconstitué à rebours).
 
 ## 2. Caisse d'Épargne — `caisseEpargne.ts`
 
-Compte produit : `ce`. Un export ne couvre **qu'un compte**.
+Un export ne couvre **qu'un compte**, décrit par le numéro du nom de fichier
+(`caisseepargne:<numéro>`, ou `ce` sans numéro), de type « compte courant » à corriger dans les
+réglages pour un livret.
 
 ### Fichier
 
@@ -184,12 +189,12 @@ autres règles sont des replis.
 
 Aucun accent dans ces libellés. Aucune catégorie de salaire n'a été observée : `isSalary` reste
 faux, un salaire versé ici serait reconnu par son payeur s'il l'est déjà ailleurs
-(`withInferredSalaries`).
+(`withSalaries`).
 
 ### Numéro de compte et rapprochement
 
-Le numéro est tiré du nom du fichier (`accountNumber`) ; renommer le fichier le perd, sans autre
-effet. Il sert au rapprochement : un virement reçu chez Trade Republic dont l'IBAN contient ce
+Le numéro est tiré du nom du fichier (`accountNumber`) ; un fichier renommé, sans numéro, retrouve
+le compte Caisse d'Épargne connu s'il n'y en a qu'un de ce type. Le numéro sert aussi au rapprochement : un virement reçu chez Trade Republic dont l'IBAN contient ce
 numéro est interne. Les virements entre BoursoBank et la Caisse d'Épargne n'ont pas d'IBAN de
 contrepartie : un virement dont le libellé porte un de **mes noms** (Réglages → Règles) est
 interne, et il est apparié à son miroir (même montant au centime, signe opposé, 3 jours près)
@@ -223,14 +228,14 @@ Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informati
 - `Reference` : pourrait rattacher les prélèvements d'un même mandat ; non stockée (champ à ajouter
   en `v.optional` dans le schéma).
 - `Date de valeur`, `Pointage operation`.
-- Un deuxième compte Caisse d'Épargne (livret…) atterrirait aussi dans `ce` : il faudrait un
-  compte de plus, choisi d'après le numéro du nom de fichier.
 
 ---
 
 ## 3. Trade Republic — `tradeRepublic.ts`
 
-Comptes produits : `pea` (`account_type` = `PEA`) et `tr` (le reste, compte espèces).
+Comptes produits, aux identifiants fixes (un client n'a qu'un compte espèces et au plus un PEA,
+l'export ne donne aucun numéro) : `pea` (`account_type` = `PEA`, placement) et `tr` (le reste,
+compte espèces).
 
 ### Fichier
 

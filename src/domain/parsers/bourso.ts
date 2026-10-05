@@ -1,7 +1,8 @@
 import { budgetMonthOf } from '../budgetMonth'
 import { parseCsv } from '../csv'
 import { parseDecimalAmount, parseFrenchAmount } from '../money'
-import type { AccountId, BalanceCheck, ParsedFile, Transaction, TxKind } from '../types'
+import type { Account } from '../accounts'
+import type { BalanceCheck, ParsedFile, Transaction, TxKind } from '../types'
 
 // L'export contient deux colonnes « Solde » : l'index 6 est le montant de
 // l'opération, l'index 10 le solde comptable. On lit donc par position.
@@ -49,6 +50,7 @@ export function parseBourso(text: string): ParsedFile {
   }
 
   const seen = new Map<string, number>()
+  const accounts: Account[] = []
   const closingBalances: ParsedFile['closingBalances'] = {}
   const transactions = rows.map((row, i): Transaction => {
     if (row.length < EXPECTED_HEADER.length) {
@@ -58,7 +60,18 @@ export function parseBourso(text: string): ParsedFile {
     const bookedOn = row[COL.bookedOn]
     const amount = parseFrenchAmount(row[COL.amount])
     const accountNumber = row[COL.accountNumber]
-    const account: AccountId = /livret/i.test(row[COL.accountLabel]) ? 'livretA' : 'bourso'
+    // Un export couvre tous les comptes du client, distingués par leur numéro.
+    const account = `boursobank:${accountNumber}`
+    if (!accounts.some((a) => a.id === account)) {
+      const label = row[COL.accountLabel]
+      accounts.push({
+        id: account,
+        bank: 'boursobank',
+        type: /livret|ldd|lep\b/i.test(label) ? 'savings' : 'current',
+        name: label || 'BoursoBank',
+        number: accountNumber,
+      })
+    }
     const { kind, name, date } = readLabel(rawLabel)
     const category = row[COL.category]
     const parentCategory = row[COL.parentCategory]
@@ -97,7 +110,7 @@ export function parseBourso(text: string): ParsedFile {
   const dates = transactions.map((t) => t.bookedOn).sort()
   return {
     bank: 'boursobank',
-    accounts: [...new Set(transactions.map((t) => t.account))],
+    accounts,
     transactions,
     from: dates[0] ?? '',
     to: dates[dates.length - 1] ?? '',

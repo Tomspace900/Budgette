@@ -1,7 +1,7 @@
 import { CalendarClock, CalendarRange } from 'lucide-react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
-import { ACCOUNTS } from '@/domain/accounts'
+import { accountOf, BANK_DOT } from '@/domain/accounts'
 import { FALLBACK, resolveCategory } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
   const planned = settings.planned.find((p) => p.id === resolution.plannedId)
   const unclassified = resolution.categoryId === FALLBACK
   const smoothMonths = settings.smoothing[t.id]
+  const account = accountOf(t.account, settings.accounts)
 
   return (
     <li>
@@ -75,10 +76,10 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
         <Amount cents={t.amount} tone={internal ? 'muted' : 'auto'} sign className="text-sm" />
         {/* Un point discret dit la banque : rose BoursoBank, noir Trade Republic, rouge Caisse d'Épargne. */}
         <span
-          className={cn('size-1.5 shrink-0 rounded-full', ACCOUNTS[t.account].dot)}
-          title={ACCOUNTS[t.account].name}
+          className={cn('size-1.5 shrink-0 rounded-full', BANK_DOT[account.bank])}
+          title={account.name}
           role="img"
-          aria-label={ACCOUNTS[t.account].name}
+          aria-label={account.name}
         />
       </button>
     </li>

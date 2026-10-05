@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Account } from '@/domain/accounts'
 import {
   type Category,
   DEFAULT_SETTINGS,
@@ -45,6 +46,10 @@ interface SettingsState extends Settings {
   setPlannedPeriod: (id: string, period: 'monthly' | 'yearly') => void
   setProjection: (patch: Partial<Settings['projection']>) => void
   setOwnerNames: (names: string[]) => void
+  /** Renomme un compte ou change son type ; un compte des premiers imports rejoint les réglages. */
+  updateAccount: (account: Account, patch: Partial<Pick<Account, 'name' | 'type'>>) => void
+  /** Ajoute les comptes découverts par un import. */
+  addAccounts: (accounts: Account[]) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -160,6 +165,16 @@ export const useSettings = create<SettingsState>()((set) => ({
 
       setProjection: (patch) => set(({ projection }) => ({ projection: { ...projection, ...patch } })),
       setOwnerNames: (ownerNames) => set({ ownerNames }),
+      updateAccount: (account, patch) =>
+        set(({ accounts = [] }) => ({
+          accounts: accounts.some((a) => a.id === account.id)
+            ? accounts.map((a) => (a.id === account.id ? { ...a, ...patch } : a))
+            : [...accounts, { ...account, ...patch }],
+        })),
+      addAccounts: (added) =>
+        set(({ accounts = [] }) => ({
+          accounts: [...accounts, ...added.filter((a) => !accounts.some((x) => x.id === a.id))],
+        })),
 
 }))
 
@@ -167,8 +182,9 @@ export const useSettings = create<SettingsState>()((set) => ({
 type SyncedSettings = StoredSettings
 
 function syncedPart(state: Settings): SyncedSettings {
-  const { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, ownerNames, projection } = state
-  return { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, ownerNames, projection }
+  const { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, ownerNames, accounts, projection } =
+    state
+  return { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, ownerNames, accounts, projection }
 }
 
 /** État des réglages à un instant donné, pour pouvoir défaire une suppression. */

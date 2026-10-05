@@ -1,4 +1,12 @@
-export type AccountId = 'bourso' | 'livretA' | 'tr' | 'pea' | 'ce'
+import type { Account } from './accounts'
+
+/**
+ * Identifiant d'un compte (voir `accounts.ts`). Ceux des premiers imports (`bourso`, `livretA`,
+ * `tr`, `pea`, `ce`) sont gardés ; un compte découvert depuis porte sa banque en préfixe.
+ */
+export type AccountId = string
+
+export type Bank = 'boursobank' | 'traderepublic' | 'caisseepargne'
 
 export type TxKind =
   | 'card'
@@ -58,12 +66,13 @@ export interface BalanceCheck {
 }
 
 export interface ParsedFile {
-  bank: 'boursobank' | 'traderepublic' | 'caisseepargne'
-  accounts: AccountId[]
+  bank: Bank
+  /** Comptes lus, avec un identifiant provisoire et un type deviné, à rapprocher des comptes connus. */
+  accounts: Account[]
   transactions: Transaction[]
   from: string
   to: string
   balanceCheck?: BalanceCheck
   /** Dernier solde comptable connu, en centimes, par compte. */
-  closingBalances: Partial<Record<AccountId, number>>
+  closingBalances: Record<AccountId, number>
 }

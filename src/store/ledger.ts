@@ -1,9 +1,11 @@
 import { create } from 'zustand'
+import { assignAccounts } from '@/domain/accounts'
 import type { LedgerData } from '@/domain/backup'
 import { decodeCsv, parseBankCsv } from '@/domain/parsers'
 import type { AccountId, BalanceCheck, ParsedFile, Transaction } from '@/domain/types'
 import { mutate, reportSyncError } from '@/lib/convex'
 import { api } from '../../convex/_generated/api'
+import { useSettings } from './settings'
 
 export interface ImportRecord {
   id: string
@@ -28,7 +30,7 @@ interface LedgerState {
   loaded: boolean
   transactions: Transaction[]
   imports: ImportRecord[]
-  closingBalances: Partial<Record<AccountId, { amount: number; asOf: string }>>
+  closingBalances: Record<AccountId, { amount: number; asOf: string }>
   /** Opérations sorties du budget courant (emménagement, frais d'installation…). */
   exceptionalIds: string[]
   toggleExceptional: (id: string) => void
@@ -41,7 +43,7 @@ interface LedgerState {
 }
 
 const balancesOf = (balances: LedgerData['closingBalances']) =>
-  Object.entries(balances).map(([account, b]) => ({ account: account as AccountId, ...b }))
+  Object.entries(balances).map(([account, b]) => ({ account, ...b }))
 
 /**
  * Miroir en mémoire des relevés stockés dans Convex : `ConvexSync` l'alimente,
@@ -70,19 +72,22 @@ export const useLedger = create<LedgerState>()((set, get) => ({
     for (const file of files) {
       try {
         const parsed = parseBankCsv(decodeCsv(await file.arrayBuffer()), file.name)
+        // Les comptes du relevé retrouvent les comptes connus ; un compte nouveau rejoint les réglages.
+        const assigned = assignAccounts(parsed, useSettings.getState().accounts ?? [], get().transactions)
+        if (assigned.created.length > 0) useSettings.getState().addAccounts(assigned.created)
         const meta = {
           fileName: file.name,
           bank: parsed.bank,
-          accounts: parsed.accounts,
+          accounts: assigned.accountIds,
           from: parsed.from,
           to: parsed.to,
           balanceCheck: parsed.balanceCheck,
         }
         const result = await mutate(api.ledger.importFile, {
           ...meta,
-          transactions: parsed.transactions,
-          closingBalances: Object.entries(parsed.closingBalances).map(([account, amount]) => ({
-            account: account as AccountId,
+          transactions: assigned.transactions,
+          closingBalances: Object.entries(assigned.closingBalances).map(([account, amount]) => ({
+            account,
             amount,
             asOf: parsed.to,
           })),

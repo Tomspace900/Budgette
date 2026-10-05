@@ -1,7 +1,8 @@
 import { budgetMonthOf } from '../budgetMonth'
 import { parseCsv } from '../csv'
 import { parseDecimalAmount } from '../money'
-import type { AccountId, ParsedFile, Transaction, TxKind } from '../types'
+import type { Account } from '../accounts'
+import type { ParsedFile, Transaction, TxKind } from '../types'
 
 const REQUIRED = [
   'date',
@@ -22,6 +23,15 @@ const REQUIRED = [
 /** Virements entre le compte espèces et le PEA : toujours neutres. */
 export const TR_INTERNAL_TYPES = ['TRANSFER_IN', 'TRANSFER_OUT']
 
+/**
+ * Un client Trade Republic a un compte espèces et, au plus, un PEA : leurs identifiants sont fixes,
+ * l'export ne donne aucun numéro.
+ */
+const ACCOUNTS: Record<'tr' | 'pea', Account> = {
+  tr: { id: 'tr', bank: 'traderepublic', type: 'current', name: 'Trade Republic' },
+  pea: { id: 'pea', bank: 'traderepublic', type: 'investment', name: 'PEA' },
+}
+
 export function isTradeRepublicCsv(text: string): boolean {
   return /^﻿?"?datetime"?,"?date"?,"?account_type"?,/.test(text)
 }
@@ -40,7 +50,7 @@ export function parseTradeRepublic(text: string): ParsedFile {
   const transactions = rows.map((row): Transaction => {
     const type = row[col.type]
     const date = row[col.date]
-    const account: AccountId = row[col.account_type] === 'PEA' ? 'pea' : 'tr'
+    const account = row[col.account_type] === 'PEA' ? 'pea' : 'tr'
     const kind = kindOf(type, row[col.category])
     const name = row[col.name]
     const description = row[col.description]
@@ -70,7 +80,7 @@ export function parseTradeRepublic(text: string): ParsedFile {
   const dates = transactions.map((t) => t.bookedOn).sort()
   return {
     bank: 'traderepublic',
-    accounts: [...new Set(transactions.map((t) => t.account))],
+    accounts: [...new Set(transactions.map((t) => t.account as 'tr' | 'pea'))].map((id) => ACCOUNTS[id]),
     transactions,
     from: dates[0] ?? '',
     to: dates[dates.length - 1] ?? '',

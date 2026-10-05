@@ -4,7 +4,7 @@ import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Picker } from '@/components/Picker'
 import { TransactionRow } from '@/components/TransactionRow'
-import { ACCOUNTS } from '@/domain/accounts'
+import { knownAccounts } from '@/domain/accounts'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
 import { searchTransactions } from '@/domain/search'
@@ -74,8 +74,8 @@ export function TransactionsView({
     [transactions, settings, query, searching],
   )
   const accounts = useMemo(
-    () => (Object.keys(ACCOUNTS) as AccountId[]).filter((a) => scope.some((t) => t.account === a)),
-    [scope],
+    () => knownAccounts(settings.accounts, transactions).filter((a) => scope.some((t) => t.account === a.id)),
+    [settings.accounts, transactions, scope],
   )
   const days = useMemo(() => {
     const visible = scope
@@ -173,7 +173,7 @@ export function TransactionsView({
           className={cn('flex-none', account !== 'all' && 'border-foreground/20 bg-secondary')}
           options={[
             { value: 'all', label: 'Tous les comptes', icon: accountIcon },
-            ...accounts.map((a) => ({ value: a, label: ACCOUNTS[a].name, icon: accountIcon })),
+            ...accounts.map((a) => ({ value: a.id, label: a.name, icon: accountIcon })),
           ]}
         />
         <CategoryPicker

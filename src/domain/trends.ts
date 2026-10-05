@@ -1,5 +1,6 @@
 import { computeBase } from './budget'
 import type { Settings } from './settings'
+import { type Account, accountType } from './accounts'
 import type { AccountId, Transaction } from './types'
 
 export interface MonthSpending {
@@ -53,45 +54,56 @@ export function categoryAverages(
 export interface SavingsPoint {
   /** Mois civil (YYYY-MM). */
   month: string
-  /** Solde du Livret A en fin de mois, ou null sans solde connu. */
+  /** Solde des livrets en fin de mois, ou null sans solde connu. */
   livret: number | null
-  /** Montant net investi sur le PEA en fin de mois, versements antérieurs aux relevés compris. */
+  /** Montant net investi sur les placements en fin de mois, versements antérieurs aux relevés compris. */
   pea: number
 }
 
 /**
- * Épargne réelle mois par mois, d'après les relevés. Le solde du Livret A est reconstitué à
- * rebours depuis le dernier solde connu ; le PEA est compté à ses versements nets, pas à sa
- * valeur de marché, que les relevés ne donnent pas.
+ * Épargne réelle mois par mois, d'après les relevés. Le solde de chaque livret est reconstitué à
+ * rebours depuis son dernier solde connu ; les placements sont comptés à leurs versements nets,
+ * pas à leur valeur de marché, que les relevés ne donnent pas.
  */
 export function savingsHistory(
   transactions: Transaction[],
-  closingBalances: Partial<Record<AccountId, { amount: number; asOf: string }>>,
+  closingBalances: Record<AccountId, { amount: number; asOf: string }>,
   /** Versé sur le PEA avant le premier relevé. */
   peaOpening = 0,
+  accounts: Account[] = [],
 ): SavingsPoint[] {
-  const savings = transactions.filter((t) => t.account === 'livretA' || (t.account === 'pea' && t.kind === 'trade'))
+  const type = (t: Transaction) => accountType(t, accounts)
+  const savings = transactions.filter((t) => type(t) === 'savings' || (type(t) === 'investment' && t.kind === 'trade'))
   if (savings.length === 0) return []
   const monthOf = (t: Transaction) => t.date.slice(0, 7)
   const months = monthRange(
     savings.reduce((min, t) => (monthOf(t) < min ? monthOf(t) : min), monthOf(savings[0])),
     savings.reduce((max, t) => (monthOf(t) > max ? monthOf(t) : max), monthOf(savings[0])),
   )
-  const closing = closingBalances.livretA
-  const livret = savings.filter((t) => t.account === 'livretA')
-  const trades = savings.filter((t) => t.account === 'pea')
+  const livrets = [...new Set(savings.filter((t) => type(t) === 'savings').map((t) => t.account))].flatMap((id) => {
+    const closing = closingBalances[id]
+    return closing ? [{ closing, list: savings.filter((t) => t.account === id) }] : []
+  })
+  const trades = savings.filter((t) => type(t) === 'investment')
 
-  return months.map((month) => ({
-    month,
-    livret:
-      closing && month <= closing.asOf.slice(0, 7)
-        ? closing.amount -
-          livret
-            .filter((t) => monthOf(t) > month && t.date <= closing.asOf)
-            .reduce((s, t) => s + t.amount, 0)
-        : null,
-    pea: trades.filter((t) => monthOf(t) <= month).reduce((s, t) => s - t.amount - (t.fee ?? 0), peaOpening),
-  }))
+  return months.map((month) => {
+    // Un mois postérieur au dernier solde connu d'un livret n'a pas de solde.
+    const known = livrets.filter(({ closing }) => month <= closing.asOf.slice(0, 7))
+    return {
+      month,
+      livret:
+        known.length === 0
+          ? null
+          : known.reduce(
+              (total, { closing, list }) =>
+                total +
+                closing.amount -
+                list.filter((t) => monthOf(t) > month && t.date <= closing.asOf).reduce((s, t) => s + t.amount, 0),
+              0,
+            ),
+      pea: trades.filter((t) => monthOf(t) <= month).reduce((s, t) => s - t.amount - (t.fee ?? 0), peaOpening),
+    }
+  })
 }
 
 /** Tous les mois de `from` à `to` inclus. */

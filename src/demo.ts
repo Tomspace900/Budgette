@@ -17,8 +17,11 @@ export function loadDemo(): void {
     parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME),
   ]
   const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
+  // Comme un premier import : chaque compte lu est nouveau.
+  const accounts = files.flatMap((f) => f.accounts)
   receiveRemoteSettings({
     ...defaults,
+    accounts,
     startMonth: '2026-01',
     ownerNames: DEMO_OWNER_NAMES,
     livretFloor: 300_000,
@@ -38,7 +41,7 @@ export function loadDemo(): void {
       },
     ],
   })
-  const statements = reconcile(files.flatMap((f) => f.transactions), DEMO_OWNER_NAMES)
+  const statements = reconcile(files.flatMap((f) => f.transactions), DEMO_OWNER_NAMES, accounts)
   useLedger.setState({
     loaded: true,
     transactions: withSalaries(statements, useSettings.getState()),
@@ -47,14 +50,16 @@ export function loadDemo(): void {
       fileName: `${f.bank}-fictif.csv`,
       importedAt: '2026-03-08T10:00:00.000Z',
       bank: f.bank,
-      accounts: f.accounts,
+      accounts: f.accounts.map((a) => a.id),
       from: f.from,
       to: f.to,
       added: f.transactions.length,
       duplicates: 0,
       balanceCheck: f.balanceCheck,
     })),
-    closingBalances: { bourso: { amount: 149_040, asOf: '2026-03-05' }, livretA: { amount: 525_000, asOf: '2026-03-02' } },
+    closingBalances: Object.fromEntries(
+      files.flatMap((f) => Object.entries(f.closingBalances).map(([account, amount]) => [account, { amount, asOf: f.to }])),
+    ),
   })
   // Comme `ConvexSync` : un classement modifié déplace aussitôt un salaire de mois.
   useSettings.subscribe((settings, previous) => {

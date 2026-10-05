@@ -1,4 +1,4 @@
-import { ACCOUNTS } from './accounts'
+import { accountOf } from './accounts'
 import { resolveCategory, type Settings } from './settings'
 import type { Transaction } from './types'
 
@@ -20,7 +20,7 @@ export function buildTransactionsCsv(
       return [
         t.date,
         t.budgetMonth,
-        ACCOUNTS[t.account].name,
+        accountOf(t.account, settings.accounts).name,
         t.label,
         (t.amount / 100).toFixed(2).replace('.', ','),
         categories.get(resolution.categoryId) ?? '',

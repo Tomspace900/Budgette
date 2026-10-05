@@ -10,6 +10,7 @@ import { isDemo } from '@/lib/convex'
 import { hapticsSupported } from '@/lib/haptics'
 import { navigation } from '@/lib/useBackToClose'
 import { useUi } from '@/store/ui'
+import { AccountsSection } from './AccountsSection'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
 import { Section } from './parts'
@@ -49,13 +50,14 @@ export function SettingsView({ onImport }: { onImport: () => void }) {
   )
 }
 
-/** Relevés importés et sauvegardes. */
+/** Comptes, relevés importés et sauvegardes. */
 function DataTab({ onImport }: { onImport: () => void }) {
   return (
     <div className="space-y-8">
       <Button variant="secondary" size="sm" onClick={onImport}>
         <FileUp /> Importer des relevés CSV
       </Button>
+      <AccountsSection />
       <ImportHistory />
       <BackupSection />
     </div>

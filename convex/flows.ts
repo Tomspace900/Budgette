@@ -9,8 +9,9 @@ export function toDomain(doc: Doc<'transactions'>): Transaction {
 }
 
 /**
- * Opérations du propriétaire, flux requalifiés à la lecture avec ses noms : une règle de
- * rapprochement modifiée ou un nom ajouté vaut aussitôt pour tout l'historique, sans réimport.
+ * Opérations du propriétaire, flux requalifiés à la lecture avec ses noms et ses comptes : une
+ * règle de rapprochement modifiée, un nom ajouté ou un type de compte changé vaut aussitôt pour
+ * tout l'historique, sans réimport.
  */
 export async function reconciledTransactions(ctx: QueryCtx, userId: Id<'users'>): Promise<Transaction[]> {
   const [docs, settings] = await Promise.all([
@@ -23,7 +24,7 @@ export async function reconciledTransactions(ctx: QueryCtx, userId: Id<'users'>)
       .withIndex('by_user', (q) => q.eq('userId', userId))
       .unique(),
   ])
-  return reconcile(docs.map(toDomain), settings?.ownerNames ?? [])
+  return reconcile(docs.map(toDomain), settings?.ownerNames ?? [], settings?.accounts ?? [])
 }
 
 /**
