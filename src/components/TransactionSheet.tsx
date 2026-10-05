@@ -1,4 +1,5 @@
 import { CalendarClock, CalendarRange, RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
+import { useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
 import { inputClass } from '@/components/MoneyInput'
@@ -6,7 +7,7 @@ import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { accountOf, KIND_LABEL } from '@/domain/accounts'
-import { natureOf, NOT_PLANNED, resolveCategory, type Rule, type Settings } from '@/domain/settings'
+import { natureOf, NOT_PLANNED, resolveCategory, type Rule, ruleKind, type Settings } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
@@ -43,7 +44,8 @@ export function TransactionSheet({ onSearch }: { onSearch: (query: string) => vo
         )
       }
     >
-      {t && <Detail t={t} onSearch={onSearch} />}
+      {/* La clé remet les choix du volet à zéro pour chaque opération ouverte. */}
+      {t && <Detail key={t.id} t={t} onSearch={onSearch} />}
     </Panel>
   )
 }
@@ -71,11 +73,16 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   }
   const plannedManual = settings.plannedLinks[t.id] !== undefined
 
-  const createRule = () => {
+  // La règle proposée porte sur le libellé ; montant et compte s'y ajoutent au besoin.
+  const [withAmount, setWithAmount] = useState(false)
+  const [withAccount, setWithAccount] = useState(false)
+  const createRule = (options: { amount?: boolean; account?: boolean } = {}) => {
     const current = resolveCategory(t, useSettings.getState())
     const snapshot = snapshotSettings()
     useSettings.getState().addRule({
       contains: t.label,
+      ...(options.amount ? { amount: t.amount } : {}),
+      ...(options.account ? { account: t.account } : {}),
       categoryId: current.categoryId,
       ...(current.plannedId ? { plannedId: current.plannedId } : {}),
     })
@@ -86,7 +93,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   }
   const offerRule = (what: string) =>
     // La règle est proposée au moment où elle sert, puis disparaît avec le toast.
-    toast(`« ${t.label} » ${what}`, { action: { label: 'Toujours', run: createRule } })
+    toast(`« ${t.label} » ${what}`, { action: { label: 'Toujours', run: () => createRule() } })
 
   const reclassify = (target: string) => {
     if (target === AUTO) return settings.assign(t.id, null)
@@ -158,13 +165,23 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
         )}
         {canRemember && (
           // Action délibérée : un bouton à part, pas une ligne cliquable sur toute la largeur.
-          <div className="flex items-center justify-between gap-3">
-            <span className="min-w-0 truncate text-xs text-muted-foreground">
-              Toujours classer « {t.label} » ainsi
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={createRule}>
-              <Wand2 /> Créer la règle
-            </Button>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
+                Toujours classer « {t.label} » ainsi
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={() => createRule({ amount: withAmount, account: withAccount })}>
+                <Wand2 /> Créer la règle
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Conditions de la règle">
+              <Button type="button" variant={withAmount ? 'secondary' : 'ghost'} size="sm" aria-pressed={withAmount} onClick={() => setWithAmount(!withAmount)}>
+                et ce montant · <Amount cents={t.amount} sign className="text-xs" />
+              </Button>
+              <Button type="button" variant={withAccount ? 'secondary' : 'ghost'} size="sm" aria-pressed={withAccount} onClick={() => setWithAccount(!withAccount)}>
+                et ce compte · {accountOf(t.account, settings.accounts).name}
+              </Button>
+            </div>
           </div>
         )}
 
@@ -292,7 +309,7 @@ function detectedReason(t: Transaction, settings: Pick<Settings, 'accounts'>): s
 /** Ce qui a déclenché la règle, pour comprendre un classement inattendu. */
 function ruleReason(rule: Rule | undefined, t: Transaction): string {
   if (rule?.merchant !== undefined) return 'classement mémorisé pour ce marchand'
-  if (rule?.contains) return `libellé contenant « ${rule.contains} »`
+  if (rule?.contains) return `règle « ${rule.contains} »${rule.amount !== undefined || rule.account !== undefined ? ` (${ruleKind(rule).toLowerCase()})` : ''}`
   if (rule?.mcc && t.mcc) return `code marchand ${t.mcc}`
-  return 'par une règle'
+  return rule ? `règle ${ruleKind(rule).toLowerCase()}` : 'par une règle'
 }

@@ -1,32 +1,41 @@
-import { CalendarClock, Plus, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { CalendarClock, Landmark, Plus, Trash2, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { CategoryPicker } from '@/components/CategoryPicker'
-import { inputClass } from '@/components/MoneyInput'
+import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
+import { type Account, accountOf, knownAccounts } from '@/domain/accounts'
 import { normalize } from '@/domain/search'
-import { FALLBACK, natureOf, NOT_PLANNED, type Rule } from '@/domain/settings'
+import { FALLBACK, groupRules, isValidRule, natureOf, NOT_PLANNED, type Rule, ruleKind } from '@/domain/settings'
 import { cn } from '@/lib/utils'
+import { useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { AddRow, Field, ListRow, Section } from './parts'
+import { Field, ListRow, Section } from './parts'
 
 const plannedIcon = <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+const accountIcon = <Landmark className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 
-/** Condition d'une règle, telle qu'on la lit dans la liste. */
-function conditionOf(rule: Rule): string {
+/** Condition principale d'une règle, telle qu'on la lit dans la liste ; montant et compte à part. */
+function conditionOf(rule: Rule, accounts: Account[]): string {
   if (rule.merchant !== undefined) return `Marchand « ${rule.merchant} »`
   if (rule.mcc) return `Code marchand ${rule.mcc.join(', ')}`
-  return `« ${rule.contains} »`
+  if (rule.contains?.trim()) return `« ${rule.contains} »`
+  return rule.account !== undefined ? accountOf(rule.account, accounts).name : 'Sans condition'
 }
 
-/** Les règles fournies avec l'application portent un identifiant en « r- ». */
-const isBuiltinRule = (rule: Rule) => rule.id.startsWith('r-')
+/** Comptes connus, réglages et opérations confondus. */
+function useAccounts(): Account[] {
+  const stored = useSettings((s) => s.accounts)
+  const transactions = useLedger((s) => s.transactions)
+  return useMemo(() => knownAccounts(stored, transactions), [stored, transactions])
+}
 
 export function RulesTab() {
   const settings = useSettings()
+  const accounts = useAccounts()
   const [filter, setFilter] = useState('')
   const [edit, setEdit] = useState<{ rule: Rule | null } | null>(null)
   const [open, setOpen] = useState(false)
@@ -35,67 +44,75 @@ export function RulesTab() {
     setOpen(true)
   }
 
-  const targetOf = (rule: Rule) => {
-    const category = settings.categories.find((c) => c.id === rule.categoryId)
-    const planned = settings.planned.find((p) => p.id === rule.plannedId)
-    return { name: [category?.name, planned?.name].filter(Boolean).join(' · '), category }
-  }
+  const category = (id: string) => settings.categories.find((c) => c.id === id)
+  const plannedName = (rule: Rule) => settings.planned.find((p) => p.id === rule.plannedId)?.name
+  const accountName = (rule: Rule) =>
+    rule.account !== undefined && (rule.contains?.trim() || rule.merchant !== undefined || rule.mcc)
+      ? accountOf(rule.account, accounts).name
+      : undefined
   const words = normalize(filter).split(/\s+/).filter(Boolean)
   const visible = settings.rules.filter((rule) => {
-    const text = normalize(`${rule.contains ?? ''} ${rule.merchant ?? ''} ${rule.mcc?.join(' ') ?? ''} ${targetOf(rule).name}`)
+    const text = normalize(
+      [conditionOf(rule, accounts), ruleKind(rule), category(rule.categoryId)?.name, plannedName(rule), accountName(rule)]
+        .filter(Boolean)
+        .join(' '),
+    )
     return words.every((w) => text.includes(w))
   })
-  const mine = visible.filter((r) => !isBuiltinRule(r))
-  const builtin = visible.filter(isBuiltinRule)
-
-  const row = (rule: Rule) => {
-    const target = targetOf(rule)
-    return (
-      <ListRow
-        key={rule.id}
-        icon={<CategoryIcon category={target.category} className="size-4" />}
-        label={conditionOf(rule)}
-        detail={target.name}
-        trailing={rule.amount !== undefined ? <Amount cents={rule.amount} tone="muted" className="text-xs" /> : undefined}
-        onClick={() => openEdit(rule)}
-      />
-    )
-  }
+  const groups = groupRules(visible, settings.categories)
 
   return (
     <div className="space-y-6">
       <OwnerNames />
 
-      <input
-        type="search"
-        aria-label="Filtrer les règles"
-        placeholder={`Filtrer les ${settings.rules.length} règles par libellé ou catégorie…`}
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        className={cn(inputClass, 'h-10 w-full')}
-      />
+      <div className="flex items-center gap-2">
+        <input
+          type="search"
+          aria-label="Filtrer les règles"
+          placeholder={`Filtrer les ${settings.rules.length} règles…`}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className={cn(inputClass, 'h-10 min-w-0 flex-1')}
+        />
+        <Button variant="secondary" onClick={() => openEdit(null)}>
+          <Plus /> Nouvelle règle
+        </Button>
+      </div>
 
-      <Section title={`Vos règles · ${mine.length}`}>
-        {mine.map(row)}
-        {mine.length === 0 && words.length > 0 && (
-          <p className="px-3 py-3 text-sm text-muted-foreground">Aucune de vos règles ne correspond.</p>
-        )}
-        <AddRow label="Nouvelle règle" onClick={() => openEdit(null)} />
-      </Section>
-
-      <Section title={`Règles fournies · ${builtin.length}`}>
-        {builtin.map(row)}
-        {builtin.length === 0 && (
-          <p className="px-3 py-3 text-sm text-muted-foreground">Aucune règle fournie ne correspond.</p>
-        )}
-      </Section>
+      {groups.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          {settings.rules.length === 0 ? 'Aucune règle.' : 'Aucune règle ne correspond.'}
+        </p>
+      )}
+      {groups.map((group) => {
+        const target = category(group.categoryId)
+        return (
+          <Section key={group.categoryId} title={`${target?.name ?? 'Catégorie supprimée'} · ${group.count}`}>
+            {group.kinds.map(({ kind, rules }) => (
+              <div key={kind} className="divide-y">
+                <p className="px-3 pt-2.5 pb-1.5 text-xs text-muted-foreground">{kind}</p>
+                {rules.map((rule) => (
+                  <ListRow
+                    key={rule.id}
+                    icon={<CategoryIcon category={target} className="size-4" />}
+                    label={conditionOf(rule, accounts)}
+                    detail={[accountName(rule), plannedName(rule)].filter(Boolean).join(' · ') || undefined}
+                    trailing={rule.amount !== undefined ? <Amount cents={rule.amount} sign tone="muted" className="text-xs" /> : undefined}
+                    onClick={() => openEdit(rule)}
+                  />
+                ))}
+              </div>
+            ))}
+          </Section>
+        )
+      })}
 
       <Panel
         open={open}
         onClose={() => setOpen(false)}
-        title={edit?.rule ? conditionOf(edit.rule) : 'Nouvelle règle'}
+        title={edit?.rule ? conditionOf(edit.rule, accounts) : 'Nouvelle règle'}
       >
-        {edit && <RuleForm key={edit.rule?.id ?? 'new'} rule={edit.rule} onDone={() => setOpen(false)} />}
+        {edit && <RuleForm key={edit.rule?.id ?? 'new'} rule={edit.rule} accounts={accounts} onDone={() => setOpen(false)} />}
       </Panel>
     </div>
   )
@@ -154,25 +171,35 @@ function OwnerNames() {
   )
 }
 
-function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
+type AmountMode = 'any' | 'debit' | 'credit'
+const ANY_ACCOUNT = ''
+
+function RuleForm({ rule, accounts, onDone }: { rule: Rule | null; accounts: Account[]; onDone: () => void }) {
   const settings = useSettings()
   const [contains, setContains] = useState(rule?.contains ?? '')
+  const [amountMode, setAmountMode] = useState<AmountMode>(
+    rule?.amount === undefined ? 'any' : rule.amount < 0 ? 'debit' : 'credit',
+  )
+  const [amount, setAmount] = useState(Math.abs(rule?.amount ?? 0))
+  const [account, setAccount] = useState(rule?.account ?? ANY_ACCOUNT)
   const [categoryId, setCategoryId] = useState(
     rule?.categoryId ?? settings.categories.find((c) => natureOf(c.id, settings) === 'expense')?.id ?? FALLBACK,
   )
   const [plannedId, setPlannedId] = useState(rule?.plannedId ?? NOT_PLANNED)
-  // Seule la cible d'une règle par code marchand, ou mémorisée pour un marchand, se modifie.
+  // Le marchand mémorisé et le code marchand ne se modifient pas ; le reste, si.
   const fixed = !!rule?.mcc || rule?.merchant !== undefined
-  const valid = fixed || contains.trim() !== ''
+  const draft: Omit<Rule, 'id'> = {
+    ...(fixed ? { merchant: rule?.merchant, mcc: rule?.mcc } : { contains: contains.trim() || undefined }),
+    amount: amountMode === 'any' ? undefined : amountMode === 'debit' ? -amount : amount,
+    account: account === ANY_ACCOUNT ? undefined : account,
+    categoryId,
+    plannedId: plannedId === NOT_PLANNED ? undefined : plannedId,
+  }
+  const valid = isValidRule(draft) && (amountMode === 'any' || amount > 0)
   const save = () => {
     if (!valid) return
-    const patch = {
-      ...(fixed ? {} : { contains: contains.trim() }),
-      categoryId,
-      plannedId: plannedId === NOT_PLANNED ? undefined : plannedId,
-    }
-    if (rule) settings.updateRule(rule.id, patch)
-    else settings.addRule(patch)
+    if (rule) settings.updateRule(rule.id, draft)
+    else settings.addRule(draft)
     onDone()
   }
   return (
@@ -204,6 +231,34 @@ function RuleForm({ rule, onDone }: { rule: Rule | null; onDone: () => void }) {
           />
         </Field>
       )}
+      <Field label="Montant">
+        <div className="flex items-center gap-2">
+          <Picker
+            label="Montant"
+            value={amountMode}
+            onChange={(v) => setAmountMode(v as AmountMode)}
+            className="h-10 min-w-0 flex-1"
+            options={[
+              { value: 'any', label: 'Tous les montants' },
+              { value: 'debit', label: 'Débit de' },
+              { value: 'credit', label: 'Crédit de' },
+            ]}
+          />
+          {amountMode !== 'any' && <MoneyInput label="Montant exact" value={amount} onChange={setAmount} />}
+        </div>
+      </Field>
+      <Field label="Compte">
+        <Picker
+          label="Compte"
+          value={account}
+          onChange={setAccount}
+          className="h-10 w-full"
+          options={[
+            { value: ANY_ACCOUNT, label: 'Tous les comptes', icon: accountIcon },
+            ...accounts.map((a) => ({ value: a.id, label: a.name, icon: accountIcon })),
+          ]}
+        />
+      </Field>
       <Field label="Alors classer en">
         <CategoryPicker label="Catégorie" value={categoryId} onChange={setCategoryId} className="h-10 w-full" />
       </Field>

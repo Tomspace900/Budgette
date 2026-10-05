@@ -53,7 +53,8 @@ export function monthlyShare(planned: PlannedExpense, targets: Targets): number 
 
 /**
  * Toutes les conditions renseignées doivent être vraies. Une règle donne une catégorie et, au
- * besoin, rattache l'opération à une dépense prévue.
+ * besoin, rattache l'opération à une dépense prévue. Il lui faut au moins un libellé, un marchand,
+ * un code marchand ou un compte : un montant seul classerait n'importe quoi (`isValidRule`).
  */
 export interface Rule {
   id: string
@@ -61,8 +62,10 @@ export interface Rule {
   plannedId?: string
   /** Texte recherché dans le libellé, sans tenir compte de la casse. */
   contains?: string
-  /** Montant exact en centimes, pour distinguer deux virements au même libellé. */
+  /** Montant exact en centimes, signé (négatif : un débit), pour distinguer deux virements au même libellé. */
   amount?: number
+  /** Compte de l'opération. */
+  account?: AccountId
   /** Codes marchands (Trade Republic). */
   mcc?: string[]
   /**
@@ -330,15 +333,97 @@ export function cushionTarget(settings: Pick<Settings, 'planned' | 'savingsGoals
 /** Forme comparable d'un nom de marchand : casse et espaces ignorés. */
 export const merchantKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase()
 
+/** Une règle a au moins une condition qui désigne des opérations : un montant seul n'en est pas une. */
+export function isValidRule(r: Omit<Rule, 'id'>): boolean {
+  return !!r.contains?.trim() || r.merchant !== undefined || r.mcc !== undefined || r.account !== undefined
+}
+
 function matchesRule(t: Transaction, r: Rule): boolean {
+  if (!isValidRule(r)) return false
   if (r.amount !== undefined && r.amount !== t.amount) return false
+  if (r.account !== undefined && r.account !== t.account) return false
   if (r.merchant !== undefined && merchantKey(r.merchant) !== merchantKey(t.label)) return false
   if (r.mcc && !r.mcc.includes(t.mcc ?? '')) return false
   if (r.contains) {
     const haystack = `${t.rawLabel} ${t.label} ${t.note ?? ''}`.toLowerCase()
     if (!haystack.includes(r.contains.toLowerCase())) return false
   }
-  return r.contains !== undefined || r.mcc !== undefined || r.merchant !== undefined
+  return true
+}
+
+/** Nombre de conditions d'une règle : plus il y en a, plus elle est précise. */
+export function ruleSpecificity(r: Rule): number {
+  return [r.contains?.trim() || undefined, r.merchant, r.mcc, r.amount, r.account].filter((c) => c !== undefined).length
+}
+
+const ordered = new WeakMap<Rule[], Rule[]>()
+
+/**
+ * Règles dans l'ordre où elles s'appliquent : la plus précise d'abord (« libellé et montant »
+ * avant « libellé »), à précision égale dans l'ordre enregistré (une règle créée passe devant).
+ */
+export function rulesInOrder(rules: Rule[]): Rule[] {
+  let list = ordered.get(rules)
+  if (!list) {
+    list = rules
+      .map((rule, i) => ({ rule, i, n: ruleSpecificity(rule) }))
+      .sort((a, b) => b.n - a.n || a.i - b.i)
+      .map((x) => x.rule)
+    ordered.set(rules, list)
+  }
+  return list
+}
+
+/** Genre d'une règle, d'après ses conditions : « Libellé et montant », « Marchand mémorisé »… */
+export function ruleKind(r: Pick<Rule, 'contains' | 'merchant' | 'mcc' | 'amount' | 'account'>): string {
+  const parts = [
+    r.merchant !== undefined ? 'marchand mémorisé' : r.contains?.trim() ? 'libellé' : undefined,
+    r.mcc !== undefined ? 'code marchand' : undefined,
+    r.amount !== undefined ? 'montant' : undefined,
+    r.account !== undefined ? 'compte' : undefined,
+  ].filter((p): p is string => p !== undefined)
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} et ${parts.at(-1)}` : (parts[0] ?? 'sans condition')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** Ordre d'affichage des genres de règles, des plus simples aux mémorisées. */
+const KIND_ORDER = ['Libellé', 'Libellé et montant', 'Libellé et compte', 'Libellé, montant et compte', 'Montant et compte', 'Compte', 'Marchand mémorisé']
+
+export interface RuleGroup {
+  categoryId: string
+  count: number
+  kinds: { kind: string; rules: Rule[] }[]
+}
+
+/**
+ * Règles rangées pour l'affichage : par catégorie cible (dans l'ordre des catégories), puis par
+ * genre. L'affichage seul : l'ordre d'application est celui de `rulesInOrder`.
+ */
+export function groupRules(rules: Rule[], categories: Pick<Category, 'id'>[]): RuleGroup[] {
+  const rank = (id: string) => {
+    const i = categories.findIndex((c) => c.id === id)
+    return i === -1 ? categories.length : i
+  }
+  const kindRank = (kind: string) => {
+    const i = KIND_ORDER.indexOf(kind)
+    return i === -1 ? KIND_ORDER.length : i
+  }
+  const byCategory = new Map<string, Map<string, Rule[]>>()
+  for (const rule of rules) {
+    const kinds = byCategory.get(rule.categoryId) ?? new Map<string, Rule[]>()
+    byCategory.set(rule.categoryId, kinds)
+    const kind = ruleKind(rule)
+    kinds.set(kind, [...(kinds.get(kind) ?? []), rule])
+  }
+  return [...byCategory]
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([categoryId, kinds]) => ({
+      categoryId,
+      count: [...kinds.values()].reduce((n, list) => n + list.length, 0),
+      kinds: [...kinds]
+        .sort(([a], [b]) => kindRank(a) - kindRank(b) || a.localeCompare(b))
+        .map(([kind, list]) => ({ kind, rules: list })),
+    }))
 }
 
 export interface Resolution {
@@ -364,7 +449,8 @@ export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categ
 
 /**
  * Catégorie d'une opération : le choix manuel, sinon la catégorie détectée (salaire, virement
- * interne, livret, placement, intérêts), puis la première règle, puis la catégorie de repli. Le
+ * interne, livret, placement, intérêts), puis la règle la plus précise qui correspond (voir
+ * `rulesInOrder`), puis la catégorie de repli. Le
  * rattachement à une dépense prévue se résout à part.
  */
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
@@ -376,7 +462,7 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
   if (usable(manual)) return { categoryId: manual, ...withPlanned, source: 'manual' }
   const detected = detectedCategory(t, settings.accounts)
   if (detected && usable(detected)) return { categoryId: detected, source: 'detected' }
-  const rule = settings.rules.find((r) => usable(r.categoryId) && matchesRule(t, r))
+  const rule = rulesInOrder(settings.rules).find((r) => usable(r.categoryId) && matchesRule(t, r))
   if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }
   return { categoryId: fallbackCategory(t, settings), ...withPlanned, source: 'default' }
 }
@@ -386,7 +472,7 @@ function resolvePlanned(t: Transaction, settings: Settings): string | undefined 
   const known = (id: string | undefined) => id !== undefined && settings.planned.some((p) => p.id === id)
   const manual = settings.plannedLinks[t.id]
   if (manual !== undefined) return known(manual) ? manual : undefined
-  return settings.rules.find((r) => known(r.plannedId) && matchesRule(t, r))?.plannedId
+  return rulesInOrder(settings.rules).find((r) => known(r.plannedId) && matchesRule(t, r))?.plannedId
 }
 
 /**
