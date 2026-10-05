@@ -480,6 +480,32 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
   return { categoryId: fallbackCategory(t, settings), ...withPlanned, source: 'default' }
 }
 
+/** Règle qui correspond à une opération, et ce qu'elle y fait. */
+export interface RuleMatch {
+  rule: Rule
+  /** Elle donne la catégorie de l'opération. */
+  category: boolean
+  /** Elle rattache l'opération à une dépense prévue. */
+  planned: boolean
+}
+
+/**
+ * Toutes les règles qui correspondent à une opération, dans l'ordre où elles s'appliquent, avec
+ * ce que chacune y fait : une seule donne la catégorie (sauf choix manuel ou catégorie détectée),
+ * une seule rattache à une dépense prévue (sauf rattachement manuel), les autres sont écartées.
+ */
+export function matchingRules(t: Transaction, settings: Settings): RuleMatch[] {
+  const usable = (id: string) => settings.categories.some((c) => c.id === id)
+  const known = (id: string | undefined) => id !== undefined && settings.planned.some((p) => p.id === id)
+  const ordered = rulesInOrder(settings.rules)
+  const plannedRule =
+    settings.plannedLinks[t.id] === undefined ? ordered.find((r) => known(r.plannedId) && matchesRule(t, r)) : undefined
+  const { ruleId } = resolveCategory(t, settings)
+  return ordered
+    .filter((r) => (usable(r.categoryId) || r === plannedRule) && matchesRule(t, r))
+    .map((rule) => ({ rule, category: rule.id === ruleId, planned: rule === plannedRule }))
+}
+
 /** Rattachement à une dépense prévue, quel que soit le compte qui a payé. */
 function resolvePlanned(t: Transaction, settings: Settings): string | undefined {
   const known = (id: string | undefined) => id !== undefined && settings.planned.some((p) => p.id === id)
