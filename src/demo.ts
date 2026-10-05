@@ -25,7 +25,16 @@ export function loadDemo(): void {
     startMonth: '2026-01',
     ownerNames: DEMO_OWNER_NAMES,
     livretFloor: 300_000,
-    rules: [{ id: 'demo-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' }, ...defaults.rules],
+    planned: [
+      { id: 'rent', name: 'Loyer' },
+      { id: 'telecom', name: 'Box et mobile' },
+      { id: 'gas', name: 'Énergie' },
+    ],
+    rules: [
+      { id: 'demo-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
+      { id: 'demo-orange', categoryId: 'subscriptions', plannedId: 'telecom', contains: 'ORANGE' },
+      { id: 'demo-edf', categoryId: 'housing', plannedId: 'gas', contains: 'EDF' },
+    ],
     targetHistory: [
       {
         from: '2026-01',

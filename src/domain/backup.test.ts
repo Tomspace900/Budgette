@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { buildBackup, parseBackup } from './backup'
 import { buildTransactionsCsv } from './exportCsv'
-import { DEFAULT_SETTINGS } from './settings'
 import type { Transaction } from './types'
+import { TEST_SETTINGS } from './testSettings'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -28,7 +28,7 @@ const transactions = [
 const ledger = { transactions, imports: [], closingBalances: { bourso: { amount: -1779, asOf: '2026-09-30' } }, exceptionalIds: ['a'] }
 
 describe('export CSV', () => {
-  const lines = buildTransactionsCsv(transactions, { ...DEFAULT_SETTINGS, assignments: { a: 'housing' } }, new Set(['a'])).split('\r\n')
+  const lines = buildTransactionsCsv(transactions, { ...TEST_SETTINGS, assignments: { a: 'housing' } }, new Set(['a'])).split('\r\n')
 
   it('trie par date, avec virgule décimale et catégorie', () => {
     expect(lines[0]).toBe('﻿Date;Mois budgétaire;Compte;Libellé;Montant;Catégorie;Dépense prévue;Flux;Exceptionnelle')
@@ -43,7 +43,7 @@ describe('export CSV', () => {
 })
 
 describe('sauvegarde', () => {
-  const settings = { ...DEFAULT_SETTINGS, assignments: { a: 'shopping' } }
+  const settings = { ...TEST_SETTINGS, assignments: { a: 'shopping' } }
 
   it('se restaure à l\'identique', () => {
     const backup = buildBackup(ledger, settings, new Date('2026-09-30T12:00:00Z'))

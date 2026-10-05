@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Transaction } from '../src/domain/types'
 import { api } from './_generated/api'
 import schema from './schema'
+import { TEST_SETTINGS } from '../src/domain/testSettings'
 
 const modules = import.meta.glob('./**/*.ts')
 
@@ -88,6 +89,9 @@ describe('configuration', () => {
 describe('classification', () => {
   it('n\'envoie que les opérations sans règle, avec la clé du serveur, et marque le lot comme analysé', async () => {
     const { owner } = await setup()
+    // Une règle laisse les retraits en Divers : ils ne partent pas chez Gemini.
+    const { assignments: _a, plannedLinks: _p, smoothing: _s, ...stored } = TEST_SETTINGS
+    await owner.mutation(api.settings.save, { settings: stored })
     const calls = stubGemini(() =>
       json(JSON.stringify([
         { ref: 'm0', category: 'outings', reason: 'Restaurant' },

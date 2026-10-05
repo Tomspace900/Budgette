@@ -128,6 +128,7 @@ describe('annulation d\'une suppression', () => {
 
 describe('périodicité des dépenses prévues', () => {
   it('passer en annuelle convertit les cibles sans changer la part mensuelle', async () => {
+    useSettings.setState({ planned: [{ id: 'insurance', name: 'Assurances' }] })
     const state = useSettings.getState()
     state.setTargets('2026-01', (t) => ({ ...t, planned: { ...t.planned, insurance: 3000 } }))
     state.setTargets('2026-06', (t) => ({ ...t, planned: { ...t.planned, insurance: 3500 } }))

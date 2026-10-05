@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, resolveCategory } from '../settings'
+import { resolveCategory } from '../settings'
 import type { Transaction } from '../types'
 import {
   buildClassifyPrompt,
@@ -13,6 +13,7 @@ import { buildChatContext } from './context'
 import { checkModel, generateJson, streamChat } from './gemini'
 import { indexByRef, parseChart, parseRefs, txRef } from './refs'
 import { selectionBlock, summarizeSelection } from './selection'
+import { TEST_SETTINGS } from '../testSettings'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -39,23 +40,23 @@ const all = [
 ]
 
 describe('classification', () => {
-  const candidates = classificationCandidates(all, '2026-09', DEFAULT_SETTINGS)
+  const candidates = classificationCandidates(all, '2026-09', TEST_SETTINGS)
 
   it('ne retient que les opérations sans règle ni choix manuel', () => {
     expect(candidates.map((t) => t.id)).toEqual(['cafe', 'bar', 'carrefour'])
-    const manual = { ...DEFAULT_SETTINGS, assignments: { cafe: 'outings' } }
+    const manual = { ...TEST_SETTINGS, assignments: { cafe: 'outings' } }
     expect(classificationCandidates(all, '2026-09', manual).map((t) => t.id)).toEqual(['bar', 'carrefour'])
   })
 
   it('une dépense exceptionnelle garde sa catégorie dans le contexte du copilote', () => {
-    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(['bouygues']), '2026-09-30').system
+    const context = buildChatContext(all, '2026-09', TEST_SETTINGS, new Set(['bouygues']), '2026-09-30').system
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et télécoms (exceptionnelle, hors budget)')
   })
 
   it('soumet chaque marchand une fois, avec ses indices et les marchands déjà classés', () => {
     const again = tx('cafe2', { rawLabel: 'CARTE 17/09/26 SUMUP *CAFE DUPONT', label: 'CAFÉ DUPONT ', amount: -320, bankCategory: 'Restaurants, bars', bankParentCategory: 'Loisirs' })
     expect(merchantGroups([all[0], all[2], again]).map((g) => g.map((t) => t.id))).toEqual([['cafe', 'cafe2'], ['bar']])
-    const settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'm1', merchant: 'Le Perchoir', categoryId: 'outings' }, ...DEFAULT_SETTINGS.rules] }
+    const settings = { ...TEST_SETTINGS, rules: [{ id: 'm1', merchant: 'Le Perchoir', categoryId: 'outings' }, ...TEST_SETTINGS.rules] }
     const prompt = buildClassifyPrompt([all[0], all[2], again], settings)
     expect(prompt).toContain("Marchands déjà classés par l'utilisateur : Le Perchoir → outings")
     expect(prompt).toContain('"montants":[-46.89,-3.2]')
@@ -73,7 +74,7 @@ describe('classification', () => {
   })
 
   it('classe les opérations suivantes d’un marchand mémorisé, au nom exact seulement', () => {
-    const settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'm1', merchant: 'Café Dupont', categoryId: 'outings' }, ...DEFAULT_SETTINGS.rules] }
+    const settings = { ...TEST_SETTINGS, rules: [{ id: 'm1', merchant: 'Café Dupont', categoryId: 'outings' }, ...TEST_SETTINGS.rules] }
     const later = tx('later', { label: 'CAFÉ  dupont ', rawLabel: 'X' })
     const other = tx('other', { label: 'Café Dupontel', rawLabel: 'Y' })
     expect(resolveCategory(later, settings)).toMatchObject({ categoryId: 'outings', ruleId: 'm1' })
@@ -82,13 +83,13 @@ describe('classification', () => {
   })
 
   it("une opération confirmée en Divers n'est plus à classer", () => {
-    const settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'm2', merchant: 'Café Dupont', categoryId: 'misc' }, ...DEFAULT_SETTINGS.rules] }
+    const settings = { ...TEST_SETTINGS, rules: [{ id: 'm2', merchant: 'Café Dupont', categoryId: 'misc' }, ...TEST_SETTINGS.rules] }
     expect(resolveCategory(all[0], settings)).toMatchObject({ categoryId: 'misc', source: 'rule' })
     expect(classificationCandidates(all, '2026-09', settings).map((t) => t.id)).toEqual(['bar', 'carrefour'])
   })
 
   it("le prompt n'expose que des références courtes", () => {
-    const prompt = buildClassifyPrompt(candidates, DEFAULT_SETTINGS)
+    const prompt = buildClassifyPrompt(candidates, TEST_SETTINGS)
     expect(prompt).toContain('"ref":"m0"')
     expect(prompt).toContain('"montants":[-46.89]')
     expect(prompt).toContain('outings = Restos et sorties')
@@ -105,7 +106,7 @@ describe('classification', () => {
       { ref: 'm9', category: 'outings', reason: 'référence inconnue' },
       { ref: 'x', category: 'outings', reason: 'référence mal formée' },
     ]
-    expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, true)).toEqual([
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, true)).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'Café de quartier' },
       { transactionId: 'bar', categoryId: 'misc', reason: "une dépense prévue n'est pas une catégorie" },
       { transactionId: 'carrefour', categoryId: 'misc', reason: "Gemini n'a pas répondu pour cette opération." },
@@ -114,30 +115,30 @@ describe('classification', () => {
 
   it('garde la justification quand Gemini ne tranche pas, et signale une absence de réponse', () => {
     const raw = [{ ref: 'm0', category: 'none', reason: 'Libellé tronqué' }]
-    expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, true).slice(0, 2)).toEqual([
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, true).slice(0, 2)).toEqual([
       { transactionId: 'cafe', categoryId: 'misc', reason: 'Libellé tronqué' },
       { transactionId: 'bar', categoryId: 'misc', reason: "Gemini n'a pas répondu pour cette opération." },
     ])
-    expect(parseClassification({ oops: true }, candidates, DEFAULT_SETTINGS, true).map((s) => s.categoryId)).toEqual(['misc', 'misc', 'misc'])
+    expect(parseClassification({ oops: true }, candidates, TEST_SETTINGS, true).map((s) => s.categoryId)).toEqual(['misc', 'misc', 'misc'])
   })
 })
 
 describe('nouvelles catégories', () => {
-  const candidates = classificationCandidates(all, '2026-09', DEFAULT_SETTINGS).slice(0, 2)
+  const candidates = classificationCandidates(all, '2026-09', TEST_SETTINGS).slice(0, 2)
   const raw = [
     { ref: 'm0', category: 'new', newCategory: 'restos et sorties', reason: 'nom déjà pris' },
     { ref: 'm1', category: 'new', newCategory: 'Concerts', reason: 'Bar à concerts' },
   ]
 
   it('sont proposées si elles sont autorisées ; un nom existant renvoie à la catégorie', () => {
-    expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, true)).toEqual([
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, true)).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'nom déjà pris' },
       { transactionId: 'bar', categoryId: null, newCategory: 'Concerts', reason: 'Bar à concerts' },
     ])
   })
 
   it("laissent l'opération en place quand l'option est désactivée", () => {
-    expect(parseClassification(raw, candidates, DEFAULT_SETTINGS, false).map((s) => s.categoryId)).toEqual(['misc', 'misc'])
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).map((s) => s.categoryId)).toEqual(['misc', 'misc'])
     expect(classifySystem(false)).toContain('Ne propose jamais de nouvelle catégorie.')
     expect(classifySystem(true)).toContain('au moins deux marchands')
   })
@@ -163,7 +164,7 @@ describe('nouvelles catégories', () => {
 
 describe('contexte du copilote', () => {
   it("résume l'état du mois et liste les opérations avec leur catégorie", () => {
-    const context = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30').system
+    const context = buildChatContext(all, '2026-09', TEST_SETTINGS, new Set(), '2026-09-30').system
     expect(context).toContain("Mois affiché dans l'application : Septembre 2026.")
     expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (budget quotidien)\n')
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et télécoms (dépense prévue : Box et mobile)')
@@ -179,7 +180,7 @@ describe('contexte du copilote', () => {
       tx('ancient', { date: '2025-09-15', budgetMonth: '2025-09', label: 'Trop vieux' }),
     ]
     // Le mois affiché est septembre, mais on est en octobre : l'historique part du mois en cours.
-    const settings = { ...DEFAULT_SETTINGS, assignments: { older: 'outings' } }
+    const settings = { ...TEST_SETTINGS, assignments: { older: 'outings' } }
     const context = buildChatContext(history, '2026-09', settings, new Set(), '2026-10-02').system
     expect(context).toContain('### Septembre 2026 (mois analysé)')
     expect(context).toContain('2026-08-15 sam | BoursoBank | Le Perchoir | -10.00 | Restos et sorties (budget quotidien) | mcc 5813 · Bars')
@@ -193,7 +194,7 @@ describe('blocs du copilote', () => {
     expect(txRef('cafe')).toMatch(/^[0-9a-z]{7}$/)
     expect(new Set(all.map((t) => txRef(t.id))).size).toBe(all.length)
     expect(indexByRef(all).get(txRef('bar'))?.id).toBe('bar')
-    const { system, rows } = buildChatContext(all, '2026-09', DEFAULT_SETTINGS, new Set(), '2026-09-30')
+    const { system, rows } = buildChatContext(all, '2026-09', TEST_SETTINGS, new Set(), '2026-09-30')
     const n = rows.findIndex((r) => r.id === 'cafe') + 1
     expect(system).toContain(`#${n} | 2026-09-10 jeu | BoursoBank | Café Dupont`)
     expect(rows[n - 1]).toEqual({ id: 'cafe', date: '2026-09-10', label: 'Café Dupont', amount: -4689 })

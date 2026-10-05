@@ -200,6 +200,7 @@ const BUILTIN_NATURE: Record<string, CategoryNature> = {
   [INVESTMENT]: 'savings',
   [SAVINGS]: 'savings',
   [INTERNAL]: 'internal',
+  [OTHER_INCOME]: 'income',
 }
 
 const DETECTED_CATEGORIES: Category[] = [
@@ -249,29 +250,23 @@ function detectedCategory(t: Transaction, accounts: Settings['accounts']): strin
   return undefined
 }
 
+/**
+ * Catégorie dont l'application a besoin : ni supprimable, ni de nature modifiable. Reconnue aussi
+ * à son identifiant, pour des réglages enregistrés avant qu'elle le soit (« Autres revenus »).
+ */
+export function isBuiltinCategory(category: Pick<Category, 'id' | 'builtin'>): boolean {
+  return !!category.builtin || DEFAULT_SETTINGS.categories.some((c) => c.builtin && c.id === category.id)
+}
+
 /** Catégories fournies manquant à des réglages enregistrés, à rajouter. */
 export function missingBuiltinCategories(categories: Category[]): Category[] {
   return DEFAULT_SETTINGS.categories.filter((c) => c.builtin && !categories.some((x) => x.id === c.id))
 }
 
-const plannedRule = (plannedId: string, categoryId: string, contains: string): Rule => ({
-  id: `r-${plannedId}-${slug(contains)}`,
-  categoryId,
-  plannedId,
-  contains,
-})
-const keywords = (categoryId: string, words: string[]): Rule[] =>
-  words.map((contains) => ({ id: `r-${categoryId}-${slug(contains)}`, categoryId, contains }))
-function slug(text: string): string {
-  // Le point est conservé : « MAIF » et « M.A.I.F » doivent donner deux identifiants distincts.
-  return text.toLowerCase().replace(/[^a-z0-9.]+/g, '')
-}
-
 /**
- * Réglages d'une base vierge, pour tout le monde : des catégories, des dépenses prévues et des
- * règles génériques, aucun montant ni marchand propre à quelqu'un. Les cibles, le bailleur, les
- * abonnements… sont propres à chacun et se règlent dans l'application ; ils sont enregistrés dans
- * Convex, jamais dans le code.
+ * Réglages d'une base vierge, pour tout le monde : des catégories standard, à renommer ou supprimer,
+ * et deux objectifs d'épargne ; aucun compte, aucun montant, aucune dépense prévue, aucune règle.
+ * Ce qui est propre à chacun se règle dans l'application et vit dans Convex, jamais dans le code.
  */
 export const DEFAULT_SETTINGS: Settings = {
   startMonth: '2000-01',
@@ -294,30 +289,12 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: FALLBACK, name: 'Divers', builtin: true },
     { id: 'benefits', name: 'Aides et allocations', nature: 'income' },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
-    { id: OTHER_INCOME, name: 'Autres revenus', nature: 'income' },
+    { id: OTHER_INCOME, name: 'Autres revenus', builtin: true, nature: 'income' },
     ...DETECTED_CATEGORIES,
   ],
-  planned: [
-    { id: 'rent', name: 'Loyer' },
-    { id: 'loan', name: 'Crédit' },
-    { id: 'gas', name: 'Énergie' },
-    { id: 'telecom', name: 'Box et mobile' },
-    { id: 'insurance', name: 'Assurances' },
-    { id: 'commute', name: 'Abonnement transport' },
-  ],
-  rules: [
-    // Dépenses prévues : seules les règles peuvent rattacher une opération à l'une d'elles. Seuls
-    // les fournisseurs nationaux y figurent ; le loyer, le crédit et l'abonnement de transport
-    // dépendent d'un bénéficiaire local, à régler soi-même. Le classement des autres marchands
-    // revient à Gemini puis à la mémoire des marchands validés.
-    ...['EDF', 'ENGIE', 'TOTALENERGIES'].map((word) => plannedRule('gas', 'housing', word)),
-    ...['BOUYGUES', 'ORANGE', 'SFR', 'FREE MOBILE'].map((word) => plannedRule('telecom', 'subscriptions', word)),
-    ...['MAIF', 'M.A.I.F', 'MACIF', 'MATMUT', 'MAAF', 'GMF', 'ALLIANZ'].map((word) =>
-      plannedRule('insurance', 'finance', word),
-    ),
-    // Décisions plutôt que classements : rien à demander à Gemini sur un retrait ou un Lydia.
-    ...keywords(FALLBACK, ['RETRAIT DAB', 'LYDIA']),
-  ],
+  // Dépenses prévues et règles sont propres à chacun : une base vierge n'en a aucune.
+  planned: [],
+  rules: [],
   targetHistory: [
     {
       from: '2000-01',

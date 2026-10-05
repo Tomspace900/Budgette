@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, type Settings } from './settings'
+import { type Settings } from './settings'
 import { categoryAverages, monthlySpending, savingsHistory } from './trends'
 import type { Transaction } from './types'
+import { TEST_SETTINGS } from './testSettings'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -19,8 +20,8 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
 })
 
 const settings: Settings = {
-  ...DEFAULT_SETTINGS,
-  rules: [{ id: 'u-1', categoryId: 'shopping', contains: 'BOUTIQUE' }, ...DEFAULT_SETTINGS.rules],
+  ...TEST_SETTINGS,
+  rules: [{ id: 'u-1', categoryId: 'shopping', contains: 'BOUTIQUE' }, ...TEST_SETTINGS.rules],
   targetHistory: [
     {
       from: '2026-01',

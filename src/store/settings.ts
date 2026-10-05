@@ -6,6 +6,7 @@ import {
   goalsOf,
   type SavingsGoal,
   FALLBACK,
+  isBuiltinCategory,
   isRetiredRule,
   missingBuiltinCategories,
   merchantKey,
@@ -114,7 +115,8 @@ export const useSettings = create<SettingsState>()((set) => ({
           categories: categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
         })),
       removeCategory: (id) => {
-        if (useSettings.getState().categories.find((c) => c.id === id)?.builtin) return
+        const category = useSettings.getState().categories.find((c) => c.id === id)
+        if (category && isBuiltinCategory(category)) return
         mutate(api.annotations.clearChoices, { field: 'category', id }).catch(reportSyncError)
         set(({ categories, rules, assignments }) => ({
           categories: categories.filter((c) => c.id !== id),
