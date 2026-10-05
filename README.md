@@ -104,7 +104,9 @@ marchand ou un compte : un montant seul ne désigne rien. Quand plusieurs règle
 la plus précise (le plus de conditions) l'emporte ; à égalité, la plus récente. Une règle classe
 dans une catégorie et peut rattacher à une dépense prévue. Une base vierge n'en a aucune. Les
 règles s'affichent rangées par catégorie, puis par genre (« Libellé », « Libellé et montant »,
-« Montant et compte », « Marchand mémorisé »…).
+« Montant et compte », « Marchand mémorisé »…). La fiche d'une opération liste les règles qui
+lui correspondent, avec ce que fait chacune (classe, rattache, écartée car moins précise, sans
+effet face à un choix manuel) ; on y ouvre une règle ou on en crée une, préremplie.
 
 **Virement interne.** Un mouvement entre mes comptes est neutre. Il est reconnu :
 

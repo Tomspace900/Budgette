@@ -1,19 +1,31 @@
-import { CalendarClock, CalendarRange, RotateCcw, Search, Sparkles, Wand2 } from 'lucide-react'
+import { CalendarClock, CalendarRange, RotateCcw, Search, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
+import { CategoryIcon } from '@/components/CategoryIcon'
 import { inputClass } from '@/components/MoneyInput'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { accountOf, KIND_LABEL } from '@/domain/accounts'
-import { natureOf, NOT_PLANNED, resolveCategory, type Rule, ruleKind, ruleMatches, type Settings } from '@/domain/settings'
+import {
+  matchingRules,
+  natureOf,
+  NOT_PLANNED,
+  resolveCategory,
+  type Rule,
+  ruleCondition,
+  ruleKind,
+  ruleMatches,
+  type Settings,
+} from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
 import { toast, toastUndo } from '@/store/toast'
 import { closeTransaction, useTransactionSheet } from '@/store/transactionSheet'
+import { AddRow, ListRow } from '@/features/settings/parts'
 import { RulePanel } from '@/features/settings/RulePanel'
 import { cn } from '@/lib/utils'
 
@@ -89,6 +101,20 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
     toastUndo(`Règle créée pour « ${t.label} »`, () => restoreSettings(snapshot))
   }
   const [ruleOpen, setRuleOpen] = useState(false)
+  const [ruleEdit, setRuleEdit] = useState<Rule | null>(null)
+  const openRule = (rule: Rule | null) => {
+    setRuleEdit(rule)
+    setRuleOpen(true)
+  }
+  const matches = matchingRules(t, settings)
+  // Ce que fait une règle qui correspond : classer, rattacher, ou rien (et pourquoi). La catégorie
+  // se lit déjà dans son icône et dans le champ au-dessus.
+  const ruleEffect = (category: boolean, planned: boolean): string => {
+    if (category && planned) return 'classe et rattache'
+    if (category) return 'classe'
+    if (planned) return 'rattache'
+    return resolution.source === 'manual' ? 'sans effet, choix manuel' : 'écartée, moins précise'
+  }
   const offerRule = (what: string) =>
     // La règle est proposée au moment où elle sert, puis disparaît avec le toast.
     toast(`« ${t.label} » ${what}`, { action: { label: 'Toujours', run: createRule } })
@@ -160,22 +186,6 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             />
           </Field>
         )}
-        {!detected && (
-          <>
-            <Button type="button" variant="outline" size="sm" onClick={() => setRuleOpen(true)}>
-              <Wand2 /> Créer une règle
-            </Button>
-            {/* Le même volet que dans Réglages → Règles, prérempli d'après l'opération. */}
-            <RulePanel
-              open={ruleOpen}
-              rule={null}
-              initial={{ contains: t.label, categoryId: resolution.categoryId, plannedId: resolution.plannedId }}
-              onClose={() => setRuleOpen(false)}
-              onSaved={handOverToRule}
-            />
-          </>
-        )}
-
         {canFlag && (
           <Field label="Place dans le budget">
             <div className="flex items-center gap-2">
@@ -212,6 +222,32 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
           </Field>
         )}
       </div>
+
+      {!detected && (
+        <Group title={matches.length > 0 ? `Règles · ${matches.length}` : 'Règles'} bare>
+          <div className="divide-y">
+            {matches.map(({ rule, category, planned }) => (
+              <ListRow
+                key={rule.id}
+                icon={<CategoryIcon category={settings.categories.find((c) => c.id === rule.categoryId)} className="size-4" />}
+                label={ruleCondition(rule, settings.accounts)}
+                detail={`${ruleKind(rule)} · ${ruleEffect(category, planned)}`}
+                trailing={rule.amount !== undefined ? <Amount cents={rule.amount} sign tone="muted" className="text-xs" /> : undefined}
+                onClick={() => openRule(rule)}
+              />
+            ))}
+            <AddRow label="Créer une règle" onClick={() => openRule(null)} />
+          </div>
+        </Group>
+      )}
+      {/* Le même volet que dans Réglages → Règles ; une règle nouvelle est préremplie d'après l'opération. */}
+      <RulePanel
+        open={ruleOpen}
+        rule={ruleEdit}
+        initial={ruleEdit ? undefined : { contains: t.label, categoryId: resolution.categoryId, plannedId: resolution.plannedId }}
+        onClose={() => setRuleOpen(false)}
+        onSaved={ruleEdit ? undefined : handOverToRule}
+      />
 
       <Group title="Détails" bare>
         <dl className="divide-y text-sm">

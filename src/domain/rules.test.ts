@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, groupRules, isValidRule, resolveCategory, type Rule, ruleKind, rulesInOrder, type Settings } from './settings'
+import { DEFAULT_SETTINGS, groupRules, isValidRule, matchingRules, resolveCategory, type Rule, ruleKind, rulesInOrder, type Settings } from './settings'
 import type { Transaction } from './types'
 
 const tx = (over: Partial<Transaction>): Transaction => ({
@@ -85,3 +85,32 @@ describe('affichage des règles', () => {
     expect(groups[1].kinds.map((k) => k.kind)).toEqual(['Libellé', 'Marchand mémorisé'])
   })
 })
+
+describe('règles d’une opération', () => {
+  const rules: Rule[] = [
+    { id: 'large', categoryId: 'shopping', contains: 'MARTIN' },
+    { id: 'precise', categoryId: 'housing', contains: 'MARTIN', amount: -4500 },
+    { id: 'autre', categoryId: 'outings', contains: 'CAFE' },
+  ]
+  const settings: Settings = { ...withRules(rules), planned: [{ id: 'rent', name: 'Loyer' }] }
+
+  it('liste celles qui correspondent, la plus précise d’abord, et dit laquelle classe', () => {
+    expect(matchingRules(tx({}), settings).map((m) => [m.rule.id, m.category])).toEqual([
+      ['precise', true],
+      ['large', false],
+    ])
+  })
+
+  it('aucune ne classe quand un choix manuel l’emporte', () => {
+    const manual = { ...settings, assignments: { x: 'travel' } }
+    expect(matchingRules(tx({}), manual).map((m) => m.category)).toEqual([false, false])
+  })
+
+  it('signale celle qui rattache à une dépense prévue, même si une autre classe', () => {
+    const withPlanned = { ...settings, rules: [...rules, { id: 'loyer', categoryId: 'housing', plannedId: 'rent', contains: 'MART' }] }
+    const matches = matchingRules(tx({}), withPlanned)
+    expect(matches.find((m) => m.rule.id === 'loyer')).toMatchObject({ category: false, planned: true })
+    expect(matches.find((m) => m.rule.id === 'precise')).toMatchObject({ category: true, planned: false })
+  })
+})
+
