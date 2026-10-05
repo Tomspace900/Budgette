@@ -93,9 +93,18 @@ Catégorie d'une opération, dans l'ordre :
    qu'une opération en Salaire, même classée à la main ou par une règle, d'au moins la moitié du
    plus petit de ses salaires), Intérêts (intérêts
    et Saveback), Investissement (compte de placement, ordres), Épargne (livret) ;
-3. la première **règle** qui correspond (marchand mémorisé, ou libellé qui contient un texte) ;
+3. la **règle** qui correspond, la plus précise d'abord (voir ci-dessous) ;
 4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
    d'argent (la catégorie de revenu de ce nom, à défaut « Divers »).
+
+**Règles.** Une règle (Réglages → Règles) combine des conditions, toutes à remplir : libellé qui
+contient un texte, marchand exact (mémorisé à la validation d'un classement), montant exact
+(débit ou crédit), compte, code marchand. Il lui faut au moins un libellé, un marchand, un code
+marchand ou un compte : un montant seul ne désigne rien. Quand plusieurs règles correspondent,
+la plus précise (le plus de conditions) l'emporte ; à égalité, la plus récente. Une règle classe
+dans une catégorie et peut rattacher à une dépense prévue. Une base vierge n'en a aucune. Les
+règles s'affichent rangées par catégorie, puis par genre (« Libellé », « Libellé et montant »,
+« Montant et compte », « Marchand mémorisé »…).
 
 **Virement interne.** Un mouvement entre mes comptes est neutre. Il est reconnu :
 

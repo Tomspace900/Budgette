@@ -60,6 +60,7 @@ const ruleFields = {
   amount: v.optional(v.number()),
   mcc: v.optional(v.array(v.string())),
   merchant: v.optional(v.string()),
+  account: v.optional(v.string()),
 }
 
 /** Réglages du budget, au même format que `StoredSettings` dans `src/domain/settings.ts`. */
