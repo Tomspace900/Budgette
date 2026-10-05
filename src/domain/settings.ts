@@ -268,9 +268,10 @@ function slug(text: string): string {
 }
 
 /**
- * Réglages d'une base vierge : des catégories et des règles génériques, aucun montant.
- * Les cibles, le bailleur, le calendrier d'épargne… sont propres à chacun et se règlent
- * dans l'application ; ils sont enregistrés dans Convex, jamais dans le code.
+ * Réglages d'une base vierge, pour tout le monde : des catégories, des dépenses prévues et des
+ * règles génériques, aucun montant ni marchand propre à quelqu'un. Les cibles, le bailleur, les
+ * abonnements… sont propres à chacun et se règlent dans l'application ; ils sont enregistrés dans
+ * Convex, jamais dans le code.
  */
 export const DEFAULT_SETTINGS: Settings = {
   startMonth: '2000-01',
@@ -280,16 +281,18 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'housing', name: 'Logement' },
     { id: GROCERIES, name: 'Courses et quotidien', builtin: true },
     { id: 'outings', name: 'Restos et sorties' },
-    { id: 'leisure', name: 'Loisirs et culture' },
     { id: 'transport', name: 'Transports' },
-    { id: 'shopping', name: 'Shopping' },
-    { id: 'travel', name: 'Vacances et voyages' },
-    { id: 'subscriptions', name: 'Abonnements et services' },
     { id: 'health', name: 'Santé' },
-    { id: 'finance', name: 'Banque et crédit' },
-    { id: 'work', name: 'Dépenses pro' },
-    { id: 'giftsOut', name: 'Cadeaux offerts' },
+    { id: 'subscriptions', name: 'Abonnements et télécoms' },
+    { id: 'shopping', name: 'Shopping' },
+    { id: 'leisure', name: 'Loisirs et culture' },
+    { id: 'travel', name: 'Vacances et voyages' },
+    { id: 'kids', name: 'Enfants' },
+    { id: 'taxes', name: 'Impôts et taxes' },
+    { id: 'finance', name: 'Banque et assurances' },
+    { id: 'giftsOut', name: 'Cadeaux et dons' },
     { id: FALLBACK, name: 'Divers', builtin: true },
+    { id: 'benefits', name: 'Aides et allocations', nature: 'income' },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
     { id: OTHER_INCOME, name: 'Autres revenus', nature: 'income' },
     ...DETECTED_CATEGORIES,
@@ -297,23 +300,21 @@ export const DEFAULT_SETTINGS: Settings = {
   planned: [
     { id: 'rent', name: 'Loyer' },
     { id: 'loan', name: 'Crédit' },
-    { id: 'commute', name: 'Abonnement transport' },
     { id: 'gas', name: 'Énergie' },
     { id: 'telecom', name: 'Box et mobile' },
-    { id: 'tech', name: 'Abonnements logiciels' },
-    { id: 'insurance', name: 'Assurance habitation' },
+    { id: 'insurance', name: 'Assurances' },
+    { id: 'commute', name: 'Abonnement transport' },
   ],
   rules: [
-    // Dépenses prévues : seules les règles peuvent rattacher une opération à l'une d'elles. Le
-    // loyer et le crédit dépendent d'un bénéficiaire : à régler soi-même. Le classement des
-    // autres marchands revient à Gemini puis à la mémoire des marchands validés.
-    ...['MAX JEUNE', 'NAVIGO'].map((word) => plannedRule('commute', 'transport', word)),
+    // Dépenses prévues : seules les règles peuvent rattacher une opération à l'une d'elles. Seuls
+    // les fournisseurs nationaux y figurent ; le loyer, le crédit et l'abonnement de transport
+    // dépendent d'un bénéficiaire local, à régler soi-même. Le classement des autres marchands
+    // revient à Gemini puis à la mémoire des marchands validés.
     ...['EDF', 'ENGIE', 'TOTALENERGIES'].map((word) => plannedRule('gas', 'housing', word)),
     ...['BOUYGUES', 'ORANGE', 'SFR', 'FREE MOBILE'].map((word) => plannedRule('telecom', 'subscriptions', word)),
-    ...['ANTHROPIC', 'OPENAI', 'CURSOR', 'GITHUB', 'VERCEL', 'CONVEX'].map((word) =>
-      plannedRule('tech', 'subscriptions', word),
+    ...['MAIF', 'M.A.I.F', 'MACIF', 'MATMUT', 'MAAF', 'GMF', 'ALLIANZ'].map((word) =>
+      plannedRule('insurance', 'finance', word),
     ),
-    ...['MAIF', 'M.A.I.F', 'MACIF', 'MATMUT'].map((word) => plannedRule('insurance', 'housing', word)),
     // Décisions plutôt que classements : rien à demander à Gemini sur un retrait ou un Lydia.
     ...keywords(FALLBACK, ['RETRAIT DAB', 'LYDIA']),
   ],
