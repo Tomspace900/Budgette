@@ -338,7 +338,12 @@ export function isValidRule(r: Omit<Rule, 'id'>): boolean {
   return !!r.contains?.trim() || r.merchant !== undefined || r.mcc !== undefined || r.account !== undefined
 }
 
-function matchesRule(t: Transaction, r: Rule): boolean {
+/** Vrai quand toutes les conditions de la règle sont remplies par l'opération. */
+export function ruleMatches(t: Transaction, r: Omit<Rule, 'id'>): boolean {
+  return matchesRule(t, r)
+}
+
+function matchesRule(t: Transaction, r: Omit<Rule, 'id'>): boolean {
   if (!isValidRule(r)) return false
   if (r.amount !== undefined && r.amount !== t.amount) return false
   if (r.account !== undefined && r.account !== t.account) return false
@@ -372,6 +377,14 @@ export function rulesInOrder(rules: Rule[]): Rule[] {
     ordered.set(rules, list)
   }
   return list
+}
+
+/** Condition principale d'une règle, telle qu'on la lit ; montant et compte s'affichent à part. */
+export function ruleCondition(rule: Omit<Rule, 'id'>, accounts: readonly Account[] = []): string {
+  if (rule.merchant !== undefined) return `Marchand « ${rule.merchant} »`
+  if (rule.mcc) return `Code marchand ${rule.mcc.join(', ')}`
+  if (rule.contains?.trim()) return `« ${rule.contains} »`
+  return rule.account !== undefined ? accountOf(rule.account, accounts).name : 'Sans condition'
 }
 
 /** Genre d'une règle, d'après ses conditions : « Libellé et montant », « Marchand mémorisé »… */

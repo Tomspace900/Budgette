@@ -1,37 +1,17 @@
-import { CalendarClock, Landmark, Plus, Trash2, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import { useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
-import { CategoryPicker } from '@/components/CategoryPicker'
-import { inputClass, MoneyInput } from '@/components/MoneyInput'
-import { Panel } from '@/components/Panel'
-import { Picker } from '@/components/Picker'
+import { inputClass } from '@/components/MoneyInput'
 import { Button } from '@/components/ui/button'
-import { type Account, accountOf, knownAccounts } from '@/domain/accounts'
+import { accountOf } from '@/domain/accounts'
 import { normalize } from '@/domain/search'
-import { FALLBACK, groupRules, isValidRule, natureOf, NOT_PLANNED, type Rule, ruleKind } from '@/domain/settings'
+import { groupRules, type Rule, ruleCondition, ruleKind } from '@/domain/settings'
 import { cn } from '@/lib/utils'
-import { useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { Field, ListRow, Section } from './parts'
-
-const plannedIcon = <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-const accountIcon = <Landmark className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-
-/** Condition principale d'une règle, telle qu'on la lit dans la liste ; montant et compte à part. */
-function conditionOf(rule: Rule, accounts: Account[]): string {
-  if (rule.merchant !== undefined) return `Marchand « ${rule.merchant} »`
-  if (rule.mcc) return `Code marchand ${rule.mcc.join(', ')}`
-  if (rule.contains?.trim()) return `« ${rule.contains} »`
-  return rule.account !== undefined ? accountOf(rule.account, accounts).name : 'Sans condition'
-}
-
-/** Comptes connus, réglages et opérations confondus. */
-function useAccounts(): Account[] {
-  const stored = useSettings((s) => s.accounts)
-  const transactions = useLedger((s) => s.transactions)
-  return useMemo(() => knownAccounts(stored, transactions), [stored, transactions])
-}
+import { ListRow, Section } from './parts'
+import { RulePanel } from './RulePanel'
+import { useAccounts } from './useAccounts'
 
 export function RulesTab() {
   const settings = useSettings()
@@ -53,7 +33,7 @@ export function RulesTab() {
   const words = normalize(filter).split(/\s+/).filter(Boolean)
   const visible = settings.rules.filter((rule) => {
     const text = normalize(
-      [conditionOf(rule, accounts), ruleKind(rule), category(rule.categoryId)?.name, plannedName(rule), accountName(rule)]
+      [ruleCondition(rule, accounts), ruleKind(rule), category(rule.categoryId)?.name, plannedName(rule), accountName(rule)]
         .filter(Boolean)
         .join(' '),
     )
@@ -95,7 +75,7 @@ export function RulesTab() {
                   <ListRow
                     key={rule.id}
                     icon={<CategoryIcon category={target} className="size-4" />}
-                    label={conditionOf(rule, accounts)}
+                    label={ruleCondition(rule, accounts)}
                     detail={[accountName(rule), plannedName(rule)].filter(Boolean).join(' · ') || undefined}
                     trailing={rule.amount !== undefined ? <Amount cents={rule.amount} sign tone="muted" className="text-xs" /> : undefined}
                     onClick={() => openEdit(rule)}
@@ -107,13 +87,7 @@ export function RulesTab() {
         )
       })}
 
-      <Panel
-        open={open}
-        onClose={() => setOpen(false)}
-        title={edit?.rule ? conditionOf(edit.rule, accounts) : 'Nouvelle règle'}
-      >
-        {edit && <RuleForm key={edit.rule?.id ?? 'new'} rule={edit.rule} accounts={accounts} onDone={() => setOpen(false)} />}
-      </Panel>
+      <RulePanel open={open} rule={edit?.rule ?? null} onClose={() => setOpen(false)} />
     </div>
   )
 }
@@ -168,130 +142,5 @@ function OwnerNames() {
         </Button>
       </form>
     </Section>
-  )
-}
-
-type AmountMode = 'any' | 'debit' | 'credit'
-const ANY_ACCOUNT = ''
-
-function RuleForm({ rule, accounts, onDone }: { rule: Rule | null; accounts: Account[]; onDone: () => void }) {
-  const settings = useSettings()
-  const [contains, setContains] = useState(rule?.contains ?? '')
-  const [amountMode, setAmountMode] = useState<AmountMode>(
-    rule?.amount === undefined ? 'any' : rule.amount < 0 ? 'debit' : 'credit',
-  )
-  const [amount, setAmount] = useState(Math.abs(rule?.amount ?? 0))
-  const [account, setAccount] = useState(rule?.account ?? ANY_ACCOUNT)
-  const [categoryId, setCategoryId] = useState(
-    rule?.categoryId ?? settings.categories.find((c) => natureOf(c.id, settings) === 'expense')?.id ?? FALLBACK,
-  )
-  const [plannedId, setPlannedId] = useState(rule?.plannedId ?? NOT_PLANNED)
-  // Le marchand mémorisé et le code marchand ne se modifient pas ; le reste, si.
-  const fixed = !!rule?.mcc || rule?.merchant !== undefined
-  const draft: Omit<Rule, 'id'> = {
-    ...(fixed ? { merchant: rule?.merchant, mcc: rule?.mcc } : { contains: contains.trim() || undefined }),
-    amount: amountMode === 'any' ? undefined : amountMode === 'debit' ? -amount : amount,
-    account: account === ANY_ACCOUNT ? undefined : account,
-    categoryId,
-    plannedId: plannedId === NOT_PLANNED ? undefined : plannedId,
-  }
-  const valid = isValidRule(draft) && (amountMode === 'any' || amount > 0)
-  const save = () => {
-    if (!valid) return
-    if (rule) settings.updateRule(rule.id, draft)
-    else settings.addRule(draft)
-    onDone()
-  }
-  return (
-    <form
-      className="space-y-4 p-4"
-      onSubmit={(e) => {
-        e.preventDefault()
-        save()
-      }}
-    >
-      {rule?.merchant !== undefined ? (
-        <Field label="Condition">
-          <p className="text-sm">Le marchand s'appelle exactement « {rule.merchant} »</p>
-        </Field>
-      ) : fixed ? (
-        <Field label="Condition">
-          <p className="text-sm">
-            Code marchand <span className="num">{rule!.mcc!.join(', ')}</span>
-          </p>
-        </Field>
-      ) : (
-        <Field label="Si le libellé contient">
-          <input
-            aria-label="Le libellé contient"
-            value={contains}
-            onChange={(e) => setContains(e.target.value)}
-            placeholder="CARREFOUR, SNCF…"
-            className={cn(inputClass, 'h-10 w-full')}
-          />
-        </Field>
-      )}
-      <Field label="Montant">
-        <div className="flex items-center gap-2">
-          <Picker
-            label="Montant"
-            value={amountMode}
-            onChange={(v) => setAmountMode(v as AmountMode)}
-            className="h-10 min-w-0 flex-1"
-            options={[
-              { value: 'any', label: 'Tous les montants' },
-              { value: 'debit', label: 'Débit de' },
-              { value: 'credit', label: 'Crédit de' },
-            ]}
-          />
-          {amountMode !== 'any' && <MoneyInput label="Montant exact" value={amount} onChange={setAmount} />}
-        </div>
-      </Field>
-      <Field label="Compte">
-        <Picker
-          label="Compte"
-          value={account}
-          onChange={setAccount}
-          className="h-10 w-full"
-          options={[
-            { value: ANY_ACCOUNT, label: 'Tous les comptes', icon: accountIcon },
-            ...accounts.map((a) => ({ value: a.id, label: a.name, icon: accountIcon })),
-          ]}
-        />
-      </Field>
-      <Field label="Alors classer en">
-        <CategoryPicker label="Catégorie" value={categoryId} onChange={setCategoryId} className="h-10 w-full" />
-      </Field>
-      <Field label="Et rattacher à">
-        <Picker
-          label="Dépense prévue"
-          value={plannedId}
-          onChange={setPlannedId}
-          className="h-10 w-full"
-          options={[
-            { value: NOT_PLANNED, label: 'Aucune dépense prévue', icon: plannedIcon },
-            ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
-          ]}
-        />
-      </Field>
-      <div className="flex flex-wrap items-center gap-2 pt-2">
-        <Button type="submit" disabled={!valid}>
-          {rule ? 'Enregistrer' : 'Ajouter'}
-        </Button>
-        {rule && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="ml-auto text-loss"
-            onClick={() => {
-              removeWithUndo('Règle supprimée', () => settings.removeRule(rule.id))
-              onDone()
-            }}
-          >
-            <Trash2 /> Supprimer
-          </Button>
-        )}
-      </div>
-    </form>
   )
 }
