@@ -4,7 +4,7 @@ import type { AccountId, Transaction } from './types'
 export interface LedgerData {
   transactions: Transaction[]
   imports: unknown[]
-  closingBalances: Partial<Record<AccountId, { amount: number; asOf: string }>>
+  closingBalances: Record<AccountId, { amount: number; asOf: string }>
   exceptionalIds: string[]
 }
 
@@ -40,6 +40,7 @@ export function buildBackup(ledger: LedgerData, settings: Settings, now: Date): 
       rules: settings.rules,
       targetHistory: settings.targetHistory,
       ownerNames: settings.ownerNames,
+      accounts: settings.accounts,
       assignments: settings.assignments,
       plannedLinks: settings.plannedLinks,
       smoothing: settings.smoothing,

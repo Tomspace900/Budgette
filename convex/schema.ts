@@ -2,7 +2,11 @@ import { authTables } from '@convex-dev/auth/server'
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
-const account = v.union(v.literal('bourso'), v.literal('livretA'), v.literal('tr'), v.literal('pea'), v.literal('ce'))
+/**
+ * Identifiant de compte. Les premiers imports n'en connaissaient que cinq (`bourso`, `livretA`,
+ * `tr`, `pea`, `ce`), toujours valides ; les comptes découverts depuis sont décrits dans les réglages.
+ */
+const account = v.string()
 export const bank = v.union(v.literal('boursobank'), v.literal('traderepublic'), v.literal('caisseepargne'))
 
 /** Opération normalisée, telle que produite par les parsers de `src/domain`. */
@@ -87,6 +91,18 @@ export const settingsFields = {
   ),
   /** Mes noms, tels que les banques les écrivent : un virement qui en porte un est à moi. */
   ownerNames: v.optional(v.array(v.string())),
+  /** Comptes suivis, au même format que `Account` dans `src/domain/accounts.ts`. */
+  accounts: v.optional(
+    v.array(
+      v.object({
+        id: v.string(),
+        bank,
+        type: v.union(v.literal('current'), v.literal('savings'), v.literal('investment')),
+        name: v.string(),
+        number: v.optional(v.string()),
+      }),
+    ),
+  ),
   projection: v.object({
     annualRate: v.number(),
     years: v.number(),

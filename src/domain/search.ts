@@ -1,4 +1,4 @@
-import { ACCOUNTS } from './accounts'
+import { accountOf } from './accounts'
 import { resolveCategory, type Settings } from './settings'
 import type { Transaction } from './types'
 
@@ -37,7 +37,7 @@ export function searchTransactions(
         [
           t.label,
           t.rawLabel,
-          ACCOUNTS[t.account].name,
+          accountOf(t.account, settings.accounts).name,
           categories.get(resolution.categoryId),
           resolution.plannedId ? planned.get(resolution.plannedId) : '',
         ].join(' '),

@@ -1,25 +1,34 @@
+import { type Account, accountOf } from './accounts'
 import { BOURSO_INTERNAL_PARENTS } from './parsers/bourso'
 import { TR_INTERNAL_TYPES } from './parsers/tradeRepublic'
-import type { Flow, Transaction } from './types'
+import type { Bank, Flow, Transaction } from './types'
 
 /** Écart maximal entre l'émission d'un virement et sa réception sur un autre de mes comptes. */
 const PAIRING_WINDOW_DAYS = 3
 
 /**
- * Requalifie les flux à partir de l'ensemble des opérations connues et de mes noms (Réglages) :
- * - tout mouvement du Livret A retrouve son miroir sur le compte courant, même quand
- *   Bourso le range ailleurs (« Loyer septembre » classé en revenu immobilier) ;
- * - un virement Trade Republic depuis ou vers un de mes IBAN connus est interne ;
+ * Requalifie les flux à partir de l'ensemble des opérations connues, de mes noms et de mes comptes
+ * (Réglages) :
+ * - tout mouvement d'un livret retrouve son miroir sur un compte courant de la même banque, le
+ *   même jour, même quand la banque le range ailleurs (« Loyer septembre » classé en revenu
+ *   immobilier) ; à défaut, il est prouvé à moi pour l'appariement ci-dessous : un livret
+ *   n'échange qu'avec un compte de son titulaire ;
+ * - un virement depuis ou vers un de mes IBAN connus (Trade Republic les donne) est interne ;
  * - un virement dont le libellé porte un de mes noms est interne, miroir retrouvé ou non : tous
  *   mes comptes sont suivis, et le montant varie parfois d'un côté à l'autre (virement arrondi
  *   pour couvrir des prélèvements) ;
  * - un virement retrouve son miroir (montant opposé, autre compte, 3 jours d'écart au plus) dès
- *   qu'un des deux côtés est prouvé à moi (mon nom, l'IBAN, ou « Mouvements internes » chez
- *   Bourso) : les deux deviennent internes.
+ *   qu'un des deux côtés est prouvé à moi (mon nom, l'IBAN, un livret, ou « Mouvements internes »
+ *   chez Bourso) : les deux deviennent internes, sauf le côté livret, qui reste de l'épargne.
  * Fonction pure et idempotente, appliquée à chaque lecture des opérations (`convex/flows.ts`) :
  * les flux enregistrés à l'import ne comptent pas.
  */
-export function reconcile(transactions: Transaction[], ownerNames: string[] = []): Transaction[] {
+export function reconcile(
+  transactions: Transaction[],
+  ownerNames: string[] = [],
+  accounts: Account[] = [],
+): Transaction[] {
+  const account = (t: Transaction) => accountOf(t.account, accounts)
   const ownNumbers = new Set(
     transactions.flatMap((t) => (t.accountNumber ? [t.accountNumber] : [])),
   )
@@ -32,12 +41,12 @@ export function reconcile(transactions: Transaction[], ownerNames: string[] = []
     return names.some((name) => name.every((w) => words.has(w)))
   }
 
-  // Virements internes d'après la banque (IBAN chez TR, catégorie chez Bourso) : à moi, mais
-  // leur miroir sur un autre compte reste à trouver.
+  // Virements internes d'après la banque (IBAN chez TR, catégorie chez Bourso) ou d'après le
+  // compte (un livret) : à moi, mais leur miroir sur un autre compte reste à trouver.
   const ownTransfer = new Set<string>()
   const result = transactions.map((t): Transaction => {
     const { pairedWith: _, ...rest } = t
-    const flow = baseFlow(t, fromOwnAccount(t), isMine(t))
+    const flow = baseFlow(t, account(t).bank, fromOwnAccount(t), isMine(t))
     if (flow === 'internal' && t.kind === 'transfer' && !TR_INTERNAL_TYPES.includes(t.bankType ?? '')) {
       ownTransfer.add(t.id)
     }
@@ -45,11 +54,13 @@ export function reconcile(transactions: Transaction[], ownerNames: string[] = []
   })
 
   const used = new Set<string>()
+  const isSavings = (t: Transaction) => account(t).type === 'savings'
   for (const t of result) {
-    if (t.account !== 'livretA') continue
+    if (!isSavings(t)) continue
     const mirror = result.find(
       (m) =>
-        m.account === 'bourso' &&
+        account(m).bank === account(t).bank &&
+        account(m).type === 'current' &&
         !used.has(m.id) &&
         m.amount === -t.amount &&
         m.bookedOn === t.bookedOn &&
@@ -62,6 +73,8 @@ export function reconcile(transactions: Transaction[], ownerNames: string[] = []
     mirror.pairedWith = t.id
     t.pairedWith = mirror.id
   }
+
+  for (const t of result) if (isSavings(t) && t.kind === 'transfer' && !used.has(t.id)) ownTransfer.add(t.id)
 
   const proven = (t: Transaction) => t.flow === 'self' || ownTransfer.has(t.id)
   const candidate = (t: Transaction) =>
@@ -86,22 +99,19 @@ export function reconcile(transactions: Transaction[], ownerNames: string[] = []
     if (!mirror) continue
     used.add(t.id)
     used.add(mirror.id)
-    t.flow = 'internal'
+    if (!isSavings(t)) t.flow = 'internal'
     t.pairedWith = mirror.id
-    mirror.flow = 'internal'
+    if (!isSavings(mirror)) mirror.flow = 'internal'
     mirror.pairedWith = t.id
   }
   for (const t of result) if (t.flow === 'self') t.flow = 'internal'
   return result
 }
 
-function baseFlow(t: Transaction, fromOwnAccount: boolean, mine: boolean): Flow {
-  if (t.account === 'tr' || t.account === 'pea') {
-    if (TR_INTERNAL_TYPES.includes(t.bankType ?? '')) return 'internal'
-    if (t.kind === 'transfer' && fromOwnAccount) return 'internal'
-  } else if (BOURSO_INTERNAL_PARENTS.includes(t.bankParentCategory ?? '')) {
-    return 'internal'
-  }
+function baseFlow(t: Transaction, bank: Bank, fromOwnAccount: boolean, mine: boolean): Flow {
+  if (bank === 'traderepublic' && TR_INTERNAL_TYPES.includes(t.bankType ?? '')) return 'internal'
+  if (bank === 'boursobank' && BOURSO_INTERNAL_PARENTS.includes(t.bankParentCategory ?? '')) return 'internal'
+  if (t.kind === 'transfer' && fromOwnAccount) return 'internal'
   if (t.kind === 'transfer' && mine) return 'self'
   return 'external'
 }

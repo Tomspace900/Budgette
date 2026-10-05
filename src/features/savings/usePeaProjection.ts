@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { accountType } from '@/domain/accounts'
 import { computeMonth } from '@/domain/budget'
 import { shiftMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
@@ -24,9 +25,9 @@ export function usePeaProjection(month: string) {
   const invested = useMemo(
     () =>
       transactions
-        .filter((t) => t.account === 'pea' && t.kind === 'trade')
+        .filter((t) => accountType(t, settings.accounts) === 'investment' && t.kind === 'trade')
         .reduce((s, t) => s - t.amount - (t.fee ?? 0), peaOpening),
-    [transactions, peaOpening],
+    [transactions, peaOpening, settings.accounts],
   )
   const startMonth = shiftMonth(todayIso().slice(0, 7), 1)
   const pending = b.tranches.filter((t) => !t.done)

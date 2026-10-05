@@ -2,6 +2,7 @@ import { Check, TriangleAlert } from 'lucide-react'
 import { useMemo } from 'react'
 import { Amount } from '@/components/Amount'
 import { MoneyInput } from '@/components/MoneyInput'
+import { knownAccounts } from '@/domain/accounts'
 import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
 import { formatEur } from '@/domain/money'
@@ -18,9 +19,15 @@ const HORIZONS = [5, 10, 20]
 
 export function SavingsView({ month }: { month: string }) {
   const transactions = useLedger((s) => s.transactions)
-  const livretBalance = useLedger((s) => s.closingBalances.livretA)
   const closingBalances = useLedger((s) => s.closingBalances)
   const settings = useSettings()
+  // Solde connu des livrets, tous comptes d'épargne confondus.
+  const livretBalance = useMemo(() => {
+    const known = knownAccounts(settings.accounts, transactions).flatMap((a) =>
+      a.type === 'savings' && closingBalances[a.id] ? [closingBalances[a.id].amount] : [],
+    )
+    return known.length > 0 ? { amount: known.reduce((s, x) => s + x, 0) } : undefined
+  }, [settings.accounts, transactions, closingBalances])
   // La projection regarde devant : elle suit le budget en vigueur aujourd'hui, pas celui du
   // dernier mois importé.
   const current = todayIso().slice(0, 7)
@@ -38,8 +45,8 @@ export function SavingsView({ month }: { month: string }) {
   )
 
   const history = useMemo(
-    () => savingsHistory(transactions, closingBalances, peaOpening),
-    [transactions, closingBalances, peaOpening],
+    () => savingsHistory(transactions, closingBalances, peaOpening, settings.accounts),
+    [transactions, closingBalances, peaOpening, settings.accounts],
   )
   const latest = history.at(-1)
   const points = projection(dca, years)

@@ -1,7 +1,7 @@
 # Budgette
 
-Budget personnel global, tous comptes confondus, à partir des relevés BoursoBank, Livret A,
-Trade Republic et Caisse d'Épargne : le compte qui paie ne change rien au budget.
+Budget personnel global, tous comptes confondus, à partir des relevés BoursoBank, Trade Republic
+et Caisse d'Épargne : le compte qui paie ne change rien au budget.
 Front React + Vite, données et authentification sur Convex, hébergement sur Vercel.
 
 ## Développement
@@ -29,6 +29,12 @@ n'existe que sur le serveur de développement.
 Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisées sont envoyées.
 Les flux entre comptes (`src/domain/reconcile.ts`) se recalculent à chaque lecture : une règle de
 rapprochement modifiée s'applique à tout l'historique sans réimport.
+
+Les comptes sont des réglages (`src/domain/accounts.ts`, Réglages → Données) : un relevé décrit
+les siens (banque, numéro, type deviné), l'import les rapproche des comptes connus par leur numéro
+et ajoute les nouveaux. Le type (compte courant, épargne, placement) se corrige dans les réglages.
+Les comptes des premiers imports gardent leurs identifiants (`bourso`, `livretA`, `tr`, `pea`,
+`ce`).
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
 ## Règles du budget
@@ -75,16 +81,16 @@ Catégorie d'une opération, dans l'ordre :
    (catégorie BoursoBank « Salaire fixe » ou « Revenus du travail », ou virement du même payeur
    qu'une opération en Salaire, même classée à la main ou par une règle, d'au moins la moitié du
    plus petit de ses salaires), Intérêts (intérêts
-   et Saveback), Investissement (PEA, ordres), Épargne (Livret A) ;
+   et Saveback), Investissement (compte de placement, ordres), Épargne (livret) ;
 3. la première **règle** qui correspond (marchand mémorisé, ou libellé qui contient un texte) ;
 4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
    d'argent (la catégorie de revenu de ce nom, à défaut « Divers »).
 
 **Virement interne.** Un mouvement entre mes comptes est neutre. Il est reconnu :
 
-- entre le Livret A et le compte courant BoursoBank, au même montant le même jour (ou par la
-  catégorie « Mouvements internes » de Bourso) ;
-- chez Trade Republic, quand l'IBAN de la contrepartie est un de mes comptes connus ;
+- entre un livret et un compte courant de la même banque, au même montant le même jour (ou par
+  la catégorie « Mouvements internes » de Bourso) ;
+- quand l'IBAN de la contrepartie (Trade Republic le donne) est un de mes comptes connus ;
 - quand son libellé porte un de **mes noms** (Réglages → Règles), miroir retrouvé ou non : tous
   mes comptes sont suivis, de l'argent à mon nom n'est ni une dépense ni un revenu, et le montant
   d'un virement peut différer de ce qu'il finance (un montant rond envoyé pour couvrir des
@@ -93,8 +99,9 @@ Catégorie d'une opération, dans l'ordre :
   requalifie aussitôt toutes les opérations ;
 - entre deux comptes de banques différentes, quand un virement sans nom retrouve son miroir
   (même montant au centime, de signe opposé, sur un autre compte, 3 jours d'écart au plus) et que
-  l'autre côté est prouvé à moi : par mon nom, l'IBAN, ou la catégorie « Mouvements internes » de
-  Bourso.
+  l'autre côté est prouvé à moi : par mon nom, l'IBAN, la catégorie « Mouvements internes » de
+  Bourso, ou parce que c'est un livret (un livret n'échange qu'avec un compte de son titulaire).
+  Le côté livret reste de l'épargne.
 
 Ce qu'un virement interne finance (un prêt prélevé sur l'autre compte) compte au moment du
 prélèvement, dans sa catégorie.
@@ -178,9 +185,10 @@ salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + bu
 ### Ce que les comptes déterminent encore
 
 Le classement et la marge ne dépendent que de la nature de la catégorie ; seules les lignes
-« Épargne Livret A » et « Investissement (PEA) » suivent leur compte. Ailleurs, le compte sert à
-**proposer** une catégorie (Livret A → Épargne, PEA → Investissement, virement rapproché →
-Virement interne), qu'un choix manuel remplace.
+« Épargne Livret A » et « Investissement (PEA) » suivent le **type** de leur compte (tous les
+livrets, tous les placements). Ailleurs, le type sert à **proposer** une catégorie (livret →
+Épargne, placement → Investissement, virement rapproché → Virement interne), qu'un choix manuel
+remplace.
 
 ## Données personnelles
 

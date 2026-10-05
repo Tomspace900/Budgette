@@ -1,4 +1,4 @@
-import { ACCOUNTS } from '../accounts'
+import { accountOf } from '../accounts'
 import { computeBase, computeMonth } from '../budget'
 import { formatMonth, shiftMonth } from '../budgetMonth'
 import { natureOf, resolveCategory, type Settings } from '../settings'
@@ -95,7 +95,7 @@ export function buildChatContext(
   // Chaque opération reçoit un numéro, facile à recopier sans erreur pour l'outil de sélection.
   const rows: SelectionRow[] = []
   const row = (t: Transaction) =>
-    [`#${rows.push({ id: t.id, date: t.date, label: t.label, amount: t.amount })}`, `${t.date} ${weekday(t.date)}`, ACCOUNTS[t.account].name, t.label, euros(t.amount), categoryOf(t), hintsOf(t)]
+    [`#${rows.push({ id: t.id, date: t.date, label: t.label, amount: t.amount })}`, `${t.date} ${weekday(t.date)}`, accountOf(t.account, settings.accounts).name, t.label, euros(t.amount), categoryOf(t), hintsOf(t)]
       .join(' | ')
       .replace(/( \| )+$/, '')
 

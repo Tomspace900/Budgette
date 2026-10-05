@@ -35,6 +35,7 @@ export function parseCaisseEpargne(text: string, fileName = ''): ParsedFile {
     throw new Error(`Export Caisse d'Épargne : colonnes manquantes (${missing.join(', ')}).`)
   }
   const accountNumber = /^(\d{5,})_\d{8}_\d{8}/.exec(fileName)?.[1]
+  const account = accountNumber ? `caisseepargne:${accountNumber}` : 'ce'
   const referenceCol = header?.indexOf('Reference') ?? -1
 
   const seen = new Map<string, number>()
@@ -60,7 +61,7 @@ export function parseCaisseEpargne(text: string, fileName = ''): ParsedFile {
 
     return {
       id: `${key}:${rank}`,
-      account: 'ce',
+      account,
       bookedOn,
       date,
       budgetMonth: budgetMonthOf(date, false),
@@ -81,7 +82,10 @@ export function parseCaisseEpargne(text: string, fileName = ''): ParsedFile {
   const dates = transactions.map((t) => t.bookedOn).sort()
   return {
     bank: 'caisseepargne',
-    accounts: transactions.length > 0 ? ['ce'] : [],
+    accounts:
+      transactions.length > 0
+        ? [{ id: account, bank: 'caisseepargne', type: 'current', name: "Caisse d'Épargne", number: accountNumber }]
+        : [],
     transactions,
     from: dates[0] ?? '',
     to: dates[dates.length - 1] ?? '',

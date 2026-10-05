@@ -99,7 +99,7 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
     ),
   }
   return {
-    transactions: withSalaries(reconcile(docs.map(toDomain), stored.ownerNames ?? []), settings),
+    transactions: withSalaries(reconcile(docs.map(toDomain), stored.ownerNames ?? [], stored.accounts ?? []), settings),
     settings,
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
   }

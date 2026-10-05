@@ -1,3 +1,4 @@
+import { type Account, accountType } from './accounts'
 import type { Transaction } from './types'
 
 /**
@@ -110,6 +111,11 @@ export interface Settings {
   smoothing: Record<string, number>
   /** Mes noms, tels que les banques les écrivent : un virement qui en porte un est à moi. */
   ownerNames?: string[]
+  /**
+   * Comptes suivis, découverts à l'import ; absent, ceux des premiers imports (voir `accountOf`).
+   * Leur type décide de l'épargne, des placements et des virements toujours internes.
+   */
+  accounts?: Account[]
   /** Hypothèses de la projection du PEA. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */
@@ -137,7 +143,7 @@ export const OTHER_INCOME = 'otherIncome'
 
 /**
  * Catégories fournies que l'application propose d'elle-même (salaire reconnu, virement rapproché,
- * Livret A, PEA, intérêts). Ce sont des catégories comme les autres : visibles, renommables,
+ * livret, placement, intérêts). Ce sont des catégories comme les autres : visibles, renommables,
  * choisissables, et un choix manuel passe avant la détection.
  */
 export const SALARY = 'salary'
@@ -189,15 +195,16 @@ export function isOtherIncome(t: Transaction, settings: Settings): boolean {
  * Catégorie que l'application propose d'elle-même, ou `undefined`. L'ordre compte : un virement
  * interne reste interne même depuis le PEA.
  */
-function detectedCategory(t: Transaction): string | undefined {
+function detectedCategory(t: Transaction, accounts: Settings['accounts']): string | undefined {
   if (t.flow === 'internal') return INTERNAL
   if (t.isSalary) return SALARY
-  // Les intérêts du Livret A arrivent sans type propre : seul le libellé les distingue. Le
+  const type = accountType(t, accounts)
+  // Les intérêts d'un livret arrivent sans type propre : seul le libellé les distingue. Le
   // Saveback est une prime de Trade Republic : un revenu, comme les intérêts.
-  if (t.kind === 'interest' || (t.account === 'livretA' && /int[ée]r[êe]ts/i.test(t.rawLabel))) return INTEREST
+  if (t.kind === 'interest' || (type === 'savings' && /int[ée]r[êe]ts/i.test(t.rawLabel))) return INTEREST
   if (t.bankType?.includes('SAVEBACK')) return INTEREST
-  if (t.account === 'pea' || t.kind === 'trade') return INVESTMENT
-  if (t.account === 'livretA') return SAVINGS
+  if (type === 'investment' || t.kind === 'trade') return INVESTMENT
+  if (type === 'savings') return SAVINGS
   return undefined
 }
 
@@ -337,7 +344,7 @@ export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categ
 
 /**
  * Catégorie d'une opération : le choix manuel, sinon la catégorie détectée (salaire, virement
- * interne, Livret A, PEA, intérêts), puis la première règle, puis la catégorie de repli. Le
+ * interne, livret, placement, intérêts), puis la première règle, puis la catégorie de repli. Le
  * rattachement à une dépense prévue se résout à part.
  */
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
@@ -347,7 +354,7 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
 
   const manual = settings.assignments[t.id]
   if (usable(manual)) return { categoryId: manual, ...withPlanned, source: 'manual' }
-  const detected = detectedCategory(t)
+  const detected = detectedCategory(t, settings.accounts)
   if (detected && usable(detected)) return { categoryId: detected, source: 'detected' }
   const rule = settings.rules.find((r) => usable(r.categoryId) && matchesRule(t, r))
   if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }

@@ -26,3 +26,24 @@ codée.
   des soldes des comptes, hors gains de marché du PEA. Un écart signalerait un relevé manquant
   ou une opération mal classée. Possible seulement avec un solde connu en début et en fin de
   période pour chaque compte.
+
+## Décidé, pas encore codé : objectifs d'épargne
+
+Les lignes « Épargne Livret A » et « Investissement (PEA) » deviennent des **objectifs
+d'épargne**, réglés par l'utilisateur, au lieu d'être écrites pour un Livret A et un PEA.
+
+- Un objectif regroupe un ou plusieurs comptes de type épargne ou placement (Livret A + LDDS =
+  « Épargne de précaution »), avec une cible mensuelle datée, comme les dépenses prévues. Les
+  cibles `dca` et `livretProvision` actuelles deviennent celles de deux objectifs créés d'après les
+  comptes existants.
+- Le réel d'un objectif est ce qui a été **mis de côté ou investi** : l'argent net entré sur ses
+  comptes. Plus de repérage par libellé (`VIR PEA`, `Savings plan`). Un déplacement d'un objectif
+  à l'autre (Livret A → Bourso → Trade Republic → PEA) se lit −X sur l'un, +X sur l'autre : le
+  total mis de côté ne bouge pas, la marge non plus (l'épargne y compte à sa cible). À vérifier
+  sur les vrais relevés : chaque achat du plan d'investissement est précédé d'un `TRANSFER_IN`
+  vers le PEA.
+- Pas de notion de virement planifié entre comptes : les tranches Livret A → PEA disparaissent
+  (et avec elles leur repérage à 95 % et leurs versements dans la projection). Le matelas
+  d'urgence reste, rapporté au solde des livrets de l'objectif.
+- L'écran Épargne montre une carte par objectif ; la projection porte sur les objectifs de
+  placement.

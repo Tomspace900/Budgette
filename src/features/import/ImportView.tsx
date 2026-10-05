@@ -1,13 +1,12 @@
 import { CircleAlert, Download, FileUp, Save, Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
-import { ACCOUNTS } from '@/domain/accounts'
+import { accountOf, BANK_NAME } from '@/domain/accounts'
 import { exportTransactionsCsv, restoreBackup, saveBackup } from '@/lib/dataActions'
 import { confirm } from '@/store/confirm'
 import { type ImportFailure, type ImportRecord, useLedger } from '@/store/ledger'
+import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
-
-const BANK_NAME = { boursobank: 'BoursoBank', traderepublic: 'Trade Republic', caisseepargne: "Caisse d'Épargne" }
 
 interface ImportViewProps {
   failures: ImportFailure[]
@@ -127,6 +126,7 @@ export function BackupSection() {
 }
 
 function ImportRow({ record }: { record: ImportRecord }) {
+  const accounts = useSettings((s) => s.accounts)
   const check = record.balanceCheck
   return (
     <li className="space-y-1.5 px-4 py-3">
@@ -135,7 +135,7 @@ function ImportRow({ record }: { record: ImportRecord }) {
           {BANK_NAME[record.bank]}
           <span className="font-normal text-muted-foreground">
             {' · '}
-            {record.accounts.map((a) => ACCOUNTS[a].short).join(', ')}
+            {record.accounts.map((a) => accountOf(a, accounts).name).join(', ')}
           </span>
         </p>
         <p className="num shrink-0 text-xs text-muted-foreground">

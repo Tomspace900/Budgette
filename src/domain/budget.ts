@@ -1,3 +1,4 @@
+import { accountType } from './accounts'
 import { shiftMonth } from './budgetMonth'
 import {
   cushionTarget,
@@ -258,12 +259,12 @@ export function computeBase(
   const isGroceries = new Set(groceries)
   const others = daily.filter((t) => !isGroceries.has(t))
 
-  const tr = inMonth.filter((t) => t.account === 'tr')
-  const trades = inMonth.filter((t) => t.account === 'pea' && t.kind === 'trade')
+  const type = (t: Transaction) => accountType(t, settings.accounts)
+  const trades = inMonth.filter((t) => type(t) === 'investment' && t.kind === 'trade')
   const plan = trades.filter((t) => t.note?.startsWith('Savings plan'))
   // Les intérêts du livret sont un autre revenu, pas un versement.
   const livret = inMonth.filter(
-    (t) => t.account === 'livretA' && t.rawLabel !== 'VIR PEA' && transactionNature(t, settings) !== 'income',
+    (t) => type(t) === 'savings' && t.rawLabel !== 'VIR PEA' && transactionNature(t, settings) !== 'income',
   )
 
   const expense = (id: string, name: string, target: number, list: Transaction[]): LineResult => ({
@@ -344,7 +345,7 @@ export function computeBase(
     exceptional: { total: sum(exceptional), transactions: exceptional },
     realSavings: realSavingsOf(sum(salary), otherIncome, planned + spent - sum(exceptional) - sum(smoothedNow)),
     livret: { net: sum(livret), target: targets.livretProvision },
-    saveback: sum(tr.filter((t) => t.bankType?.includes('SAVEBACK'))),
+    saveback: sum(inMonth.filter((t) => t.bankType?.includes('SAVEBACK'))),
     tranches: tranches(transactions, settings),
   }
 }
@@ -368,7 +369,7 @@ function tranches(transactions: Transaction[], settings: Settings): Tranche[] {
     const bought = transactions
       .filter(
         (t) =>
-          t.account === 'pea' &&
+          accountType(t, settings.accounts) === 'investment' &&
           t.kind === 'trade' &&
           t.budgetMonth === month &&
           !t.note?.startsWith('Savings plan'),
