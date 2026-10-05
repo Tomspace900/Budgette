@@ -1,10 +1,11 @@
 import { create } from 'zustand'
-import { assignAccounts } from '@/domain/accounts'
+import { type AccountChoice, assignAccounts, defaultChoices, knownAccounts, proposeAccounts } from '@/domain/accounts'
 import type { LedgerData } from '@/domain/backup'
 import { decodeCsv, parseBankCsv } from '@/domain/parsers'
 import type { AccountId, BalanceCheck, ParsedFile, Transaction } from '@/domain/types'
 import { mutate, reportSyncError } from '@/lib/convex'
 import { api } from '../../convex/_generated/api'
+import { askAccounts } from './accountPrompt'
 import { useSettings } from './settings'
 
 export interface ImportRecord {
@@ -72,8 +73,22 @@ export const useLedger = create<LedgerState>()((set, get) => ({
     for (const file of files) {
       try {
         const parsed = parseBankCsv(decodeCsv(await file.arrayBuffer()), file.name)
-        // Les comptes du relevé retrouvent les comptes connus ; un compte nouveau rejoint les réglages.
-        const assigned = assignAccounts(parsed, useSettings.getState().accounts ?? [], get().transactions)
+        // Les comptes du relevé retrouvent les comptes connus par leur numéro ; les autres se
+        // confirment (compte existant, ou nom et type du compte nouveau) avant l'import.
+        const accounts = useSettings.getState().accounts ?? []
+        const proposals = proposeAccounts(parsed.accounts, accounts, get().transactions)
+        const unsure = proposals.filter((p) => !p.sure)
+        let choices: AccountChoice[] = defaultChoices(proposals.filter((p) => p.sure))
+        if (unsure.length > 0) {
+          const answer = await askAccounts({
+            fileName: file.name,
+            proposals: unsure,
+            known: knownAccounts(accounts, get().transactions),
+          })
+          if (answer === null) continue
+          choices = [...choices, ...answer]
+        }
+        const assigned = assignAccounts(parsed, choices)
         if (assigned.created.length > 0) useSettings.getState().addAccounts(assigned.created)
         const meta = {
           fileName: file.name,

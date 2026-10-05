@@ -20,10 +20,11 @@ lisible), `rawLabel` (libellé brut), `note`, `bankCategory` / `bankParentCatego
 ## 1. BoursoBank — `bourso.ts`
 
 Un export couvre tous les comptes du client. Chacun est décrit par son numéro (`Numéro Compte`) :
-identifiant provisoire `boursobank:<numéro>`, nom tiré de `Libellé Compte`, type « épargne » quand
-ce libellé contient « livret », « LDD » ou « LEP », sinon « compte courant ». L'import le
-rapproche des comptes connus par son numéro (voir `src/domain/accounts.ts`) : les opérations des
-premiers imports restent dans `bourso` et `livretA`.
+identifiant provisoire `boursobank:<numéro>`, nom proposé tiré de `Libellé Compte`, type proposé
+« épargne » quand ce libellé contient « livret », « LDD » ou « LEP », sinon « compte courant ».
+L'import le retrouve parmi les comptes connus par son numéro, sinon demande à quel compte il
+correspond ou son nom et son type (voir `src/domain/accounts.ts`) : les opérations des premiers
+imports restent dans `bourso` et `livretA`.
 
 ### Fichier
 
@@ -121,8 +122,8 @@ le dernier sert, et le Livret A est reconstitué à rebours).
 ## 2. Caisse d'Épargne — `caisseEpargne.ts`
 
 Un export ne couvre **qu'un compte**, décrit par le numéro du nom de fichier
-(`caisseepargne:<numéro>`, ou `ce` sans numéro), de type « compte courant » à corriger dans les
-réglages pour un livret.
+(`caisseepargne:<numéro>`, ou `ce` sans numéro), de type proposé « compte courant », confirmé
+à l'import.
 
 ### Fichier
 
@@ -193,8 +194,8 @@ faux, un salaire versé ici serait reconnu par son payeur s'il l'est déjà aill
 
 ### Numéro de compte et rapprochement
 
-Le numéro est tiré du nom du fichier (`accountNumber`) ; un fichier renommé, sans numéro, retrouve
-le compte Caisse d'Épargne connu s'il n'y en a qu'un de ce type. Le numéro sert aussi au rapprochement : un virement reçu chez Trade Republic dont l'IBAN contient ce
+Le numéro est tiré du nom du fichier (`accountNumber`) ; un fichier renommé, sans numéro, propose
+le compte Caisse d'Épargne connu s'il n'y en a qu'un de ce type, à confirmer à l'import. Le numéro sert aussi au rapprochement : un virement reçu chez Trade Republic dont l'IBAN contient ce
 numéro est interne. Les virements entre BoursoBank et la Caisse d'Épargne n'ont pas d'IBAN de
 contrepartie : un virement dont le libellé porte un de **mes noms** (Réglages → Règles) est
 interne, et il est apparié à son miroir (même montant au centime, signe opposé, 3 jours près)
