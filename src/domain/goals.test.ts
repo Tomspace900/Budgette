@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import type { Account } from './accounts'
+import { computeBase } from './budget'
+import { cushionTarget, DEFAULT_GOALS, DEFAULT_SETTINGS, goalOf, goalTarget, type Settings, type Targets } from './settings'
+import type { Transaction } from './types'
+
+const tx = (id: string, over: Partial<Transaction>): Transaction => ({
+  id,
+  account: 'bourso',
+  bookedOn: '2026-03-10',
+  date: '2026-03-10',
+  budgetMonth: '2026-03',
+  amount: -1000,
+  kind: 'transfer',
+  flow: 'internal',
+  label: 'X',
+  rawLabel: 'VIR X',
+  isSalary: false,
+  ...over,
+})
+
+const targets: Targets = { salary: 300000, envelope: 50000, envelopeGroceries: 30000, dca: 20000, livretProvision: 10000, planned: {} }
+const base: Settings = { ...DEFAULT_SETTINGS, targetHistory: [{ from: '2026-01', targets }] }
+const line = (settings: Settings, list: Transaction[], id: string) =>
+  computeBase(list, '2026-03', settings, new Set()).lines.find((l) => l.id === id)!
+
+describe('objectifs d’épargne', () => {
+  it('les deux objectifs par défaut reprennent les cibles d’avant', () => {
+    expect(goalTarget('dca', targets)).toBe(20000)
+    expect(goalTarget('livret', targets)).toBe(10000)
+    expect(goalTarget('livret', { ...targets, goals: { livret: 15000 } })).toBe(15000)
+    expect(cushionTarget(base, targets)).toBe(300000 - 50000 - 20000 - 10000)
+  })
+
+  it('mesurent ce qui est mis de côté sur les livrets et investi sur les placements', () => {
+    // 1 500 € du Livret A vers le PEA, via le compte courant et Trade Republic : quatre opérations.
+    const move = [
+      tx('livret', { account: 'livretA', amount: -150000 }),
+      tx('bourso-in', { account: 'bourso', amount: 150000 }),
+      tx('tr-out', { account: 'tr', amount: -150000 }),
+      tx('pea-in', { account: 'pea', amount: 150000, bankType: 'TRANSFER_IN' }),
+      tx('achat', { account: 'pea', kind: 'trade', amount: -149900, fee: -100, flow: 'external' }),
+      tx('interets', { account: 'livretA', kind: 'other', rawLabel: 'INTERETS 2025', amount: 900, flow: 'external' }),
+    ]
+    expect(line(base, move, 'livret')).toMatchObject({ name: 'Épargne', actual: -150000, target: 10000 })
+    // L'achat compte, frais compris, qu'il vienne du plan d'investissement ou non.
+    expect(line(base, move, 'dca')).toMatchObject({ name: 'Investissement', actual: 150000, target: 20000 })
+    // La marge compte l'épargne à sa cible : le déplacement n'y change rien.
+    expect(computeBase(move, '2026-03', base, new Set()).cushion.left).toBe(-20000 - 10000)
+  })
+
+  it('un compte rejoint l’objectif qu’il a choisi, sinon le premier de son type', () => {
+    const ldds: Account = { id: 'boursobank:9', bank: 'boursobank', type: 'savings', name: 'LDDS', goal: 'precaution' }
+    const settings: Settings = {
+      ...base,
+      accounts: [ldds],
+      savingsGoals: [...DEFAULT_GOALS, { id: 'precaution', name: 'Précaution', type: 'savings' }],
+    }
+    expect(goalOf('livretA', settings)?.id).toBe('livret')
+    expect(goalOf(ldds.id, settings)?.id).toBe('precaution')
+    expect(goalOf('bourso', settings)).toBeUndefined()
+    const list = [tx('a', { account: 'livretA', amount: 5000 }), tx('b', { account: ldds.id, amount: 7000 })]
+    expect(line(settings, list, 'livret').actual).toBe(5000)
+    expect(line(settings, list, 'precaution').actual).toBe(7000)
+  })
+
+  it('sans objectif de son type, un compte ne compte dans aucun', () => {
+    const settings: Settings = { ...base, savingsGoals: [{ id: 'dca', name: 'Investissement', type: 'investment' }] }
+    expect(goalOf('livretA', settings)).toBeUndefined()
+    expect(computeBase([tx('a', { account: 'livretA', amount: 5000 })], '2026-03', settings, new Set()).lines.map((l) => l.id)).not.toContain('livret')
+  })
+})

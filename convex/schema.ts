@@ -51,6 +51,7 @@ const targetFields = {
   envelopeGroceries: v.number(),
   dca: v.number(),
   livretProvision: v.number(),
+  goals: v.optional(v.record(v.string(), v.number())),
 }
 const ruleFields = {
   id: v.string(),
@@ -91,6 +92,10 @@ export const settingsFields = {
   ),
   /** Mes noms, tels que les banques les écrivent : un virement qui en porte un est à moi. */
   ownerNames: v.optional(v.array(v.string())),
+  /** Objectifs d'épargne, au même format que `SavingsGoal` dans `src/domain/settings.ts`. */
+  savingsGoals: v.optional(
+    v.array(v.object({ id: v.string(), name: v.string(), type: v.union(v.literal('savings'), v.literal('investment')) })),
+  ),
   /** Comptes suivis, au même format que `Account` dans `src/domain/accounts.ts`. */
   accounts: v.optional(
     v.array(
@@ -100,6 +105,7 @@ export const settingsFields = {
         type: v.union(v.literal('current'), v.literal('savings'), v.literal('investment')),
         name: v.string(),
         number: v.optional(v.string()),
+        goal: v.optional(v.string()),
       }),
     ),
   ),

@@ -1,19 +1,18 @@
-import { Check, TriangleAlert } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { useMemo } from 'react'
 import { Amount } from '@/components/Amount'
 import { MoneyInput } from '@/components/MoneyInput'
 import { knownAccounts } from '@/domain/accounts'
 import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
-import { formatEur } from '@/domain/money'
-import { targetsFor } from '@/domain/settings'
+import { goalOf, goalsOf, goalTarget, targetsFor } from '@/domain/settings'
 import { savingsHistory } from '@/domain/trends'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { ProjectionChart } from './ProjectionChart'
 import { SavingsHistoryChart } from './SavingsHistoryChart'
-import { usePeaProjection } from './usePeaProjection'
+import { useProjection } from './useProjection'
 
 const HORIZONS = [5, 10, 20]
 
@@ -21,21 +20,17 @@ export function SavingsView({ month }: { month: string }) {
   const transactions = useLedger((s) => s.transactions)
   const closingBalances = useLedger((s) => s.closingBalances)
   const settings = useSettings()
-  // Solde connu des livrets, tous comptes d'épargne confondus.
-  const livretBalance = useMemo(() => {
-    const known = knownAccounts(settings.accounts, transactions).flatMap((a) =>
-      a.type === 'savings' && closingBalances[a.id] ? [closingBalances[a.id].amount] : [],
-    )
-    return known.length > 0 ? { amount: known.reduce((s, x) => s + x, 0) } : undefined
-  }, [settings.accounts, transactions, closingBalances])
   // La projection regarde devant : elle suit le budget en vigueur aujourd'hui, pas celui du
   // dernier mois importé.
   const current = todayIso().slice(0, 7)
   const targets = targetsFor(settings, current > month ? current : month)
   const { annualRate, years, peaValue, peaOpening = 0 } = settings.projection
+  const goals = goalsOf(settings)
+  const savingsGoals = goals.filter((g) => g.type === 'savings')
+  const investmentGoals = goals.filter((g) => g.type === 'investment')
 
-  const { b, invested, pending, startMonth, projection } = usePeaProjection(month)
-  const dca = targets.dca
+  const { invested, projection } = useProjection()
+  const monthly = investmentGoals.reduce((s, g) => s + goalTarget(g.id, targets), 0)
   const saveback = useMemo(
     () =>
       transactions
@@ -44,18 +39,36 @@ export function SavingsView({ month }: { month: string }) {
     [transactions],
   )
 
+  // Solde connu des livrets, par objectif : la somme des derniers soldes de leurs comptes.
+  const balances = useMemo(() => {
+    const byGoal = new Map<string, number>()
+    for (const a of knownAccounts(settings.accounts, transactions)) {
+      const goal = goalOf(a.id, settings)
+      if (a.type !== 'savings' || !goal || !closingBalances[a.id]) continue
+      byGoal.set(goal.id, (byGoal.get(goal.id) ?? 0) + closingBalances[a.id].amount)
+    }
+    return byGoal
+  }, [settings, transactions, closingBalances])
+  const livretBalance = balances.size > 0 ? [...balances.values()].reduce((s, x) => s + x, 0) : null
+  // Investi par objectif de placement, quand il y en a plusieurs.
+  const investedByGoal = useMemo(() => {
+    const byGoal = new Map<string, number>()
+    for (const t of transactions) {
+      const goal = goalOf(t.account, settings)
+      if (goal?.type !== 'investment' || t.kind !== 'trade') continue
+      byGoal.set(goal.id, (byGoal.get(goal.id) ?? 0) - t.amount - (t.fee ?? 0))
+    }
+    return byGoal
+  }, [transactions, settings])
+
   const history = useMemo(
     () => savingsHistory(transactions, closingBalances, peaOpening, settings.accounts),
     [transactions, closingBalances, peaOpening, settings.accounts],
   )
   const latest = history.at(-1)
-  const points = projection(dca, years)
+  const points = projection(monthly, years)
   const end = points.at(-1)!
-  const long = projection(dca, 20)
-
-  const livretAfter = livretBalance
-    ? livretBalance.amount - pending.reduce((s, t) => s + t.amount, 0)
-    : null
+  const long = projection(monthly, 20)
 
   return (
     <div className="space-y-4">
@@ -66,8 +79,36 @@ export function SavingsView({ month }: { month: string }) {
         </Card>
       )}
 
+      <Card title="Livrets">
+        {livretBalance !== null ? (
+          <>
+            <Amount cents={livretBalance} className="block text-3xl font-medium" />
+            {savingsGoals.length > 1 &&
+              savingsGoals.map((g) => (
+                <Row key={g.id} label={g.name}>
+                  <Amount cents={balances.get(g.id) ?? 0} />
+                </Row>
+              ))}
+            <Row label="Disponible au-dessus du matelas">
+              <Amount cents={livretBalance - settings.livretFloor} className={cn(livretBalance < settings.livretFloor && 'text-warn')} />
+            </Row>
+            {livretBalance < settings.livretFloor && (
+              <p className="flex items-start gap-2 text-xs text-warn">
+                <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+                Le matelas d'urgence est entamé.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Aucun solde de livret connu.</p>
+        )}
+        <Row label="Matelas d'urgence">
+          <MoneyInput label="Matelas d'urgence" value={settings.livretFloor} onChange={settings.setLivretFloor} />
+        </Row>
+      </Card>
+
       <Card
-        title="Projection du PEA"
+        title="Projection des placements"
         caption={`Valeur estimée en ${formatMonth(end.month).toLowerCase()}`}
       >
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
@@ -130,10 +171,10 @@ export function SavingsView({ month }: { month: string }) {
             </div>
           </div>
           <div className="text-xs text-muted-foreground">
-            Valeur actuelle du PEA
+            Valeur actuelle des placements
             <span className="mt-1.5 flex items-center gap-2">
               <MoneyInput
-                label="Valeur actuelle du PEA"
+                label="Valeur actuelle des placements"
                 value={peaValue ?? invested}
                 onChange={(v) => settings.setProjection({ peaValue: v })}
               />
@@ -183,74 +224,29 @@ export function SavingsView({ month }: { month: string }) {
         </table>
       </Card>
 
-      <div>
-        <Card
-          title="Livret A et tranches"
-          caption={`Matelas d'urgence sanctuarisé : ${formatEur(settings.livretFloor)}`}
-        >
-          {livretBalance && livretAfter !== null ? (
-            <>
-              <Amount cents={livretBalance.amount} className="block text-3xl font-medium" />
-              <Row label="Disponible au-dessus du matelas">
-                <Amount cents={livretBalance.amount - settings.livretFloor} />
-              </Row>
-              <Row label="Solde après les tranches restantes">
-                <Amount
-                  cents={livretAfter}
-                  className={livretAfter < settings.livretFloor ? 'text-warn' : ''}
-                />
-              </Row>
-              {livretAfter < settings.livretFloor && (
-                <p className="flex items-start gap-2 text-xs text-warn">
-                  <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-                  Il manque {formatEur(settings.livretFloor - livretAfter)} pour finir les tranches
-                  sans entamer le matelas, hors provisions à venir.
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Importez un export du Livret A pour suivre son solde.
-            </p>
-          )}
-          <ol className="divide-y border-t">
-            {b.tranches.map((t) => (
-              <li key={t.label} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      'num grid size-6 place-items-center rounded-md border text-[10px]',
-                      t.done ? 'border-gain/40 text-gain' : 'text-muted-foreground',
-                    )}
-                  >
-                    {t.done ? <Check className="size-3" aria-hidden /> : t.label}
-                  </span>
-                  {formatMonth(t.month)}
-                </span>
-                <span className="flex items-center gap-3">
-                  <span className={cn('text-xs', t.done ? 'text-gain' : 'text-muted-foreground')}>
-                    {t.done ? 'Faite' : t.month < startMonth ? 'En retard' : 'À venir'}
-                  </span>
-                  <Amount cents={t.amount} tone={t.done ? 'muted' : 'plain'} />
-                </span>
-              </li>
-            ))}
-          </ol>
-          <Row label="Versé sur le PEA avant le premier relevé">
-            <MoneyInput
-              label="Versé sur le PEA avant le premier relevé"
-              value={peaOpening}
-              onChange={(v) => settings.setProjection({ peaOpening: v })}
-            />
-          </Row>
-          <Row label="Total investi sur le PEA">
-            <Amount cents={invested} />
-          </Row>
+      <Card title="Investi">
+        {investmentGoals.length > 1 &&
+          investmentGoals.map((g) => (
+            <Row key={g.id} label={g.name}>
+              <Amount cents={investedByGoal.get(g.id) ?? 0} />
+            </Row>
+          ))}
+        <Row label="Investi avant le premier relevé">
+          <MoneyInput
+            label="Investi avant le premier relevé"
+            value={peaOpening}
+            onChange={(v) => settings.setProjection({ peaOpening: v })}
+          />
+        </Row>
+        <Row label="Total investi">
+          <Amount cents={invested} />
+        </Row>
+        {saveback !== 0 && (
           <Row label="Saveback cumulé">
             <Amount cents={saveback} />
           </Row>
-        </Card>
-      </div>
+        )}
+      </Card>
     </div>
   )
 }

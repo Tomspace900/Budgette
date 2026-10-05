@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarDays, Trash2 } from 'lucide-react'
+import { CalendarClock, CalendarDays, PiggyBank, Trash2, TrendingUp } from 'lucide-react'
 import { useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
@@ -8,8 +8,17 @@ import { Button } from '@/components/ui/button'
 import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import { monthsOf } from '@/domain/months'
 import { todayIso } from '@/domain/pace'
-import { cushionTarget, monthlyShare, type PlannedExpense, type Targets, targetsFor } from '@/domain/settings'
-import { usePeaProjection } from '@/features/savings/usePeaProjection'
+import {
+  cushionTarget,
+  goalsOf,
+  goalTarget,
+  monthlyShare,
+  type PlannedExpense,
+  type SavingsGoal,
+  type Targets,
+  targetsFor,
+} from '@/domain/settings'
+import { useProjection } from '@/features/savings/useProjection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
@@ -25,10 +34,11 @@ function budgetMonths(dataMonths: string[], current: string): string[] {
 }
 
 type PlannedEdit = { planned: PlannedExpense | null }
+type GoalEdit = { goal: SavingsGoal | null }
 
 /**
  * Le budget du mois, lu comme une soustraction : du salaire à la marge. Une modification
- * s'enregistre aussitôt, à partir du mois choisi ; son effet sur la marge et le PEA s'affiche
+ * s'enregistre aussitôt, à partir du mois choisi ; son effet sur la marge et les placements s'affiche
  * sous la soustraction.
  */
 export function BudgetTab() {
@@ -52,6 +62,13 @@ export function BudgetTab() {
     setEdit(value)
     setEditOpen(true)
   }
+  const [goalEdit, setGoalEdit] = useState<GoalEdit | null>(null)
+  const [goalOpen, setGoalOpen] = useState(false)
+  const openGoal = (value: GoalEdit) => {
+    setGoalEdit(value)
+    setGoalOpen(true)
+  }
+  const goals = goalsOf(settings)
 
   return (
     <div className="space-y-4">
@@ -126,40 +143,65 @@ export function BudgetTab() {
         <Step sign="−" label="Hors courses">
           <MoneyInput label="Hors courses" value={outings} onChange={(v) => setTarget((t) => ({ ...t, envelope: groceries + v }))} />
         </Step>
-        <Step sign="−" label="Investissement (PEA)">
-          <MoneyInput label="Investissement (PEA)" value={targets.dca} onChange={(v) => setTarget((t) => ({ ...t, dca: v }))} />
-        </Step>
-        <Step sign="−" label="Épargne Livret A">
-          <MoneyInput
-            label="Épargne Livret A"
-            value={targets.livretProvision}
-            onChange={(v) => setTarget((t) => ({ ...t, livretProvision: v }))}
-          />
-        </Step>
+        <div>
+          <Step sign="−" label="Objectifs d'épargne">
+            <Amount cents={goals.reduce((s, g) => s + goalTarget(g.id, targets), 0)} className="pr-3 text-sm" />
+          </Step>
+          <ul className="pb-1 pl-6 sm:pl-9">
+            {goals.map((goal) => (
+              <li key={goal.id} className="flex items-center gap-2 pr-3">
+                <button
+                  type="button"
+                  onClick={() => openGoal({ goal })}
+                  className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-sm transition-colors enabled:hover:bg-accent"
+                >
+                  {goal.type === 'investment' ? (
+                    <TrendingUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  ) : (
+                    <PiggyBank className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
+                  <span className="min-w-0 truncate">{goal.name}</span>
+                </button>
+                <MoneyInput
+                  value={goalTarget(goal.id, targets)}
+                  onChange={(v) => setTarget((t) => ({ ...t, goals: { ...t.goals, [goal.id]: v } }))}
+                  label={`Montant prévu pour ${goal.name}`}
+                />
+              </li>
+            ))}
+            <li className="-ml-1">
+              <AddRow label="Nouvel objectif d'épargne" onClick={() => openGoal({ goal: null })} />
+            </li>
+          </ul>
+        </div>
         <Step sign="=" label="Marge" strong>
           <Amount cents={cushion} className={cn('pr-3 text-sm font-medium', cushion < 0 ? 'text-loss' : 'text-gain')} />
         </Step>
       </Section>
 
-      <BudgetEffect month={month} targets={targets} />
+      <BudgetEffect targets={targets} />
 
       <PlannedPanel edit={edit} open={editOpen} month={month} onClose={() => setEditOpen(false)} />
+      <GoalPanel edit={goalEdit} open={goalOpen} month={month} onClose={() => setGoalOpen(false)} />
     </div>
   )
 }
 
-/** Ce que le budget du mois donne sur un an et pour le PEA. */
-function BudgetEffect({ month, targets }: { month: string; targets: Targets }) {
+/** Ce que le budget du mois donne sur un an et pour les placements. */
+function BudgetEffect({ targets }: { targets: Targets }) {
   const settings = useSettings()
   const years = settings.projection.years
-  const { projection } = usePeaProjection(month)
+  const { projection } = useProjection()
   const cushion = cushionTarget(settings, targets)
+  const invested = goalsOf(settings)
+    .filter((g) => g.type === 'investment')
+    .reduce((s, g) => s + goalTarget(g.id, targets), 0)
   return (
     <section aria-label="Effet du budget" className="space-y-2.5 rounded-xl border bg-card px-4 py-3">
       <dl className="space-y-1 text-xs">
         <Delta label="Marge mensuelle" value={cushion} />
         <Delta label="Marge sur un an" value={cushion * 12} />
-        <Delta label={`PEA dans ${years} ans`} value={projection(targets.dca, years).at(-1)!.value} />
+        <Delta label={`Placements dans ${years} ans`} value={projection(invested, years).at(-1)!.value} />
       </dl>
       {cushion < 0 && (
         <p className="text-xs text-loss">
@@ -307,5 +349,96 @@ function Step({
       <span className={cn('min-w-0 flex-1', strong && 'font-medium')}>{label}</span>
       {children}
     </div>
+  )
+}
+
+/** Création ou modification d'un objectif d'épargne. */
+function GoalPanel({ edit, open, month, onClose }: { edit: GoalEdit | null; open: boolean; month: string; onClose: () => void }) {
+  const goal = edit?.goal ?? null
+  return (
+    <Panel open={open} onClose={onClose} title={goal ? goal.name : "Nouvel objectif d'épargne"}>
+      {edit && <GoalForm key={goal?.id ?? 'new'} goal={goal} month={month} onDone={onClose} />}
+    </Panel>
+  )
+}
+
+function GoalForm({ goal, month, onDone }: { goal: SavingsGoal | null; month: string; onDone: () => void }) {
+  const settings = useSettings()
+  const [name, setName] = useState(goal?.name ?? '')
+  const [type, setType] = useState<SavingsGoal['type']>(goal?.type ?? 'savings')
+  const [amount, setAmount] = useState(0)
+  const valid = name.trim() !== ''
+  const save = () => {
+    if (!valid) return
+    if (goal) settings.updateGoal(goal.id, { name: name.trim() })
+    else {
+      const id = settings.addGoal(name.trim(), type)
+      if (amount > 0) useSettings.getState().setTargets(month, (t) => ({ ...t, goals: { ...t.goals, [id]: amount } }))
+    }
+    onDone()
+  }
+  return (
+    <form
+      className="space-y-4 p-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save()
+      }}
+    >
+      <Field label="Nom">
+        <input
+          aria-label="Nom de l'objectif"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Épargne de précaution, PEA…"
+          className={cn(inputClass, 'h-10 w-full')}
+        />
+      </Field>
+      {!goal && (
+        <>
+          <Field label="Comptes">
+            <div className="flex gap-2" role="group" aria-label="Comptes">
+              {(
+                [
+                  ['savings', 'Épargne'],
+                  ['investment', 'Placements'],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant={type === value ? 'secondary' : 'ghost'}
+                  aria-pressed={type === value}
+                  onClick={() => setType(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </Field>
+          <Field label={`Montant prévu par mois à partir de ${formatMonth(month).toLowerCase()}`}>
+            <MoneyInput value={amount} onChange={setAmount} label="Montant prévu" />
+          </Field>
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-2 pt-2">
+        <Button type="submit" disabled={!valid}>
+          {goal ? 'Enregistrer' : 'Ajouter'}
+        </Button>
+        {goal && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="ml-auto text-loss"
+            onClick={() => {
+              removeWithUndo(`« ${goal.name} » supprimé`, () => settings.removeGoal(goal.id))
+              onDone()
+            }}
+          >
+            <Trash2 /> Supprimer
+          </Button>
+        )}
+      </div>
+    </form>
   )
 }

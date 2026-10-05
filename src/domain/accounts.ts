@@ -16,6 +16,8 @@ export interface Account {
   name: string
   /** Numéro tel que l'export le donne : retrouve le compte d'un import à l'autre. */
   number?: string
+  /** Objectif d'épargne choisi (compte d'épargne ou de placement) ; absent, le premier de son type. */
+  goal?: string
 }
 
 export const BANK_NAME: Record<Bank, string> = {

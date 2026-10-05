@@ -8,7 +8,7 @@ const PAD = { top: 20, right: 12, bottom: 22, left: 12 }
 /** Largeur du libellé « Aujourd'hui » et de la moitié du repère suivant, en pixels. */
 const TODAY_LABEL_WIDTH = 90
 
-/** Valeur projetée du PEA face aux versements cumulés ; l'écart entre les deux est le gain. */
+/** Valeur projetée des placements face aux versements cumulés ; l'écart entre les deux est le gain. */
 export function ProjectionChart({ points }: { points: ProjectionPoint[] }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -69,7 +69,7 @@ export function ProjectionChart({ points }: { points: ProjectionPoint[] }) {
             width={width}
             height={HEIGHT}
             role="img"
-            aria-label={`Projection du PEA : ${formatEur(end.value)} pour ${formatEur(end.contributed)} versés en ${formatMonth(end.month).toLowerCase()}`}
+            aria-label={`Projection des placements : ${formatEur(end.value)} pour ${formatEur(end.contributed)} versés en ${formatMonth(end.month).toLowerCase()}`}
             className="block touch-none"
             onPointerMove={onMove}
             onPointerDown={onMove}

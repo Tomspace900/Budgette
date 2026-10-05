@@ -123,8 +123,16 @@ Une opération peut en plus être rattachée à une **dépense prévue** (choix 
 | Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
 | Dépenses prévues annuelles | opérations rattachées ; réserve | 1/12 du montant annuel |
 | Budget quotidien | toutes les autres dépenses, ni prévues, ni lissées, ni exceptionnelles ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, avant tout le plaisir (restos, bars, loisirs, culture) | courses + hors courses |
-| Investissement (PEA) | achats du plan d'épargne | versement mensuel |
-| Épargne Livret A | mouvement net du livret, hors tranches vers le PEA et intérêts | provision mensuelle |
+| Objectif d'épargne, livrets | argent net entré sur ses livrets, hors intérêts | montant mensuel |
+| Objectif d'épargne, placements | achats nets sur ses placements, frais compris | montant mensuel |
+
+Un **objectif d'épargne** (Réglages → Budget) a un nom, un type (livrets ou placements) et une
+cible mensuelle datée. Chaque compte d'épargne ou de placement en rejoint un : celui choisi dans
+Réglages → Données → Comptes, sinon le premier de son type ; sans objectif de son type, il ne
+compte dans aucun. Une base vierge en a deux, « Investissement » et « Épargne », qui reprennent
+les cibles d'avant les objectifs. Un déplacement d'un objectif à l'autre (Livret A → compte
+courant → Trade Republic → PEA) se lit en moins sur l'un et en plus sur l'autre : le total mis de
+côté ne bouge pas, la marge non plus.
 
 Une dépense prévue mensuelle est « passée » dès qu'une opération lui est rattachée dans le mois,
 quel que soit son montant. Une dépense prévue **annuelle** (assurance, taxe foncière, Noël) a une
@@ -149,15 +157,15 @@ comptés dans l'épargne réelle.
 
 Les cibles sont datées : une modification vaut à partir d'un mois et ne réécrit pas les
 précédents. Dans Réglages → Budget, une modification s'enregistre aussitôt, à partir du mois
-choisi ; l'effet sur la marge et le PEA s'affiche sous la soustraction.
+choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
 
 ### Marge
 
 - **Cible** : salaire − dépenses prévues mensuelles − 1/12 des annuelles − budget quotidien −
-  Livret A − PEA, toutes cibles.
+  objectifs d'épargne, toutes cibles.
 - **Réelle** : salaire reçu − dépenses prévues mensuelles réelles − 1/12 des annuelles − budget
-  quotidien réel − part du mois des dépenses lissées − cibles Livret A et PEA. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
-  ressent. L'épargne est comptée à sa cible : puiser dans le livret pour dépenser ne regonfle pas
+  quotidien réel − part du mois des dépenses lissées − cibles des objectifs d'épargne. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
+  ressent. L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas
   la marge, la dépense se voit dans le budget quotidien.
 - **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le
   salaire attendu, moins les dépenses prévues mensuelles sans opération et le reste du budget
@@ -173,22 +181,21 @@ salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + bu
 
 - Affichée avec le **taux d'épargne** (épargne réelle / revenus), pour le mois et depuis janvier
   de la même année, avec le total et la liste des exceptionnelles depuis janvier.
-- Les virements vers le Livret A et le PEA n'y figurent pas : ils déplacent de l'argent qui reste
-  à moi.
+- Les virements vers les livrets et les placements n'y figurent pas : ils déplacent de l'argent
+  qui reste à moi.
 
 ### Épargne
 
-- Livret A : solde reconstitué à rebours depuis le dernier solde connu ; un matelas d'urgence
-  sanctuarisé ; des tranches vers le PEA, faites quand le PEA reçoit dans le mois un achat hors
-  plan d'au moins 95 % du montant.
-- PEA : compté à ses versements nets (les relevés ne donnent pas sa valeur), projeté avec le
-  versement mensuel, les tranches restantes et un rendement supposé.
+- Livrets : solde de chacun reconstitué à rebours depuis son dernier solde connu, total et par
+  objectif ; un matelas d'urgence sanctuarisé, signalé quand le solde passe dessous.
+- Placements : comptés à leurs achats nets (les relevés ne donnent pas leur valeur), plus ce qui
+  était investi avant le premier relevé, projetés avec les cibles des objectifs de placement et
+  un rendement supposé.
 
 ### Ce que les comptes déterminent encore
 
-Le classement et la marge ne dépendent que de la nature de la catégorie ; seules les lignes
-« Épargne Livret A » et « Investissement (PEA) » suivent le **type** de leur compte (tous les
-livrets, tous les placements). Ailleurs, le type sert à **proposer** une catégorie (livret →
+Le classement et la marge ne dépendent que de la nature de la catégorie ; seules les lignes des
+objectifs d'épargne suivent leurs comptes. Ailleurs, le type sert à **proposer** une catégorie (livret →
 Épargne, placement → Investissement, virement rapproché → Virement interne), qu'un choix manuel
 remplace.
 

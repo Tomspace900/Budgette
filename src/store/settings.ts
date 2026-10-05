@@ -3,6 +3,8 @@ import type { Account } from '@/domain/accounts'
 import {
   type Category,
   DEFAULT_SETTINGS,
+  goalsOf,
+  type SavingsGoal,
   FALLBACK,
   isRetiredRule,
   missingBuiltinCategories,
@@ -47,9 +49,15 @@ interface SettingsState extends Settings {
   setProjection: (patch: Partial<Settings['projection']>) => void
   setOwnerNames: (names: string[]) => void
   /** Renomme un compte ou change son type ; un compte des premiers imports rejoint les réglages. */
-  updateAccount: (account: Account, patch: Partial<Pick<Account, 'name' | 'type'>>) => void
+  updateAccount: (account: Account, patch: Partial<Pick<Account, 'name' | 'type' | 'goal'>>) => void
   /** Ajoute les comptes découverts par un import. */
   addAccounts: (accounts: Account[]) => void
+  /** Renvoie l'identifiant de l'objectif créé. */
+  addGoal: (name: string, type: SavingsGoal['type']) => string
+  updateGoal: (id: string, patch: Partial<Pick<SavingsGoal, 'name'>>) => void
+  /** Ses comptes rejoignent le premier objectif de leur type ; ses cibles restent dans l'historique. */
+  removeGoal: (id: string) => void
+  setLivretFloor: (amount: number) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -171,6 +179,23 @@ export const useSettings = create<SettingsState>()((set) => ({
             ? accounts.map((a) => (a.id === account.id ? { ...a, ...patch } : a))
             : [...accounts, { ...account, ...patch }],
         })),
+      addGoal: (name, type) => {
+        const id = uid()
+        set((state) => ({ savingsGoals: [...goalsOf(state), { id, name, type }] }))
+        return id
+      },
+      updateGoal: (id, patch) =>
+        set((state) => ({ savingsGoals: goalsOf(state).map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
+      removeGoal: (id) =>
+        set((state) => ({
+          savingsGoals: goalsOf(state).filter((g) => g.id !== id),
+          accounts: state.accounts?.map((a) => {
+            if (a.goal !== id) return a
+            const { goal: _, ...rest } = a
+            return rest
+          }),
+        })),
+      setLivretFloor: (livretFloor) => set({ livretFloor }),
       addAccounts: (added) =>
         set(({ accounts = [] }) => ({
           accounts: [...accounts, ...added.filter((a) => !accounts.some((x) => x.id === a.id))],
@@ -182,9 +207,21 @@ export const useSettings = create<SettingsState>()((set) => ({
 type SyncedSettings = StoredSettings
 
 function syncedPart(state: Settings): SyncedSettings {
-  const { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, ownerNames, accounts, projection } =
+  const { startMonth, livretFloor, tranches, savingsGoals, categories, planned, rules, targetHistory, ownerNames, accounts, projection } =
     state
-  return { startMonth, livretFloor, tranches, categories, planned, rules, targetHistory, ownerNames, accounts, projection }
+  return {
+    startMonth,
+    livretFloor,
+    tranches,
+    savingsGoals,
+    categories,
+    planned,
+    rules,
+    targetHistory,
+    ownerNames,
+    accounts,
+    projection,
+  }
 }
 
 /** État des réglages à un instant donné, pour pouvoir défaire une suppression. */

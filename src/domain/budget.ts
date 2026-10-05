@@ -1,7 +1,9 @@
-import { accountType } from './accounts'
 import { shiftMonth } from './budgetMonth'
 import {
   cushionTarget,
+  goalOf,
+  goalsOf,
+  goalTarget,
   GROCERIES,
   monthlyShare,
   natureOf,
@@ -30,13 +32,6 @@ export interface LineResult {
   yearly?: { annual: number; reserve: number | null }
 }
 
-interface Tranche {
-  label: string
-  month: string
-  amount: number
-  done: boolean
-}
-
 export interface MonthBudget {
   month: string
   /** Mois antérieur au démarrage du suivi budgétaire. */
@@ -53,7 +48,8 @@ export interface MonthBudget {
   }
   /**
    * Marge du budget, tous comptes confondus : le salaire, moins les dépenses prévues et le budget
-   * quotidien réels, moins l'épargne comptée à sa cible. Le compte qui paie n'y change rien.
+   * quotidien réels, moins les objectifs d'épargne comptés à leur cible. Le compte qui paie n'y
+   * change rien.
    */
   cushion: {
     target: number
@@ -88,7 +84,8 @@ export interface MonthBudget {
   exceptional: { total: number; transactions: Transaction[] }
   /**
    * Épargne réelle : tous les revenus moins toutes les dépenses au réel, exceptionnelles
-   * comprises. Les virements vers le Livret A ou le PEA n'y figurent pas : l'argent reste à soi.
+   * comprises. Les virements vers les livrets et les placements n'y figurent pas : l'argent reste
+   * à soi.
    */
   realSavings: {
     salary: number
@@ -109,9 +106,7 @@ export interface MonthBudget {
       exceptional: { total: number; transactions: Transaction[] }
     } | null
   }
-  livret: { net: number; target: number }
   saveback: number
-  tranches: Tranche[]
 }
 
 /** Identifiant de la ligne du budget quotidien. */
@@ -259,13 +254,18 @@ export function computeBase(
   const isGroceries = new Set(groceries)
   const others = daily.filter((t) => !isGroceries.has(t))
 
-  const type = (t: Transaction) => accountType(t, settings.accounts)
-  const trades = inMonth.filter((t) => type(t) === 'investment' && t.kind === 'trade')
-  const plan = trades.filter((t) => t.note?.startsWith('Savings plan'))
-  // Les intérêts du livret sont un autre revenu, pas un versement.
-  const livret = inMonth.filter(
-    (t) => type(t) === 'savings' && t.rawLabel !== 'VIR PEA' && transactionNature(t, settings) !== 'income',
-  )
+  // Objectifs d'épargne : ce qui est entré sur les livrets (hors intérêts, un autre revenu), ou
+  // ce qui a été investi sur les placements (achats nets, frais compris). Un déplacement d'un
+  // objectif à l'autre se lit en moins sur l'un, en plus sur l'autre.
+  const goalLines = goalsOf(settings).map((goal): LineResult => {
+    const list = inMonth.filter(
+      (t) =>
+        goalOf(t.account, settings)?.id === goal.id &&
+        (goal.type === 'investment' ? t.kind === 'trade' : transactionNature(t, settings) !== 'income'),
+    )
+    const actual = goal.type === 'investment' ? list.reduce((s, t) => s - t.amount - (t.fee ?? 0), 0) : sum(list)
+    return { id: goal.id, name: goal.name, group: 'savings', target: goalTarget(goal.id, targets), actual, transactions: list }
+  })
 
   const expense = (id: string, name: string, target: number, list: Transaction[]): LineResult => ({
     id,
@@ -284,12 +284,11 @@ export function computeBase(
     { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
     ...plannedLines,
     expense(DAILY, 'Budget quotidien', targets.envelope, daily),
-    { id: 'dca', name: 'Investissement (PEA)', group: 'savings', target: targets.dca, actual: spentOf(plan), transactions: plan },
-    { id: 'livret', name: 'Épargne Livret A', group: 'savings', target: targets.livretProvision, actual: sum(livret), transactions: livret },
+    ...goalLines,
   ]
 
   // Marge = ce qui reste du salaire une fois les dépenses passées et l'épargne mise de côté.
-  // L'épargne est comptée à sa cible : puiser dans le livret pour dépenser ne regonfle pas la
+  // L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas la
   // marge, la dépense se voit dans le budget quotidien.
   // Une dépense annuelle pèse sur la marge pour son 1/12, chaque mois, même le mois où elle passe.
   const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
@@ -297,8 +296,8 @@ export function computeBase(
   const plannedCharge = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : l.actual), 0)
   const spent = spentOf(daily)
   const smoothed = smoothedCharge(transactions, month, settings)
-  const cushionLeft =
-    sum(salary) - plannedCharge - spent - smoothed.charge - targets.livretProvision - targets.dca
+  const savingsTarget = goalLines.reduce((s, l) => s + l.target, 0)
+  const cushionLeft = sum(salary) - plannedCharge - spent - smoothed.charge - savingsTarget
 
   // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
   // diffère un peu : seules celles qui n'ont rien vu passer restent attendues.
@@ -344,9 +343,7 @@ export function computeBase(
       .sort((a, b) => b.actual - a.actual),
     exceptional: { total: sum(exceptional), transactions: exceptional },
     realSavings: realSavingsOf(sum(salary), otherIncome, planned + spent - sum(exceptional) - sum(smoothedNow)),
-    livret: { net: sum(livret), target: targets.livretProvision },
     saveback: sum(inMonth.filter((t) => t.bankType?.includes('SAVEBACK'))),
-    tranches: tranches(transactions, settings),
   }
 }
 
@@ -361,25 +358,4 @@ function realSavingsOf(salary: number, otherIncome: Transaction[], spent: number
     rate: income > 0 ? net / income : null,
     year: null,
   }
-}
-
-/** Une tranche est faite quand le PEA a reçu un achat hors plan d'épargne de ce montant dans le mois. */
-function tranches(transactions: Transaction[], settings: Settings): Tranche[] {
-  return settings.tranches.months.map((month, i) => {
-    const bought = transactions
-      .filter(
-        (t) =>
-          accountType(t, settings.accounts) === 'investment' &&
-          t.kind === 'trade' &&
-          t.budgetMonth === month &&
-          !t.note?.startsWith('Savings plan'),
-      )
-      .reduce((s, t) => s - t.amount - (t.fee ?? 0), 0)
-    return {
-      label: `T${i + 1}`,
-      month,
-      amount: settings.tranches.amount,
-      done: bought >= settings.tranches.amount * 0.95,
-    }
-  })
 }
