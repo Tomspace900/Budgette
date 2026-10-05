@@ -47,7 +47,9 @@ Deux résultats, qui répondent à deux questions :
 ### Mois d'une opération
 
 Le mois de la date réelle (date d'achat pour une carte). Seule exception : un salaire reçu à
-partir du 25 finance le mois suivant.
+partir du 25 finance le mois suivant. Est un salaire toute opération de catégorie Salaire, quelle
+que soit la façon dont elle l'a reçue (banque, règle ou choix manuel) : un classement modifié
+déplace aussitôt l'opération de mois.
 
 ### Catégorie d'une opération
 
@@ -71,7 +73,8 @@ Catégorie d'une opération, dans l'ordre :
 2. la catégorie **détectée** : Virement interne (mouvement rapproché entre mes comptes, voir
    ci-dessous), Salaire
    (catégorie BoursoBank « Salaire fixe » ou « Revenus du travail », ou virement du même payeur
-   qu'un salaire reconnu d'au moins la moitié du plus petit de ses salaires), Intérêts (intérêts
+   qu'une opération en Salaire, même classée à la main ou par une règle, d'au moins la moitié du
+   plus petit de ses salaires), Intérêts (intérêts
    et Saveback), Investissement (PEA, ordres), Épargne (Livret A) ;
 3. la première **règle** qui correspond (marchand mémorisé, ou libellé qui contient un texte) ;
 4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée

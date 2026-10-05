@@ -12,7 +12,7 @@ import {
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { reconcile } from '../src/domain/reconcile'
-import { withInferredSalaries } from '../src/domain/salary'
+import { withSalaries } from '../src/domain/salary'
 import {
   DEFAULT_SETTINGS,
   fallbackCategory,
@@ -85,21 +85,22 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
     settingsDoc(ctx, userId),
   ])
   const stored = saved ? (({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved) : DEFAULT_SETTINGS
+  const settings: Settings = {
+    ...stored,
+    // Comme dans le navigateur, avant même que les réglages nettoyés soient réenregistrés.
+    rules: stored.rules.filter((rule) => !isRetiredRule(rule)),
+    categories: [...stored.categories, ...missingBuiltinCategories(stored.categories)],
+    assignments: Object.fromEntries(annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
+    plannedLinks: Object.fromEntries(
+      annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
+    ),
+    smoothing: Object.fromEntries(
+      annotations.flatMap((a) => (a.smoothMonths !== undefined ? [[a.txId, a.smoothMonths]] : [])),
+    ),
+  }
   return {
-    transactions: withInferredSalaries(reconcile(docs.map(toDomain), stored.ownerNames ?? [])),
-    settings: {
-      ...stored,
-      // Comme dans le navigateur, avant même que les réglages nettoyés soient réenregistrés.
-      rules: stored.rules.filter((rule) => !isRetiredRule(rule)),
-      categories: [...stored.categories, ...missingBuiltinCategories(stored.categories)],
-      assignments: Object.fromEntries(annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
-      plannedLinks: Object.fromEntries(
-        annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
-      ),
-      smoothing: Object.fromEntries(
-        annotations.flatMap((a) => (a.smoothMonths !== undefined ? [[a.txId, a.smoothMonths]] : [])),
-      ),
-    },
+    transactions: withSalaries(reconcile(docs.map(toDomain), stored.ownerNames ?? []), settings),
+    settings,
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
   }
 }
