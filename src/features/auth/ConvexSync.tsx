@@ -1,7 +1,7 @@
 import { useQuery } from 'convex/react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { withInferredSalaries } from '@/domain/salary'
+import { withSalaries } from '@/domain/salary'
 import { useAi } from '@/store/ai'
 import { Loading } from './AuthGate'
 import { useLedger } from '@/store/ledger'
@@ -21,9 +21,13 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
   const annotations = useQuery(api.annotations.list)
   const settings = useQuery(api.settings.get)
 
+  // Le mois d'un salaire suit sa catégorie : à recalculer dès qu'un classement change.
+  const assignments = useSettings((s) => s.assignments)
+  const rules = useSettings((s) => s.rules)
+  const categories = useSettings((s) => s.categories)
   useEffect(() => {
-    if (transactions) useLedger.setState({ transactions: withInferredSalaries(transactions) })
-  }, [transactions])
+    if (transactions) useLedger.setState({ transactions: withSalaries(transactions, useSettings.getState()) })
+  }, [transactions, assignments, rules, categories])
 
   useEffect(() => {
     if (!meta) return

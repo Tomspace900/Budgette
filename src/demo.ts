@@ -3,6 +3,7 @@
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from '@/domain/fixtures'
 import { parseBankCsv } from '@/domain/parsers'
 import { reconcile } from '@/domain/reconcile'
+import { withSalaries } from '@/domain/salary'
 import { DEFAULT_SETTINGS } from '@/domain/settings'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
@@ -37,9 +38,10 @@ export function loadDemo(): void {
       },
     ],
   })
+  const statements = reconcile(files.flatMap((f) => f.transactions), DEMO_OWNER_NAMES)
   useLedger.setState({
     loaded: true,
-    transactions: reconcile(files.flatMap((f) => f.transactions), DEMO_OWNER_NAMES),
+    transactions: withSalaries(statements, useSettings.getState()),
     imports: files.map((f, i) => ({
       id: `demo-${i}`,
       fileName: `${f.bank}-fictif.csv`,
@@ -53,6 +55,11 @@ export function loadDemo(): void {
       balanceCheck: f.balanceCheck,
     })),
     closingBalances: { bourso: { amount: 149_040, asOf: '2026-03-05' }, livretA: { amount: 525_000, asOf: '2026-03-02' } },
+  })
+  // Comme `ConvexSync` : un classement modifié déplace aussitôt un salaire de mois.
+  useSettings.subscribe((settings, previous) => {
+    if (settings.assignments === previous.assignments && settings.rules === previous.rules && settings.categories === previous.categories) return
+    useLedger.setState({ transactions: withSalaries(statements, settings) })
   })
   // Accès aux stores depuis la console, pour simuler par exemple une réponse de Gemini.
   Object.assign(window, { budgetteDemo: { useAi, useLedger, useSettings } })
