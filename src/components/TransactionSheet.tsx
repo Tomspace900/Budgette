@@ -7,13 +7,14 @@ import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { accountOf, KIND_LABEL } from '@/domain/accounts'
-import { natureOf, NOT_PLANNED, resolveCategory, type Rule, ruleKind, type Settings } from '@/domain/settings'
+import { natureOf, NOT_PLANNED, resolveCategory, type Rule, ruleKind, ruleMatches, type Settings } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
 import { toast, toastUndo } from '@/store/toast'
 import { closeTransaction, useTransactionSheet } from '@/store/transactionSheet'
+import { RulePanel } from '@/features/settings/RulePanel'
 import { cn } from '@/lib/utils'
 
 const AUTO = '__auto'
@@ -73,27 +74,24 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   }
   const plannedManual = settings.plannedLinks[t.id] !== undefined
 
-  // La règle proposée porte sur le libellé ; montant et compte s'y ajoutent au besoin.
-  const [withAmount, setWithAmount] = useState(false)
-  const [withAccount, setWithAccount] = useState(false)
-  const createRule = (options: { amount?: boolean; account?: boolean } = {}) => {
-    const current = resolveCategory(t, useSettings.getState())
-    const snapshot = snapshotSettings()
-    useSettings.getState().addRule({
-      contains: t.label,
-      ...(options.amount ? { amount: t.amount } : {}),
-      ...(options.account ? { account: t.account } : {}),
-      categoryId: current.categoryId,
-      ...(current.plannedId ? { plannedId: current.plannedId } : {}),
-    })
-    // La règle prend le relais des choix manuels.
+  // La règle prend le relais des choix manuels de l'opération, si elle s'y applique.
+  const handOverToRule = (rule: Omit<Rule, 'id'>) => {
+    if (!ruleMatches(t, rule)) return
     useSettings.getState().assign(t.id, null)
     if (useSettings.getState().plannedLinks[t.id] !== undefined) useSettings.getState().linkPlanned(t.id, null)
+  }
+  const createRule = () => {
+    const current = resolveCategory(t, useSettings.getState())
+    const snapshot = snapshotSettings()
+    const rule = { contains: t.label, categoryId: current.categoryId, ...(current.plannedId ? { plannedId: current.plannedId } : {}) }
+    useSettings.getState().addRule(rule)
+    handOverToRule(rule)
     toastUndo(`Règle créée pour « ${t.label} »`, () => restoreSettings(snapshot))
   }
+  const [ruleOpen, setRuleOpen] = useState(false)
   const offerRule = (what: string) =>
     // La règle est proposée au moment où elle sert, puis disparaît avec le toast.
-    toast(`« ${t.label} » ${what}`, { action: { label: 'Toujours', run: () => createRule() } })
+    toast(`« ${t.label} » ${what}`, { action: { label: 'Toujours', run: createRule } })
 
   const reclassify = (target: string) => {
     if (target === AUTO) return settings.assign(t.id, null)
@@ -113,7 +111,6 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
     group: 'Classement',
   }
 
-  const canRemember = resolution.source === 'manual' || plannedManual
   const categoryNote =
     resolution.source === 'rule'
       ? ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)
@@ -163,26 +160,20 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             />
           </Field>
         )}
-        {canRemember && (
-          // Action délibérée : un bouton à part, pas une ligne cliquable sur toute la largeur.
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <span className="min-w-0 truncate text-xs text-muted-foreground">
-                Toujours classer « {t.label} » ainsi
-              </span>
-              <Button type="button" variant="outline" size="sm" onClick={() => createRule({ amount: withAmount, account: withAccount })}>
-                <Wand2 /> Créer la règle
-              </Button>
-            </div>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Conditions de la règle">
-              <Button type="button" variant={withAmount ? 'secondary' : 'ghost'} size="sm" aria-pressed={withAmount} onClick={() => setWithAmount(!withAmount)}>
-                et ce montant · <Amount cents={t.amount} sign className="text-xs" />
-              </Button>
-              <Button type="button" variant={withAccount ? 'secondary' : 'ghost'} size="sm" aria-pressed={withAccount} onClick={() => setWithAccount(!withAccount)}>
-                et ce compte · {accountOf(t.account, settings.accounts).name}
-              </Button>
-            </div>
-          </div>
+        {!detected && (
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={() => setRuleOpen(true)}>
+              <Wand2 /> Créer une règle
+            </Button>
+            {/* Le même volet que dans Réglages → Règles, prérempli d'après l'opération. */}
+            <RulePanel
+              open={ruleOpen}
+              rule={null}
+              initial={{ contains: t.label, categoryId: resolution.categoryId, plannedId: resolution.plannedId }}
+              onClose={() => setRuleOpen(false)}
+              onSaved={handOverToRule}
+            />
+          </>
         )}
 
         {canFlag && (
