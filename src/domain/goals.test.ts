@@ -49,10 +49,11 @@ describe('objectifs d’épargne', () => {
     expect(cushionTarget(base, targets)).toBe(300000 - 50000 - 20000 - 10000)
   })
 
-  it('mesurent ce qui est mis de côté sur les livrets et investi sur les placements', () => {
+  it('mesurent ce que les règles y rattachent : mis de côté sur les livrets, investi sur les placements', () => {
     // 1 500 € du Livret A vers le PEA, via le compte courant et Trade Republic : quatre opérations.
+    // Le côté livret reste de l'épargne ; le versement sur le PEA, un virement interne, ne compte pas.
     const move = [
-      tx('livret', { account: 'livretA', amount: -150000 }),
+      tx('livret', { account: 'livretA', amount: -150000, flow: 'external' }),
       tx('bourso-in', { account: 'bourso', amount: 150000 }),
       tx('tr-out', { account: 'tr', amount: -150000 }),
       tx('pea-in', { account: 'pea', amount: 150000, bankType: 'TRANSFER_IN' }),
@@ -68,15 +69,20 @@ describe('objectifs d’épargne', () => {
 
   it('un compte rejoint l’objectif qu’il a choisi, sinon le premier de son type', () => {
     const ldds: Account = { id: 'boursobank:9', bank: 'boursobank', type: 'savings', name: 'LDDS', goal: 'precaution' }
-    const settings: Settings = {
+    const withGoal: Settings = {
       ...base,
       accounts: [ldds],
       savingsGoals: [...DEFAULT_GOALS, { id: 'precaution', name: 'Précaution', type: 'savings' }],
     }
+    // La règle créée pour le LDDS le rattache à son objectif.
+    const settings: Settings = { ...withGoal, ...withAccountRules(withGoal, [ldds]) }
     expect(goalOf('livretA', settings)?.id).toBe('livret')
     expect(goalOf(ldds.id, settings)?.id).toBe('precaution')
     expect(goalOf('bourso', settings)).toBeUndefined()
-    const list = [tx('a', { account: 'livretA', amount: 5000 }), tx('b', { account: ldds.id, amount: 7000 })]
+    const list = [
+      tx('a', { account: 'livretA', amount: 5000, flow: 'external' }),
+      tx('b', { account: ldds.id, amount: 7000, flow: 'external' }),
+    ]
     expect(line(settings, list, 'livret').actual).toBe(5000)
     expect(line(settings, list, 'precaution').actual).toBe(7000)
   })

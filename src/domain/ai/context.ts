@@ -1,7 +1,7 @@
 import { accountOf } from '../accounts'
 import { computeBase, computeMonth } from '../budget'
 import { formatMonth, shiftMonth } from '../budgetMonth'
-import { natureOf, resolveCategory, type Settings } from '../settings'
+import { natureOf, plannedPoste, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 import type { SelectionRow } from './selection'
 
@@ -81,7 +81,9 @@ export function buildChatContext(
     const resolution = resolveCategory(t, settings)
     const category = names.get(resolution.categoryId) ?? ''
     const nature = natureOf(resolution.categoryId, settings)
-    if (nature === 'income') return `${category} (revenu)`
+    const poste = plannedPoste(resolution.plannedId, settings)
+    if (nature === 'income') return `${category} (revenu${poste?.kind === 'income' ? `, revenu prévu : ${poste.name}` : ''})`
+    if (nature === 'savings' && poste?.kind === 'goal') return `${category} (objectif d'épargne : ${poste.name})`
     if (nature !== 'expense') return category
     const planned = settings.planned.find((p) => p.id === resolution.plannedId)
     if (exceptionalIds.has(t.id)) return `${category} (exceptionnelle, hors budget)`

@@ -34,7 +34,7 @@ export function loadDemo(): void {
       { id: 'demo-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
       { id: 'demo-orange', categoryId: 'subscriptions', plannedId: 'telecom', contains: 'ORANGE' },
       { id: 'demo-edf', categoryId: 'housing', plannedId: 'gas', contains: 'EDF' },
-      { id: 'demo-salary', categoryId: 'salary', contains: 'ACME' },
+      { id: 'demo-salary', categoryId: 'salary', plannedId: 'salary', contains: 'ACME' },
     ],
     targetHistory: [
       {

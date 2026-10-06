@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarRange, RotateCcw, Search, Sparkles } from 'lucide-react'
+import { CalendarRange, RotateCcw, Search, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,7 @@ import { inputClass } from '@/components/MoneyInput'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
+import { PostePicker } from '@/components/PostePicker'
 import { accountOf, KIND_LABEL } from '@/domain/accounts'
 import { smoothingOf } from '@/domain/budget'
 import {
@@ -15,6 +16,8 @@ import {
   matchingRules,
   natureOf,
   NOT_PLANNED,
+  plannedPoste,
+  POSTE_NATURE,
   resolveCategory,
   type Rule,
   ruleCondition,
@@ -32,7 +35,6 @@ import { RulePanel } from '@/features/settings/RulePanel'
 import { cn } from '@/lib/utils'
 
 const AUTO = '__auto'
-const plannedIcon = <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 
 /**
  * Détail d'une opération : son classement (catégorie, dépense prévue, règle), sa place dans le
@@ -74,7 +76,11 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const internal = t.flow === 'internal'
   const internalCategory = resolution.source === 'internal'
   // Seule une dépense se rattache à une dépense prévue ou se lisse, quel que soit le compte.
-  const isExpense = natureOf(resolution.categoryId, settings) === 'expense'
+  const nature = natureOf(resolution.categoryId, settings)
+  const isExpense = nature === 'expense'
+  // Un rattachement ne compte que vers une ligne de même nature que la catégorie.
+  const poste = plannedPoste(resolution.plannedId, settings)
+  const shownPoste = poste && POSTE_NATURE[poste.kind] === nature ? poste.id : NOT_PLANNED
   const envelopeName = envelopesOf(settings).find((e) => e.id === envelopeOf(resolution.categoryId, settings))?.name
   const canFlag = isExpense
   const smoothMonths = settings.smoothing[t.id]
@@ -133,8 +139,8 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const relink = (target: string) => {
     if (target === AUTO) return settings.linkPlanned(t.id, null)
     settings.linkPlanned(t.id, target)
-    const name = settings.planned.find((p) => p.id === target)?.name
-    offerRule(name ? `rattachée à ${name}` : 'détachée des dépenses prévues')
+    const name = plannedPoste(target, settings)?.name
+    offerRule(name ? `rattachée à ${name}` : `rattachée à ${envelopeName ?? 'aucune ligne'}`)
   }
   const backToRules = {
     value: AUTO,
@@ -174,26 +180,24 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             after={resolution.source === 'manual' ? [backToRules] : []}
           />
         </Field>
-        {isExpense && (
+        {nature !== 'internal' && (
           <Field
-            label="Dépense prévue"
-            note={plannedManual ? 'choisie à la main' : resolution.plannedId ? 'par une règle' : undefined}
+            label="Ligne du budget"
+            note={plannedManual ? 'choisie à la main' : shownPoste !== NOT_PLANNED ? 'par une règle' : undefined}
           >
-            <Picker
-              label={`Dépense prévue de ${t.label}`}
-              value={resolution.plannedId ?? NOT_PLANNED}
+            <PostePicker
+              label={`Ligne du budget de ${t.label}`}
+              nature={nature}
+              envelopeName={envelopeName}
+              value={shownPoste}
               onChange={relink}
-              className="h-10 w-full"
-              options={[
-                { value: NOT_PLANNED, label: `Aucune : ${envelopeName}`, icon: plannedIcon },
-                ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
-                ...(plannedManual ? [backToRules] : []),
-              ]}
+              settings={settings}
+              extra={plannedManual ? [backToRules] : []}
             />
           </Field>
         )}
         {canFlag && (
-          <Field label="Place dans le budget">
+          <Field label="Prise en compte">
             <div className="flex items-center gap-2">
               <Picker
                 label={`Place de ${t.label} dans le budget`}

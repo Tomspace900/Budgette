@@ -1,7 +1,6 @@
-import { CalendarDays, Plus, Trash2, X } from 'lucide-react'
+import { CalendarDays, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Amount } from '@/components/Amount'
-import { CategoryIcon } from '@/components/CategoryIcon'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
@@ -17,10 +16,8 @@ import {
   envelopesTarget,
   envelopeTarget,
   type ExpectedIncome,
-  goalOf,
   goalsOf,
   goalTarget,
-  incomeOf,
   incomesOf,
   incomeTarget,
   monthlyShare,
@@ -36,7 +33,6 @@ import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AddRow, Field, PosteIcon, Section } from './parts'
-import { useAccounts } from './useAccounts'
 
 /**
  * Mois proposés pour dater une modification du budget : ceux des relevés, le mois en cours et
@@ -65,7 +61,6 @@ const names = (list: string[], max = 3) =>
  */
 export function BudgetTab() {
   const settings = useSettings()
-  const accounts = useAccounts()
   const transactions = useLedger((s) => s.transactions)
   const current = todayIso().slice(0, 7)
   // Une modification vaut à partir du mois en cours, sauf choix explicite d'un autre mois.
@@ -91,6 +86,7 @@ export function BudgetTab() {
   const goalTotal = goals.reduce((s, g) => s + goalTarget(g.id, targets), 0)
   const cushion = cushionTarget(settings, targets)
 
+  const rulesOf = (id: string) => settings.rules.filter((r) => r.plannedId === id).length
   const categoriesOf = (keep: (id: string) => boolean) =>
     settings.categories.filter((c) => keep(c.id)).map((c) => c.name)
   const isExpense = (id: string) => natureOf(id, settings) === 'expense'
@@ -114,8 +110,7 @@ export function BudgetTab() {
 
       <Section title="Revenus prévus" action={<Total cents={incomeTotal} gain />}>
         {incomes.map((income) => {
-          const fed = categoriesOf((id) => incomeOf(id, settings) === income.id)
-          const detail = [income.id === reference ? 'Référence du mois' : '', fed.length ? names(fed) : 'Aucune catégorie']
+          const detail = [income.id === reference ? 'Référence du mois' : '', plural(rulesOf(income.id), 'règle')]
           return (
             <PosteRow
               key={income.id}
@@ -138,7 +133,7 @@ export function BudgetTab() {
 
       <Section title="Dépenses prévues" action={<Total cents={-plannedTotal} />}>
         {settings.planned.map((planned) => {
-          const rules = settings.rules.filter((r) => r.plannedId === planned.id).length
+          const rules = rulesOf(planned.id)
           const yearly = planned.period === 'yearly'
           const period = yearly ? (
             <>
@@ -200,13 +195,13 @@ export function BudgetTab() {
 
       <Section title="Objectifs d'épargne" action={<Total cents={-goalTotal} />}>
         {goals.map((goal) => {
-          const fed = accounts.filter((a) => goalOf(a.id, settings)?.id === goal.id).map((a) => a.name)
+          const rules = rulesOf(goal.id)
           return (
             <PosteRow
               key={goal.id}
               kind={goal.type}
               name={goal.name}
-              detail={fed.length ? names(fed) : 'Aucun compte'}
+              detail={plural(rules, 'règle')}
               onOpen={() => openEdit({ kind: 'goal', item: goal })}
             >
               <MoneyInput
@@ -365,59 +360,6 @@ function NameField({ value, onChange, label, placeholder }: { value: string; onC
   )
 }
 
-/** Catégories d'un poste, et de quoi en ajouter ; `onRemove` absent, une catégorie ne se retire pas. */
-function CategoryList({
-  ids,
-  candidates,
-  onAdd,
-  onRemove,
-}: {
-  ids: string[]
-  candidates: string[]
-  onAdd: (id: string) => void
-  onRemove?: (id: string) => void
-}) {
-  const categories = useSettings((s) => s.categories)
-  const byId = (id: string) => categories.find((c) => c.id === id)
-  return (
-    <Field label="Catégories">
-      <div className="divide-y rounded-xl border">
-        {ids.map((id) => (
-          <div key={id} className="flex min-h-11 items-center gap-3 px-3 text-sm">
-            <CategoryIcon category={byId(id)} className="size-4" />
-            <span className="min-w-0 flex-1 truncate">{byId(id)?.name}</span>
-            {onRemove && (
-              <button
-                type="button"
-                aria-label={`Retirer ${byId(id)?.name}`}
-                onClick={() => onRemove(id)}
-                className="-mr-2 grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-accent"
-              >
-                <X className="size-4" aria-hidden />
-              </button>
-            )}
-          </div>
-        ))}
-        {candidates.length > 0 && (
-          <div className="p-1.5">
-            <Picker
-              label="Ajouter une catégorie"
-              value=""
-              onChange={(id) => id && onAdd(id)}
-              muted
-              className="h-9 w-full border-0"
-              options={[
-                { value: '', label: 'Ajouter une catégorie', icon: <Plus className="size-3.5 shrink-0" aria-hidden /> },
-                ...candidates.map((id) => ({ value: id, label: byId(id)?.name ?? id })),
-              ]}
-            />
-          </div>
-        )}
-      </div>
-    </Field>
-  )
-}
-
 /** Montant prévu d'un nouveau poste, à partir du mois choisi. */
 function AmountField({ month, value, onChange, yearly }: { month: string; value: number; onChange: (v: number) => void; yearly?: boolean }) {
   return (
@@ -427,17 +369,12 @@ function AmountField({ month, value, onChange, yearly }: { month: string; value:
   )
 }
 
-/** Un revenu prévu : son nom, ses catégories de revenu, et s'il est la référence du mois. */
+/** Un revenu prévu : son nom et s'il est la référence du mois ; les règles y rattachent les opérations. */
 function IncomeForm({ income, month, onDone }: { income: ExpectedIncome | null; month: string; onDone: () => void }) {
   const settings = useSettings()
   const [name, setName] = useState(income?.name ?? '')
   const [amount, setAmount] = useState(0)
-  const initial = settings.categories.filter((c) => income && incomeOf(c.id, settings) === income.id).map((c) => c.id)
-  const [ids, setIds] = useState(initial)
   const [reference, setReference] = useState(!!income && referenceIncomeOf(settings) === income.id)
-  const candidates = settings.categories
-    .filter((c) => natureOf(c.id, settings) === 'income' && !ids.includes(c.id))
-    .map((c) => c.id)
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
@@ -445,8 +382,6 @@ function IncomeForm({ income, month, onDone }: { income: ExpectedIncome | null; 
     const id = income?.id ?? state.addIncome(name.trim())
     if (income) state.renameIncome(id, name.trim())
     else if (amount > 0) state.setTargets(month, (t) => ({ ...t, incomes: { ...t.incomes, [id]: amount } }))
-    for (const c of initial) if (!ids.includes(c)) state.updateCategory(c, { plannedId: undefined })
-    for (const c of ids) state.updateCategory(c, { plannedId: id })
     if (reference) state.setReferenceIncome(id)
     onDone()
   }
@@ -460,12 +395,6 @@ function IncomeForm({ income, month, onDone }: { income: ExpectedIncome | null; 
     >
       <NameField value={name} onChange={setName} label="Nom du revenu prévu" placeholder="Salaire, allocations…" />
       {!income && <AmountField month={month} value={amount} onChange={setAmount} />}
-      <CategoryList
-        ids={ids}
-        candidates={candidates}
-        onAdd={(id) => setIds([...ids, id])}
-        onRemove={(id) => setIds(ids.filter((x) => x !== id))}
-      />
       <Field label="Référence du mois">
         <div className="flex gap-2" role="group" aria-label="Référence du mois">
           {(
@@ -504,15 +433,11 @@ function IncomeForm({ income, month, onDone }: { income: ExpectedIncome | null; 
   )
 }
 
-/** Une enveloppe : son nom et ses catégories de dépense, chacune dans une seule enveloppe. */
+/** Une enveloppe : son nom ; chaque catégorie de dépense choisit la sienne. */
 function EnvelopeForm({ envelope, month, onDone }: { envelope: Envelope | null; month: string; onDone: () => void }) {
   const settings = useSettings()
   const [name, setName] = useState(envelope?.name ?? '')
   const [amount, setAmount] = useState(0)
-  const expenses = settings.categories.filter((c) => natureOf(c.id, settings) === 'expense')
-  const initial = expenses.filter((c) => envelope && envelopeOf(c.id, settings) === envelope.id).map((c) => c.id)
-  const [ids, setIds] = useState(initial)
-  const candidates = expenses.filter((c) => !ids.includes(c.id)).map((c) => c.id)
   const last = envelopesOf(settings).length <= 1
   const valid = name.trim() !== ''
   const save = () => {
@@ -521,8 +446,6 @@ function EnvelopeForm({ envelope, month, onDone }: { envelope: Envelope | null; 
     const id = envelope?.id ?? state.addEnvelope(name.trim())
     if (envelope) state.renameEnvelope(id, name.trim())
     else if (amount > 0) state.setTargets(month, (t) => ({ ...t, envelopes: { ...t.envelopes, [id]: amount } }))
-    // Ajoutée ici, une catégorie quitte son ancienne enveloppe.
-    for (const c of ids) state.updateCategory(c, { part: id })
     onDone()
   }
   return (
@@ -535,7 +458,6 @@ function EnvelopeForm({ envelope, month, onDone }: { envelope: Envelope | null; 
     >
       <NameField value={name} onChange={setName} label="Nom de l'enveloppe" placeholder="Essentiel, plaisir, voiture…" />
       {!envelope && <AmountField month={month} value={amount} onChange={setAmount} />}
-      <CategoryList ids={ids} candidates={candidates} onAdd={(id) => setIds([...ids, id])} />
       <FormActions
         editing={!!envelope}
         valid={valid}

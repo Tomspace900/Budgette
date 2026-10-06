@@ -19,8 +19,6 @@ import {
   type CategoryNature,
   envelopeOf,
   envelopesOf,
-  incomeOf,
-  incomesOf,
   isRequiredCategory,
   natureOf,
 } from '@/domain/settings'
@@ -38,14 +36,12 @@ export function CategoriesTab() {
     setOpen(true)
   }
   const envelopeName = (id: string) => envelopesOf(settings).find((e) => e.id === id)?.name
-  const incomeName = (id: string | undefined) => incomesOf(settings).find((i) => i.id === id)?.name
   const row = (c: Category) => {
     const count = rules.filter((r) => r.categoryId === c.id).length
-    // Sa place dans le budget : l'enveloppe d'une dépense, le revenu prévu d'un revenu.
+    // Une dépense dit son enveloppe ; le reste passe par les règles.
     const nature = natureOf(c.id, settings)
-    const poste =
-      nature === 'expense' ? envelopeName(envelopeOf(c.id, settings)) : nature === 'income' ? incomeName(incomeOf(c.id, settings)) : undefined
-    const place = poste ? ` · ${poste}` : ''
+    const envelope = nature === 'expense' ? envelopeName(envelopeOf(c.id, settings)) : undefined
+    const place = envelope ? ` · ${envelope}` : ''
     return (
       <ListRow
         key={c.id}
@@ -82,8 +78,6 @@ export function CategoriesTab() {
 type ChosenNature = Exclude<CategoryNature, 'internal'>
 const NATURE_LABEL: Record<ChosenNature, string> = { expense: 'Dépense', income: 'Revenu', savings: 'Épargne' }
 const chosen = (nature: CategoryNature): ChosenNature => (nature === 'internal' ? 'savings' : nature)
-/** Revenu rattaché à aucun revenu prévu. */
-const NO_INCOME = ''
 
 function CategoryForm({ category, nature: start, onDone }: { category: Category | null; nature: ChosenNature; onDone: () => void }) {
   const settings = useSettings()
@@ -95,13 +89,11 @@ function CategoryForm({ category, nature: start, onDone }: { category: Category 
   const [nature, setNature] = useState<ChosenNature>(chosen(current))
   // Une catégorie créée rejoint l'enveloppe de « Divers » tant qu'on n'en choisit pas une autre.
   const [envelope, setEnvelope] = useState(envelopeOf(category?.id ?? '', settings))
-  const [income, setIncome] = useState((category && incomeOf(category.id, settings)) ?? NO_INCOME)
   // Les catégories que le code désigne (Divers, Autres revenus, Virement interne) gardent leur nature.
   const fixedNature = !!category && isRequiredCategory(category.id)
   const valid = name.trim() !== ''
   const shownNature = fixedNature ? current : nature
   const isExpense = shownNature === 'expense'
-  const isIncome = shownNature === 'income'
   const save = () => {
     if (!valid) return
     const id = category?.id ?? settings.addCategory(name.trim())
@@ -111,7 +103,7 @@ function CategoryForm({ category, nature: start, onDone }: { category: Category 
       icon,
       ...(fixedNature ? {} : { nature }),
       part: isExpense ? envelope : undefined,
-      plannedId: isIncome && income !== NO_INCOME ? income : undefined,
+      plannedId: undefined,
     })
     onDone()
   }
@@ -162,20 +154,6 @@ function CategoryForm({ category, nature: start, onDone }: { category: Category 
             onChange={setEnvelope}
             className="h-10 w-full"
             options={envelopesOf(settings).map((e) => ({ value: e.id, label: e.name, icon: <PosteIcon kind="envelope" /> }))}
-          />
-        </Field>
-      )}
-      {isIncome && (
-        <Field label="Revenu prévu">
-          <Picker
-            label="Revenu prévu de la catégorie"
-            value={income}
-            onChange={setIncome}
-            className="h-10 w-full"
-            options={[
-              { value: NO_INCOME, label: 'Aucun : autre revenu' },
-              ...incomesOf(settings).map((i) => ({ value: i.id, label: i.name, icon: <PosteIcon kind="income" /> })),
-            ]}
           />
         </Field>
       )}

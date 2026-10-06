@@ -236,7 +236,7 @@ describe('rapprochement et budget', () => {
       ...TEST_SETTINGS,
       accounts: ACCOUNTS,
       rules: [
-        { id: 'u-paie', categoryId: 'salary', contains: 'ACME' },
+        { id: 'u-paie', categoryId: 'salary', plannedId: 'salary', contains: 'ACME' },
         { id: 'u-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
         { id: 'u-super', categoryId: 'daily', contains: 'SUPER MARCHE' },
         { id: 'u-paul', categoryId: 'daily', contains: 'BOULANGERIE' },

@@ -1,5 +1,5 @@
 import { accountOf } from './accounts'
-import { resolveCategory, type Settings } from './settings'
+import { goalsOf, incomesOf, resolveCategory, type Settings } from './settings'
 import type { Transaction } from './types'
 
 const HEADER = ['Date', 'Mois budgétaire', 'Compte', 'Libellé', 'Montant', 'Catégorie', 'Dépense prévue', 'Flux', 'Exceptionnelle']
@@ -12,7 +12,10 @@ export function buildTransactionsCsv(
   exceptionalIds: ReadonlySet<string>,
 ): string {
   const categories = new Map(settings.categories.map((c) => [c.id, c.name]))
-  const planned = new Map(settings.planned.map((p) => [p.id, p.name]))
+  // Toutes les lignes prévues : dépenses, revenus et objectifs d'épargne.
+  const planned = new Map(
+    [...settings.planned, ...incomesOf(settings), ...goalsOf(settings)].map((p) => [p.id, p.name] as const),
+  )
   const rows = [...transactions]
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
     .map((t) => {

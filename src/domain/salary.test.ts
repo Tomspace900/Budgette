@@ -20,18 +20,20 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
 
 const settings = (over: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...over })
 
-describe('le mois d’un salaire suit sa catégorie', () => {
+describe('le mois du revenu de référence', () => {
   // Une banque qui ne reconnaît jamais le salaire.
   const ce = (id: string, date: string) =>
     tx(id, { account: 'ce', date, bookedOn: date, budgetMonth: date.slice(0, 7), label: 'ACME', rawLabel: 'VIR ACME' })
 
-  it('un salaire classé à la main et versé à partir du 25 finance le mois suivant', () => {
-    const [paid] = withSalaries([ce('mai', '2026-05-28')], settings({ assignments: { mai: SALARY } }))
-    expect(paid.budgetMonth).toBe('2026-06')
+  it('un salaire rattaché à la main au revenu de référence et versé à partir du 25 finance le mois suivant', () => {
+    const manual = settings({ assignments: { mai: SALARY }, plannedLinks: { mai: 'salary' } })
+    expect(withSalaries([ce('mai', '2026-05-28')], manual)[0].budgetMonth).toBe('2026-06')
+    // Classé en Salaire sans rattachement : rien ne bouge.
+    expect(withSalaries([ce('mai', '2026-05-28')], settings({ assignments: { mai: SALARY } }))[0].budgetMonth).toBe('2026-05')
   })
 
-  it('une règle vers « Salaire » vaut un classement manuel', () => {
-    const rules = [{ id: 'paie', categoryId: SALARY, contains: 'ACME' }]
+  it('une règle qui rattache au revenu de référence vaut un choix manuel', () => {
+    const rules = [{ id: 'paie', categoryId: SALARY, plannedId: 'salary', contains: 'ACME' }]
     const [paid] = withSalaries([ce('mai', '2026-05-28')], settings({ rules }))
     expect(paid.budgetMonth).toBe('2026-06')
   })
@@ -49,14 +51,11 @@ describe('le mois d’un salaire suit sa catégorie', () => {
   })
 
   it('seul le revenu de référence passe au mois suivant', () => {
-    const categories = [...DEFAULT_SETTINGS.categories, { id: 'prime', name: 'Primes', nature: 'income' as const, plannedId: 'salary' }]
-    const [paid] = withSalaries([ce('mai', '2026-05-28')], settings({ categories, assignments: { mai: 'prime' } }))
-    expect(paid.budgetMonth).toBe('2026-06')
     // Un autre revenu prévu, versé le 28 pour son propre mois, y reste.
     const caf = settings({
       incomes: [...DEFAULT_SETTINGS.incomes!, { id: 'caf', name: 'CAF' }],
-      categories: DEFAULT_SETTINGS.categories.map((c) => (c.id === 'benefits' ? { ...c, plannedId: 'caf' } : c)),
       assignments: { mai: 'benefits' },
+      plannedLinks: { mai: 'caf' },
     })
     expect(withSalaries([ce('mai', '2026-05-28')], caf)[0].budgetMonth).toBe('2026-05')
     expect(withSalaries([ce('mai', '2026-05-28')], { ...caf, referenceIncome: 'caf' })[0].budgetMonth).toBe('2026-06')

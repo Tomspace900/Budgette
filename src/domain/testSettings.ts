@@ -18,7 +18,7 @@ export const TEST_SETTINGS: Settings = {
     { id: 'commute', name: 'Abonnement transport' },
   ],
   rules: [
-    { id: 't-salary', categoryId: SALARY, contains: 'ACME' },
+    { id: 't-salary', categoryId: SALARY, plannedId: 'salary', contains: 'ACME' },
     ...planned('gas', 'housing', ['EDF', 'ENGIE', 'TOTALENERGIES']),
     ...planned('telecom', 'subscriptions', ['BOUYGUES', 'ORANGE', 'SFR', 'FREE MOBILE']),
     ...planned('insurance', 'finance', ['MAIF', 'MACIF', 'MATMUT']),

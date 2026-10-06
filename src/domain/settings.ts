@@ -1,4 +1,4 @@
-import { type Account, accountOf } from './accounts'
+import { type Account, accountOf, accountType } from './accounts'
 import type { AccountId, Transaction } from './types'
 
 /**
@@ -20,7 +20,10 @@ export interface Category {
   nature?: CategoryNature
   /** Dépense : son enveloppe (`envelopeOf`). */
   part?: string
-  /** Revenu : le revenu prévu qu'elle alimente ; absent, un autre revenu. */
+  /**
+   * Plus utilisé, gardé pour le format enregistré : une catégorie ne rattache à aucun poste
+   * prévu, seules les règles et les choix manuels le font.
+   */
   plannedId?: string
 }
 
@@ -33,7 +36,7 @@ export interface Envelope {
   name: string
 }
 
-/** Revenu prévu (Salaire…), alimenté par les catégories de revenu qui y sont rattachées. */
+/** Revenu prévu (Salaire…), alimenté comme une dépense prévue : par les règles et les choix manuels. */
 export interface ExpectedIncome {
   id: string
   name: string
@@ -75,11 +78,36 @@ export function envelopeOf(categoryId: string, settings: Pick<Settings, 'categor
   return known(fallback) ? fallback! : envelopes[0].id
 }
 
-/** Revenu prévu qu'alimente une catégorie, ou `undefined` (autre revenu). */
-export function incomeOf(categoryId: string, settings: Pick<Settings, 'categories' | 'incomes'>): string | undefined {
-  const category = settings.categories.find((c) => c.id === categoryId)
-  if (category?.nature !== 'income') return undefined
-  return incomesOf(settings).some((i) => i.id === category.plannedId) ? category.plannedId : undefined
+/** Nature des opérations qu'un poste rattaché reçoit. */
+export const POSTE_NATURE = { planned: 'expense', income: 'income', goal: 'savings' } as const
+
+/**
+ * Poste d'un identifiant de rattachement (`Rule.plannedId`, `plannedLinks`) : une dépense prévue,
+ * un revenu prévu ou un objectif d'épargne. Seules une règle ou un choix manuel y rattachent une
+ * opération, et seulement une opération de même nature (`POSTE_NATURE`).
+ */
+export function plannedPoste(
+  id: string | undefined,
+  settings: Pick<Settings, 'planned' | 'incomes' | 'savingsGoals'>,
+): { id: string; name: string; kind: keyof typeof POSTE_NATURE } | undefined {
+  if (id === undefined) return undefined
+  const planned = settings.planned.find((p) => p.id === id)
+  if (planned) return { id, name: planned.name, kind: 'planned' }
+  const income = incomesOf(settings).find((i) => i.id === id)
+  if (income) return { id, name: income.name, kind: 'income' }
+  const goal = goalsOf(settings).find((g) => g.id === id)
+  return goal ? { id, name: goal.name, kind: 'goal' } : undefined
+}
+
+/** Postes auxquels une opération d'une nature se rattache, dans l'ordre du budget. */
+export function postesFor(
+  nature: CategoryNature,
+  settings: Pick<Settings, 'planned' | 'incomes' | 'savingsGoals'>,
+): { id: string; name: string }[] {
+  if (nature === 'expense') return settings.planned
+  if (nature === 'income') return incomesOf(settings)
+  if (nature === 'savings') return goalsOf(settings)
+  return []
 }
 
 /**
@@ -115,7 +143,7 @@ export function monthlyShare(planned: PlannedExpense, targets: Targets): number 
 
 /**
  * Toutes les conditions renseignées doivent être vraies. Une règle donne une catégorie et, au
- * besoin, rattache l'opération à une dépense prévue. Il lui faut au moins un libellé, un marchand,
+ * besoin, rattache l'opération à un poste prévu : une dépense prévue ou un revenu prévu. Il lui faut au moins un libellé, un marchand,
  * un code marchand ou un compte : un montant seul classerait n'importe quoi (`isValidRule`).
  */
 export interface Rule {
@@ -177,8 +205,8 @@ export interface Settings {
   /** Catégorie choisie à la main pour une opération, prioritaire sur les règles. */
   assignments: Record<string, string>
   /**
-   * Rattachement choisi à la main à une dépense prévue, prioritaire sur les règles ;
-   * `NOT_PLANNED` détache une opération qu'une règle rattacherait.
+   * Rattachement choisi à la main à un poste prévu (dépense ou revenu prévu), prioritaire sur
+   * les règles ; `NOT_PLANNED` détache une opération qu'une règle rattacherait.
    */
   plannedLinks: Record<string, string>
   /**
@@ -306,10 +334,12 @@ export function transactionNature(t: Transaction, settings: Settings): CategoryN
   return natureOf(resolveCategory(t, settings).categoryId, settings)
 }
 
-/** Opération du revenu de référence (le salaire) : sa catégorie alimente ce revenu prévu. */
+/** Opération du revenu de référence (le salaire) : un revenu rattaché à ce revenu prévu. */
 export function isReferenceIncome(t: Transaction, settings: Settings): boolean {
   const reference = referenceIncomeOf(settings)
-  return reference !== undefined && incomeOf(resolveCategory(t, settings).categoryId, settings) === reference
+  if (reference === undefined) return false
+  const { categoryId, plannedId } = resolveCategory(t, settings)
+  return plannedId === reference && natureOf(categoryId, settings) === 'income'
 }
 
 /**
@@ -351,7 +381,7 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'finance', name: 'Banque et assurances', part: 'essential' },
     { id: 'giftsOut', name: 'Cadeaux et dons', part: 'pleasure' },
     { id: FALLBACK, name: 'Divers', part: 'pleasure' },
-    { id: SALARY, name: 'Salaire', nature: 'income', plannedId: 'salary' },
+    { id: SALARY, name: 'Salaire', nature: 'income' },
     { id: 'benefits', name: 'Aides et allocations', nature: 'income' },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
     { id: INTEREST, name: 'Intérêts', nature: 'income' },
@@ -518,7 +548,7 @@ export function groupRules(rules: Rule[], categories: Pick<Category, 'id'>[]): R
 
 export interface Resolution {
   categoryId: string
-  /** Dépense prévue à laquelle l'opération est rattachée, le cas échéant. */
+  /** Poste prévu (dépense ou revenu prévu) auquel l'opération est rattachée, le cas échéant. */
   plannedId?: string
   /** D'où vient la catégorie ; `internal` : virement entre mes comptes (voir `reconcile`). */
   source: 'manual' | 'internal' | 'rule' | 'default'
@@ -539,7 +569,7 @@ export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categ
 
 /**
  * Catégorie d'une opération : le choix manuel, sinon « Virement interne » pour un virement entre
- * mes comptes, puis la règle la plus précise qui correspond (voir `rulesInOrder`), puis la
+ * mes comptes (hors livret), puis la règle la plus précise qui correspond (voir `rulesInOrder`), puis la
  * catégorie de repli. Le rattachement à une dépense prévue se résout à part.
  */
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
@@ -549,7 +579,10 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
 
   const manual = settings.assignments[t.id]
   if (usable(manual)) return { categoryId: manual, ...withPlanned, source: 'manual' }
-  if (t.flow === 'internal' && usable(INTERNAL)) return { categoryId: INTERNAL, source: 'internal' }
+  // Le côté livret d'un virement reste de l'épargne : sa règle de compte le classe.
+  if (t.flow === 'internal' && accountType(t, settings.accounts) !== 'savings' && usable(INTERNAL)) {
+    return { categoryId: INTERNAL, source: 'internal' }
+  }
   const rule = rulesInOrder(settings.rules).find((r) => usable(r.categoryId) && matchesRule(t, r))
   if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }
   return { categoryId: fallbackCategory(t, settings), ...withPlanned, source: 'default' }
@@ -571,7 +604,7 @@ export interface RuleMatch {
  */
 export function matchingRules(t: Transaction, settings: Settings): RuleMatch[] {
   const usable = (id: string) => settings.categories.some((c) => c.id === id)
-  const known = (id: string | undefined) => id !== undefined && settings.planned.some((p) => p.id === id)
+  const known = (id: string | undefined) => plannedPoste(id, settings) !== undefined
   const ordered = rulesInOrder(settings.rules)
   const plannedRule =
     settings.plannedLinks[t.id] === undefined ? ordered.find((r) => known(r.plannedId) && matchesRule(t, r)) : undefined
@@ -581,9 +614,9 @@ export function matchingRules(t: Transaction, settings: Settings): RuleMatch[] {
     .map((rule) => ({ rule, category: rule.id === ruleId, planned: rule === plannedRule }))
 }
 
-/** Rattachement à une dépense prévue, quel que soit le compte qui a payé. */
+/** Rattachement à un poste prévu, quel que soit le compte qui a payé. */
 function resolvePlanned(t: Transaction, settings: Settings): string | undefined {
-  const known = (id: string | undefined) => id !== undefined && settings.planned.some((p) => p.id === id)
+  const known = (id: string | undefined) => plannedPoste(id, settings) !== undefined
   const manual = settings.plannedLinks[t.id]
   if (manual !== undefined) return known(manual) ? manual : undefined
   return rulesInOrder(settings.rules).find((r) => known(r.plannedId) && matchesRule(t, r))?.plannedId
@@ -627,18 +660,16 @@ const LEGACY_ESSENTIAL = new Set(['daily', 'housing', 'transport', 'health', 'ki
  * Réglages enregistrés remis au format courant, sans rien perdre : règles d'enseignes retirées
  * de l'application, catégories indispensables manquantes rajoutées, enveloppes et revenus prévus
  * explicites (Essentiel et Plaisir, Salaire de référence), nature explicite pour chaque catégorie
- * d'avant les natures, et pour chaque catégorie :
- * - dépense : son enveloppe, explicite (celle d'avant, sinon Essentiel ou Plaisir comme avant) ;
- *   plus de dépense prévue, que seules les règles et les choix manuels rattachent ;
- * - revenu : son revenu prévu s'il existe ; l'ancienne nature « salaire » alimente le salaire ;
- * - épargne et virements : ni enveloppe ni revenu prévu.
+ * d'avant les natures (l'ancienne nature « salaire » devient un revenu), enveloppe explicite
+ * pour chaque catégorie de dépense (celle d'avant, sinon Essentiel ou Plaisir comme avant), et
+ * plus aucun rattachement de catégorie à un poste prévu : seules les règles et les choix manuels
+ * rattachent une opération à une dépense ou un revenu prévu.
  * Renvoie l'objet reçu quand rien ne change.
  */
 export function normalizeSettings(saved: SavedSettings): StoredSettings {
   const envelopes = envelopesOf(saved)
   const incomes = incomesOf(saved)
   const hasEnvelope = (id: string | undefined) => id !== undefined && envelopes.some((e) => e.id === id)
-  const hasIncome = (id: string | undefined) => id !== undefined && incomes.some((i) => i.id === id)
   const legacyEnvelope = (id: string) => {
     const part = LEGACY_ESSENTIAL.has(id) ? 'essential' : 'pleasure'
     return hasEnvelope(part) ? part : envelopes[0].id
@@ -650,24 +681,33 @@ export function normalizeSettings(saved: SavedSettings): StoredSettings {
     const nature: CategoryNature | undefined = savedNature === 'salary' ? 'income' : savedNature
     const isExpense = nature === undefined || nature === 'expense'
     const part = isExpense ? (hasEnvelope(c.part) ? c.part : legacyEnvelope(c.id)) : undefined
-    const linked = savedNature === 'salary' ? (hasIncome('salary') ? 'salary' : incomes[0]?.id) : c.plannedId
-    const plannedId = nature === 'income' && hasIncome(linked) ? linked : undefined
-    if (nature === c.nature && part === c.part && plannedId === c.plannedId) return c as Category
+    if (nature === c.nature && part === c.part && c.plannedId === undefined) return c as Category
     changed = true
     const { nature: _nature, part: _part, plannedId: _plannedId, ...rest } = c
     return {
       ...rest,
       ...(nature !== undefined ? { nature } : {}),
       ...(part !== undefined ? { part } : {}),
-      ...(plannedId !== undefined ? { plannedId } : {}),
     }
   })
   const missing = missingRequiredCategories(categories)
-  const rules = saved.rules.filter((rule) => !isRetiredRule(rule))
+  // Les règles de comptes d'avant les rattachements aux objectifs reçoivent l'objectif du compte.
+  let rulesChanged = false
+  const rules = saved.rules
+    .filter((rule) => !isRetiredRule(rule))
+    .map((rule) => {
+      if (!rule.id.startsWith('account-') || rule.plannedId !== undefined || rule.account === undefined) return rule
+      const goal = goalOf(rule.account, saved)
+      if (!goal) return rule
+      rulesChanged = true
+      return { ...rule, plannedId: goal.id }
+    })
   const referenceIncome = referenceIncomeOf(saved)
   const explicit =
     saved.envelopes?.length && saved.incomes !== undefined && saved.referenceIncome === referenceIncome
-  if (!changed && missing.length === 0 && rules.length === saved.rules.length && explicit) return saved as StoredSettings
+  if (!changed && !rulesChanged && missing.length === 0 && rules.length === saved.rules.length && explicit) {
+    return saved as StoredSettings
+  }
   return {
     ...saved,
     categories: [...categories, ...missing],
@@ -692,7 +732,7 @@ function accountCategory(type: Account['type'], categories: Category[]): string 
  * n'y a rien à faire.
  */
 export function withAccountRules(
-  settings: Pick<Settings, 'rules' | 'accountRules' | 'categories'>,
+  settings: Pick<Settings, 'rules' | 'accountRules' | 'categories' | 'savingsGoals' | 'accounts'>,
   accounts: readonly Account[],
 ): Pick<Settings, 'rules' | 'accountRules'> | null {
   const done = new Set(settings.accountRules ?? [])
@@ -706,7 +746,9 @@ export function withAccountRules(
     done.add(account.id)
     // Une règle sur ce seul compte, créée à la main, en tient lieu.
     const exists = settings.rules.some((r) => r.account === account.id && ruleSpecificity(r) === 1)
-    if (!exists) added.push({ id: `account-${account.id}`, account: account.id, categoryId })
+    // Elle rattache aussi à l'objectif d'épargne du compte, s'il en a un.
+    const goal = goalOf(account.id, { ...settings, accounts: [account, ...(settings.accounts ?? [])] })
+    if (!exists) added.push({ id: `account-${account.id}`, account: account.id, categoryId, ...(goal ? { plannedId: goal.id } : {}) })
   }
   if (done.size === (settings.accountRules ?? []).length) return null
   return { rules: [...added, ...settings.rules], accountRules: [...done] }
