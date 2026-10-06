@@ -1,17 +1,28 @@
-import { CalendarClock, Landmark, Trash2 } from 'lucide-react'
+import { Landmark, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { FALLBACK, isValidRule, natureOf, NOT_PLANNED, type Rule, ruleCondition } from '@/domain/settings'
+import {
+  envelopeOf,
+  envelopesOf,
+  FALLBACK,
+  goalOf,
+  incomeOf,
+  incomesOf,
+  isValidRule,
+  natureOf,
+  NOT_PLANNED,
+  type Rule,
+  ruleCondition,
+} from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { Field } from './parts'
+import { Field, PosteIcon } from './parts'
 import { useAccounts } from './useAccounts'
 
-const plannedIcon = <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 const accountIcon = <Landmark className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 
 /**
@@ -74,6 +85,10 @@ function RuleForm({
     start?.categoryId ?? settings.categories.find((c) => natureOf(c.id, settings) === 'expense')?.id ?? FALLBACK,
   )
   const [plannedId, setPlannedId] = useState(start?.plannedId ?? NOT_PLANNED)
+  const nature = natureOf(categoryId, settings)
+  const envelope = envelopesOf(settings).find((e) => e.id === envelopeOf(categoryId, settings))
+  const income = incomesOf(settings).find((i) => i.id === incomeOf(categoryId, settings))
+  const goal = account === ANY_ACCOUNT ? undefined : goalOf(account, settings)
   // Le marchand mémorisé et le code marchand ne se modifient pas ; le reste, si.
   const fixed = !!rule?.mcc || rule?.merchant !== undefined
   const draft: Omit<Rule, 'id'> = {
@@ -81,7 +96,8 @@ function RuleForm({
     amount: amountMode === 'any' ? undefined : amountMode === 'debit' ? -amount : amount,
     account: account === ANY_ACCOUNT ? undefined : account,
     categoryId,
-    plannedId: plannedId === NOT_PLANNED ? undefined : plannedId,
+    // Seule une dépense se rattache à une dépense prévue ; un revenu suit le revenu prévu de sa catégorie.
+    plannedId: plannedId === NOT_PLANNED || nature !== 'expense' ? undefined : plannedId,
   }
   const valid = isValidRule(draft) && (amountMode === 'any' || amount > 0)
   const save = () => {
@@ -150,18 +166,37 @@ function RuleForm({
       <Field label="Alors classer en">
         <CategoryPicker label="Catégorie" value={categoryId} onChange={setCategoryId} className="h-10 w-full" />
       </Field>
-      <Field label="Et rattacher à">
-        <Picker
-          label="Dépense prévue"
-          value={plannedId}
-          onChange={setPlannedId}
-          className="h-10 w-full"
-          options={[
-            { value: NOT_PLANNED, label: 'Aucune dépense prévue', icon: plannedIcon },
-            ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
-          ]}
-        />
-      </Field>
+      {/* Le poste du budget où vont les opérations : choisi pour une dépense, celui de la catégorie sinon. */}
+      {nature === 'expense' && (
+        <Field label="Poste du budget">
+          <Picker
+            label="Poste du budget"
+            value={plannedId}
+            onChange={setPlannedId}
+            className="h-10 w-full"
+            options={[
+              { value: NOT_PLANNED, label: envelope?.name ?? 'Enveloppe', icon: <PosteIcon kind="envelope" />, group: 'Enveloppe de la catégorie' },
+              ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: <PosteIcon kind="planned" />, group: 'Dépenses prévues' })),
+            ]}
+          />
+        </Field>
+      )}
+      {nature === 'income' && (
+        <Field label="Poste du budget">
+          <p className="flex h-10 items-center gap-2 text-sm">
+            <PosteIcon kind="income" />
+            {income ? income.name : 'Autre revenu'}
+          </p>
+        </Field>
+      )}
+      {nature === 'savings' && goal && (
+        <Field label="Poste du budget">
+          <p className="flex h-10 items-center gap-2 text-sm">
+            <PosteIcon kind={goal.type} />
+            {goal.name}
+          </p>
+        </Field>
+      )}
       <div className="flex flex-wrap items-center gap-2 pt-2">
         <Button type="submit" disabled={!valid}>
           {rule ? 'Enregistrer' : 'Ajouter'}
