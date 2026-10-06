@@ -19,6 +19,31 @@ export interface Category {
    * positive est un remboursement qui vient en déduction.
    */
   nature?: CategoryNature
+  /** Dépense : sa part du budget quotidien ; absente, celle par défaut (`partOf`). */
+  part?: DailyPart
+  /**
+   * Dépense : dépense prévue à laquelle se rattachent ses opérations qu'aucun choix manuel ni
+   * aucune règle ne rattache (Voyages → Vacances).
+   */
+  plannedId?: string
+}
+
+/**
+ * Les deux parts du budget quotidien : l'essentiel du quotidien (courses, transports, santé…) et
+ * le plaisir (sorties, loisirs, shopping…).
+ */
+export type DailyPart = 'essential' | 'pleasure'
+
+/**
+ * Catégories fournies comptées dans l'essentiel tant qu'aucune part n'est choisie ; toutes les
+ * autres, celles qu'on crée et « Divers » compris, vont au plaisir.
+ */
+const ESSENTIAL_CATEGORIES = new Set(['daily', 'housing', 'transport', 'health', 'kids', 'taxes', 'finance'])
+
+/** Part du budget quotidien d'une catégorie de dépense. */
+export function partOf(categoryId: string, settings: Pick<Settings, 'categories'>): DailyPart {
+  const part = settings.categories.find((c) => c.id === categoryId)?.part
+  return part ?? (ESSENTIAL_CATEGORIES.has(categoryId) ? 'essential' : 'pleasure')
 }
 
 /**
@@ -82,7 +107,7 @@ export interface Targets {
   salary: number
   /** Budget quotidien : les dépenses ni prévues ni exceptionnelles, quel que soit le compte qui paie. */
   envelope: number
-  /** Part du budget quotidien prévue pour les courses ; le reste va à tout ce qui n'en est pas. */
+  /** Part du budget quotidien prévue pour l'essentiel ; le reste va au plaisir. */
   envelopeGroceries: number
   /** Cible de l'objectif « Investissement » d'avant les objectifs ; lue par `goalTarget`. */
   dca: number
@@ -180,7 +205,7 @@ export type StoredSettings = Omit<Settings, 'assignments' | 'plannedLinks' | 'sm
 /** Rattachement manuel qui détache une opération de toute dépense prévue. */
 export const NOT_PLANNED = ''
 
-/** Catégorie des courses : sa part du budget quotidien se mesure à la cible « courses ». */
+/** Catégorie des courses, fournie avec l'app. */
 export const GROCERIES = 'daily'
 /** Catégorie de repli quand rien ne classe l'opération. */
 export const FALLBACK = 'misc'
@@ -471,15 +496,22 @@ export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categ
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
   const usable = (id: string | undefined) => id !== undefined && settings.categories.some((c) => c.id === id)
   const plannedId = resolvePlanned(t, settings)
-  const withPlanned = plannedId ? { plannedId } : {}
+  // Sans rattachement manuel ni règle, la dépense prévue de la catégorie, s'il y en a une.
+  const withPlanned = (categoryId: string) => {
+    if (plannedId) return { plannedId }
+    if (settings.plannedLinks[t.id] !== undefined || natureOf(categoryId, settings) !== 'expense') return {}
+    const fallback = settings.categories.find((c) => c.id === categoryId)?.plannedId
+    return fallback !== undefined && settings.planned.some((p) => p.id === fallback) ? { plannedId: fallback } : {}
+  }
 
   const manual = settings.assignments[t.id]
-  if (usable(manual)) return { categoryId: manual, ...withPlanned, source: 'manual' }
+  if (usable(manual)) return { categoryId: manual, ...withPlanned(manual), source: 'manual' }
   const detected = detectedCategory(t, settings.accounts)
   if (detected && usable(detected)) return { categoryId: detected, source: 'detected' }
   const rule = rulesInOrder(settings.rules).find((r) => usable(r.categoryId) && matchesRule(t, r))
-  if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }
-  return { categoryId: fallbackCategory(t, settings), ...withPlanned, source: 'default' }
+  if (rule) return { categoryId: rule.categoryId, ...withPlanned(rule.categoryId), source: 'rule', ruleId: rule.id }
+  const fallback = fallbackCategory(t, settings)
+  return { categoryId: fallback, ...withPlanned(fallback), source: 'default' }
 }
 
 /** Règle qui correspond à une opération, et ce qu'elle y fait. */

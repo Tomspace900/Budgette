@@ -18,10 +18,6 @@ codée.
 
 ## Questions ouvertes
 
-- « Hors courses » vise le plaisir (bars, restos, loisirs, culture) mais contient aussi des
-  dépenses contraintes qui ne sont pas des dépenses prévues (santé, transports ponctuels). Si la
-  part plaisir doit être mesurée seule, il faudra dire, catégorie par catégorie, ce qui est
-  indispensable.
 - Contrôle de cohérence : sur une période, l'épargne réelle doit égaler la variation de la somme
   des soldes des comptes, hors gains de marché du PEA. Un écart signalerait un relevé manquant
   ou une opération mal classée. Possible seulement avec un solde connu en début et en fin de

@@ -78,6 +78,8 @@ export const settingsFields = {
       nature: v.optional(
         v.union(v.literal('expense'), v.literal('income'), v.literal('salary'), v.literal('savings'), v.literal('internal')),
       ),
+      part: v.optional(v.union(v.literal('essential'), v.literal('pleasure'))),
+      plannedId: v.optional(v.string()),
     }),
   ),
   planned: v.array(

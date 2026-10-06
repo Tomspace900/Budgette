@@ -84,6 +84,12 @@ Une catégorie créée est une dépense ou un revenu. Les catégories dont l'app
 quotidien », « Divers », « Autres revenus ») se renomment mais ne se suppriment pas, et gardent
 leur nature ; les autres catégories standard se suppriment comme celles qu'on crée.
 
+Une catégorie de dépense a aussi une **part du budget quotidien** : **Essentiel** (par défaut :
+courses, logement, transports, santé, enfants, impôts, banque et assurances) ou **Plaisir**
+(toutes les autres, « Divers » et les catégories créées compris). Elle peut enfin avoir une
+**dépense prévue** : ses opérations qu'aucun choix manuel ni aucune règle ne rattache y vont
+(« Vacances et voyages » → une dépense prévue annuelle « Vacances », lissée sur douze mois).
+
 Catégorie d'une opération, dans l'ordre :
 
 1. le **choix manuel** ;
@@ -133,7 +139,8 @@ marchand par marchand, parmi les dépenses et les revenus, et la validation mém
 en règle. Une opération positive dans une catégorie de dépense est un remboursement et vient en
 déduction de cette dépense.
 
-Une opération peut en plus être rattachée à une **dépense prévue** (choix manuel, sinon règle).
+Une opération peut en plus être rattachée à une **dépense prévue** : choix manuel (« aucune »
+compris), sinon règle, sinon la dépense prévue de sa catégorie.
 
 ### Lignes du mois
 
@@ -142,7 +149,7 @@ Une opération peut en plus être rattachée à une **dépense prévue** (choix 
 | Salaire | salaires reçus | salaire net |
 | Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
 | Dépenses prévues annuelles | parts du mois de ses paiements, chacun lissé sur douze mois | 1/12 du montant annuel |
-| Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles, parts des lissées comprises ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, avant tout le plaisir (restos, bars, loisirs, culture) | courses + hors courses |
+| Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles, parts des lissées comprises ; part « Essentiel » ou « Plaisir » selon la part de leur catégorie | essentiel + plaisir |
 | Objectif d'épargne, livrets | argent net entré sur ses livrets, hors intérêts | montant mensuel |
 | Objectif d'épargne, placements | achats nets sur ses placements, frais compris | montant mensuel |
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeMonth } from './budget'
-import { DEFAULT_SETTINGS, type Settings } from './settings'
+import { DEFAULT_SETTINGS, NOT_PLANNED, type Settings } from './settings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -202,5 +202,51 @@ describe('le budget suit la nature de la catégorie', () => {
     expect(after.realSavings.salary).toBe(270000)
     expect(after.realSavings.otherIncome.total).toBe(0)
     expect(after.envelope.spent).toBe(5000)
+  })
+})
+
+describe('essentiel et plaisir', () => {
+  const ops = [
+    tx('courses', { amount: -12000 }),
+    tx('metro', { amount: -2000 }),
+    tx('resto', { amount: -4000 }),
+    tx('inconnu', { amount: -1000 }),
+  ]
+  const base: Settings = { ...settings, assignments: { courses: 'daily', metro: 'transport', resto: 'outings' } }
+  const parts = (s: Settings) => computeMonth(ops, '2026-03', s, new Set()).envelope.parts
+
+  it('courses, transports, santé… vont à l’essentiel ; sorties et Divers au plaisir', () => {
+    expect(parts(base)).toMatchObject([
+      { id: 'essential', name: 'Essentiel', actual: 14000, target: 30000 },
+      { id: 'pleasure', name: 'Plaisir', actual: 5000, target: 20000 },
+    ])
+  })
+
+  it('la part choisie sur une catégorie passe avant celle par défaut', () => {
+    const categories = base.categories.map((c) => (c.id === 'transport' ? { ...c, part: 'pleasure' as const } : c))
+    expect(parts({ ...base, categories }).map((p) => p.actual)).toEqual([12000, 7000])
+  })
+})
+
+describe('dépense prévue d’une catégorie', () => {
+  const holidays: Settings = {
+    ...settings,
+    planned: [{ id: 'holidays', name: 'Vacances', period: 'yearly' }],
+    categories: settings.categories.map((c) => (c.id === 'travel' ? { ...c, plannedId: 'holidays' } : c)),
+    assignments: { avion: 'travel', train: 'travel' },
+    targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, planned: { holidays: 120000 } } }],
+  }
+  const ops = [tx('avion', { amount: -60000 }), tx('train', { amount: -6000 })]
+
+  it('rattache ses opérations sans rattachement, lissées sur douze mois comme toute annuelle', () => {
+    const b = computeMonth(ops, '2026-03', holidays, new Set())
+    expect(b.lines.find((l) => l.id === 'holidays')).toMatchObject({ actual: 5500, target: 10000 })
+    expect(b.envelope.spent).toBe(0)
+  })
+
+  it('un rattachement manuel, même « aucune », passe avant', () => {
+    const b = computeMonth(ops, '2026-03', { ...holidays, plannedLinks: { train: NOT_PLANNED } }, new Set())
+    expect(b.lines.find((l) => l.id === 'holidays')!.actual).toBe(5000)
+    expect(b.envelope.spent).toBe(6000)
   })
 })
