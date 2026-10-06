@@ -23,41 +23,12 @@ codée.
   ou une opération mal classée. Possible seulement avec un solde connu en début et en fin de
   période pour chaque compte.
 
-## Classement par Gemini : décisions à coder
+## Classement par Gemini : reste à faire
 
-Constat : la main et Gemini ne classent pas de la même façon. À la main, on classe une opération,
-et « Toujours » crée une règle « libellé contient ». Gemini ne voit que les opérations en repli,
-juge un libellé affiché par mois pour toutes ses opérations, et la validation écrit un choix
-manuel sur chacune plus une règle « libellé est exactement ». Conséquences : ses classements validés restent figés
-(modifier la règle ne touche plus le passé), il n'apprend que de ses propres règles exactes
-(ni les règles « libellé contient » ni les choix manuels ne lui sont montrés), et un marchand
-fourre-tout (Amazon, PayPal, SumUp, virement à un particulier) reçoit une seule catégorie.
+- Les règles proposées par Gemini portent sur le libellé (contient ou est exactement) et, au
+  besoin, le montant ; pas encore sur le compte ni le code marchand.
 
-### Étape 1 : Gemini classe opération par opération et propose des règles
-
-- **Un avis par opération** à classer : sa catégorie et, s'il y en a une de même nature, sa
-  ligne du budget (dépense prévue, revenu prévu, objectif d'épargne).
-- **Des règles proposées à côté**, au même format que celles créées à la main (libellé contient
-  ou est exactement, au besoin compte ou code marchand), quand plusieurs opérations relèvent
-  clairement de la même logique (« libellé contient SNCF → Transports »). Aucune pour un marchand
-  fourre-tout : ses opérations gardent un avis chacune.
-- **Vérification par le code** : une règle proposée est évaluée sur tout l'historique et montrée
-  avec sa portée (« s'applique aussi à 14 autres opérations ») ; elle est écartée si elle
-  changerait le classement d'opérations déjà rangées ailleurs par une règle ou à la main.
-- **Revue** : toutes les opérations sont listées, sans « × 3 ». Celles d'une règle proposée sont
-  regroupées sous elle, avec une case « créer la règle » cochée par défaut ; les autres suivent,
-  une par ligne, chacune avec son sélecteur.
-- **Validation** :
-  - règle acceptée : la règle est créée, ses opérations la suivent sans choix manuel (la modifier
-    plus tard les reclasse, passé compris) ;
-  - opération changée à l'intérieur d'un groupe : choix manuel, une exception assumée ;
-  - opération sans règle : choix manuel, comme un classement à la main.
-- **Même geste à la main** : « Toujours » dans la fiche crée le même type de règle.
-- **Gemini apprend de l'utilisateur** : toutes les règles et les derniers choix manuels lui sont
-  donnés en exemples, plus seulement les règles « libellé est exactement ».
-- Gemini ne voit toujours que les opérations « à classer » (en repli).
-
-### Étape 2 : revue du mois
+## Revue du mois
 
 Ce qui ne dépend pas du libellé mais du montant, des habitudes et de l'état du budget, dans une
 passe séparée, sur un mois déjà classé :
@@ -80,7 +51,7 @@ passe séparée, sur un mois déjà classé :
   continuent de le lire.
 - **Analyse du mois en cours** : un bouton sur l'Aperçu qui ouvre le chat sur une analyse du
   mois (où en est la marge, ce qui dérape, ce qui reste à classer ou à lisser). Peut se confondre
-  avec la revue du mois de l'étape 3.
+  avec la revue du mois.
 - **Chat mieux informé** : lui envoyer davantage de contexte, par exemple les règles et leur
   portée, les lignes du budget avec leur historique de cibles, les soldes et objectifs d'épargne,
   les lissées en cours avec leurs parts restantes, la tendance et la moyenne par catégorie sur

@@ -4,9 +4,12 @@ import {
   CLASSIFY_SCHEMA,
   classificationCandidates,
   classifySystem,
+  classificationOrder,
   dropRareNewCategories,
-  merchantGroups,
+  type ManualExample,
+  manualExamples,
   parseClassification,
+  type RuleSuggestion,
   type Suggestion,
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
@@ -29,8 +32,8 @@ import { toDomain } from './flows'
 import { ownerId, requireOwner } from './lib'
 import { settingsDoc } from './settings'
 
-/** Marchands par lot de classification : assez peu pour une réponse JSON fiable. */
-const BATCH_SIZE = 50
+/** Opérations par lot de classification : assez peu pour une réponse JSON fiable. */
+const BATCH_SIZE = 60
 
 /**
  * Modèles utilisés ; chacun se remplace par une variable d'environnement du déploiement. Le
@@ -111,7 +114,11 @@ export const classifyInput = internalQuery({
   handler: async (ctx, { month }) => {
     const data = await snapshot(ctx)
     if (!data) return null
-    return { settings: data.settings, candidates: classificationCandidates(data.transactions, month, data.settings) }
+    return {
+      settings: data.settings,
+      candidates: classificationCandidates(data.transactions, month, data.settings),
+      manual: manualExamples(data.transactions, data.settings),
+    }
   },
 })
 
@@ -125,54 +132,63 @@ export const chatContext = internalQuery({
   },
 })
 
+const target = {
+  categoryId: v.union(v.string(), v.null()),
+  newCategory: v.optional(v.string()),
+  plannedId: v.optional(v.string()),
+  reason: v.string(),
+}
+
 /**
- * Soumet à Gemini les marchands du mois restés en « Divers » et renvoie un avis par opération,
- * y compris celles qu'il laisse en place.
+ * Soumet à Gemini les opérations du mois restées en repli : un avis par opération, y compris
+ * celles qu'il laisse en place, et les règles qu'il propose (vérifiées ensuite par l'appli).
  */
 export const classify = action({
   args: { month: v.string(), allowNewCategories: v.boolean() },
   returns: v.object({
-    suggestions: v.array(
+    suggestions: v.array(v.object({ transactionId: v.string(), ...target })),
+    rules: v.array(
       v.object({
-        transactionId: v.string(),
-        categoryId: v.union(v.string(), v.null()),
-        newCategory: v.optional(v.string()),
-        reason: v.string(),
+        condition: v.object({ contains: v.optional(v.string()), merchant: v.optional(v.string()), amount: v.optional(v.number()) }),
+        ...target,
       }),
     ),
   }),
-  handler: async (ctx, { month, allowNewCategories }): Promise<{ suggestions: Suggestion[] }> => {
-    const input: { settings: Settings; candidates: Transaction[] } | null = await ctx.runQuery(
+  handler: async (ctx, { month, allowNewCategories }): Promise<{ suggestions: Suggestion[]; rules: RuleSuggestion[] }> => {
+    const input: { settings: Settings; candidates: Transaction[]; manual: ManualExample[] } | null = await ctx.runQuery(
       internal.ai.classifyInput,
       { month },
     )
     if (!input) throw new ConvexError('Accès refusé.')
-    const { settings, candidates } = input
-    if (candidates.length === 0) return { suggestions: [] }
+    const { settings, manual } = input
+    const candidates = classificationOrder(input.candidates)
+    if (candidates.length === 0) return { suggestions: [], rules: [] }
 
     const config = { apiKey: apiKey(), model: models().classify }
-    const found: Suggestion[] = []
-    // Un marchand n'est jamais coupé entre deux lots.
-    const groups = merchantGroups(candidates)
-    for (let i = 0; i < groups.length; i += BATCH_SIZE) {
-      const batch = groups.slice(i, i + BATCH_SIZE).flat()
+    const suggestions: Suggestion[] = []
+    const rules: RuleSuggestion[] = []
+    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
+      const batch = candidates.slice(i, i + BATCH_SIZE)
       const raw = await generateJson<unknown>(config, {
         system: classifySystem(allowNewCategories),
-        prompt: buildClassifyPrompt(batch, settings),
+        prompt: buildClassifyPrompt(batch, settings, manual),
         schema: CLASSIFY_SCHEMA,
       }).catch((error: unknown) => {
         throw new ConvexError(error instanceof Error ? error.message : String(error))
       })
-      found.push(...parseClassification(raw, batch, settings, allowNewCategories))
+      const parsed = parseClassification(raw, batch, settings, allowNewCategories)
+      suggestions.push(...parsed.suggestions)
+      rules.push(...parsed.rules)
     }
     const merchant = new Map(candidates.map((t) => [t.id, merchantKey(t.label)]))
     const byId = new Map(candidates.map((t) => [t.id, t]))
     return {
       suggestions: dropRareNewCategories(
-        found,
+        suggestions,
         (id) => merchant.get(id)!,
         (id) => fallbackCategory(byId.get(id)!, settings),
       ),
+      rules,
     }
   },
 })

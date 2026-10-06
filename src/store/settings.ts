@@ -11,7 +11,6 @@ import {
   type SavingsGoal,
   FALLBACK,
   isRequiredCategory,
-  merchantKey,
   normalizeSettings,
   type PlannedExpense,
   type Rule,
@@ -409,19 +408,6 @@ useSettings.subscribe((state, previous) => {
 function schedulePush(): void {
   clearTimeout(pushTimer)
   pushTimer = setTimeout(() => void push(), PUSH_DELAY_MS)
-}
-
-/**
- * Mémorise le classement validé d'un libellé : une règle « libellé est exactement », visible et
- * modifiable dans Réglages, remplace celle qu'il avait déjà. « Divers » se mémorise aussi :
- * c'est une décision, et l'opération ne doit plus apparaître « à classer ».
- */
-export function rememberMerchant(label: string, categoryId: string) {
-  if (!label.trim()) return
-  const state = useSettings.getState()
-  const existing = state.rules.find((r) => r.merchant !== undefined && merchantKey(r.merchant) === merchantKey(label))
-  if (existing) state.updateRule(existing.id, { categoryId })
-  else state.addRule({ merchant: label.trim(), categoryId })
 }
 
 /**
