@@ -3,6 +3,8 @@
 - **Tout finit dans `main`.** Il n'y a pas d'environnement de preview : une fois le travail
   vérifié (`pnpm test`, `pnpm tsc -b`, `pnpm lint`, `pnpm build`), on le fusionne dans `main`
   sans attendre. Un push sur `main` déploie en production (Vercel + `convex deploy`).
+- La CI (`.github/workflows/ci.yml`) relance ces vérifications sur chaque PR et chaque push sur
+  `main` ; elle ne bloque rien, donc une CI rouge sur `main` se répare en priorité.
 - Jamais de `ignoreCommand` Vercel qui annulerait le déploiement de production.
 - pnpm uniquement.
 - Aucune donnée personnelle dans le dépôt : `exports/` et `private/` sont ignorés et ne sont
