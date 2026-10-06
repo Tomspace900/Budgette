@@ -55,9 +55,9 @@ Deux résultats, qui répondent à deux questions :
 ### Mois d'une opération
 
 Le mois de la date réelle (date d'achat pour une carte). Seule exception : une opération du
-**revenu prévu** (le salaire, voir ci-dessous) reçue à partir du 25 finance le mois suivant,
-qu'elle y soit classée par une règle ou à la main : un classement modifié déplace aussitôt
-l'opération de mois. Un autre revenu reste au mois de sa date.
+**revenu de référence** (le salaire, voir ci-dessous) reçue à partir du 25 finance le mois
+suivant, qu'elle y soit classée par une règle ou à la main : un classement modifié déplace
+aussitôt l'opération de mois. Tout autre revenu, prévu ou non, reste au mois de sa date.
 
 ### Catégorie d'une opération
 
@@ -84,15 +84,28 @@ désigne, les replis « Divers » et « Autres revenus » et « Virement interne
 et gardent leur nature ; toutes les autres, Salaire compris, se suppriment et changent de nature
 comme celles qu'on crée.
 
-Une catégorie de revenu peut alimenter le **revenu prévu** : il n'y en a qu'un, le salaire, avec
-sa cible (Réglages → Budget). Une base vierge y rattache la catégorie Salaire. Les réglages
-enregistrés avec l'ancienne nature « Salaire » passent en revenu rattaché au revenu prévu.
+Le budget (Réglages → Budget) est fait de **postes**, chacun avec une cible mensuelle datée, et
+chacun alimenté d'une seule façon :
 
-Une catégorie de dépense a aussi une **part du budget quotidien** : **Essentiel** (par défaut :
-courses, logement, transports, santé, enfants, impôts, banque et assurances) ou **Plaisir**
-(toutes les autres, « Divers » et les catégories créées compris). Elle peut enfin avoir une
-**dépense prévue** : ses opérations qu'aucun choix manuel ni aucune règle ne rattache y vont
-(« Vacances et voyages » → une dépense prévue annuelle « Vacances », lissée sur douze mois).
+| Poste | Combien | Alimenté par |
+| --- | --- | --- |
+| Revenu prévu (Salaire…) | autant qu'on veut | les catégories de revenu qui y sont rattachées (facultatif : sinon un autre revenu) |
+| Dépense prévue (Loyer…) | autant qu'on veut, mensuelle ou annuelle | les règles et les choix manuels seulement, jamais une catégorie |
+| Enveloppe (Essentiel, Plaisir…) | une au moins | ses catégories : chaque catégorie de dépense est dans exactement une enveloppe |
+| Objectif d'épargne | autant qu'on veut | ses comptes (Réglages → Données → Comptes) |
+
+Un seul revenu prévu est le **revenu de référence** : celui qui décide du mois d'une opération
+(voir ci-dessus). Une base vierge a le revenu prévu Salaire, de référence, nourri par la catégorie
+Salaire, et deux enveloppes : **Essentiel** (logement, courses, transports, santé, enfants,
+impôts, banque et assurances) et **Plaisir** (les autres, « Divers » compris). Une catégorie créée
+rejoint l'enveloppe de « Divers » tant qu'on ne lui en choisit pas une autre. Supprimer une
+enveloppe confie ses catégories à la première restante ; supprimer un revenu prévu laisse ses
+catégories en autres revenus.
+
+Les réglages enregistrés avant les postes sont repris sans perte : Essentiel et Plaisir deviennent
+des enveloppes (cibles reprises des anciens montants), chaque catégorie de dépense reçoit son
+enveloppe explicitement (celle choisie, sinon celle d'avant), l'ancienne nature « Salaire »
+devient un revenu rattaché au salaire, et une catégorie ne rattache plus à une dépense prévue.
 
 Catégorie d'une opération, dans l'ordre :
 
@@ -144,16 +157,16 @@ en règle. Une opération positive dans une catégorie de dépense est un rembou
 déduction de cette dépense.
 
 Une opération peut en plus être rattachée à une **dépense prévue** : choix manuel (« aucune »
-compris), sinon règle, sinon la dépense prévue de sa catégorie.
+compris), sinon règle.
 
 ### Lignes du mois
 
 | Ligne | Réel | Cible |
 | --- | --- | --- |
-| Salaire (revenu prévu) | opérations des catégories rattachées au revenu prévu | salaire net |
+| Chaque revenu prévu | opérations de ses catégories | montant mensuel |
 | Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
 | Dépenses prévues annuelles | parts du mois de ses paiements, chacun lissé sur douze mois | 1/12 du montant annuel |
-| Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles, parts des lissées comprises ; part « Essentiel » ou « Plaisir » selon la part de leur catégorie | essentiel + plaisir |
+| Chaque enveloppe | les dépenses de ses catégories, ni prévues ni exceptionnelles, parts des lissées comprises | montant mensuel ; leur somme est le budget quotidien |
 | Objectif d'épargne, livrets | argent net entré sur ses livrets, hors revenus (intérêts classés en revenu) | montant mensuel |
 | Objectif d'épargne, placements | achats nets sur ses placements, frais compris | montant mensuel |
 
@@ -194,17 +207,19 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
 
 ### Marge
 
-- **Cible** : revenu prévu (salaire) − dépenses prévues mensuelles − 1/12 des annuelles − budget
-  quotidien − objectifs d'épargne, toutes cibles.
+- **Cible** : revenus prévus − dépenses prévues mensuelles − 1/12 des annuelles − enveloppes −
+  objectifs d'épargne, toutes cibles.
 - **Réelle** : tous les revenus reçus (salaire et autres revenus) − dépenses prévues réelles
   (annuelles : parts du mois de leurs paiements) − budget quotidien réel (parts des lissées
   comprises) − cibles des objectifs d'épargne. Le salaire est le salaire réel du mois : une prime
   s'y ajoute, un mois plus court se ressent ; un cadeau reçu, une vente ou des intérêts gonflent
   la marge du mois. L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne
   regonfle pas la marge, la dépense se voit dans le budget quotidien.
-- **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le
-  salaire attendu (rien du revenu prévu reçu ce mois-ci), moins les dépenses prévues mensuelles
-  sans opération et le reste du budget quotidien. Une dépense annuelle n'est jamais « à venir ».
+- **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus
+  chaque revenu prévu attendu (rien reçu ce mois-ci : sa cible), moins le **reste attendu** de
+  chaque dépense prévue mensuelle et de chaque enveloppe (sa cible moins ce qui est déjà passé,
+  s'il est positif ; une enveloppe dépassée ne mange pas le reste des autres). Une dépense
+  annuelle n'est jamais « à venir ».
 - **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`), plus celle
   du mois affiché. Avant ce mois, les mois sont du rodage.
 
@@ -221,7 +236,7 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
 ### Épargne réelle
 
 ```
-salaire reçu + autres revenus − (dépenses prévues + budget quotidien + exceptionnelles), au réel
+revenus prévus reçus + autres revenus − (dépenses prévues + enveloppes + exceptionnelles), au réel
 ```
 
 Une lissée, comme le paiement d'une annuelle, y compte pour sa part du mois, comme partout : sur sa période, l'épargne réelle ne

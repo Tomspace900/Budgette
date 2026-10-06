@@ -18,32 +18,68 @@ export interface Category {
    * catégorie de dépense, une opération positive est un remboursement qui vient en déduction.
    */
   nature?: CategoryNature
-  /** Dépense : sa part du budget quotidien ; absente, celle par défaut (`partOf`). */
-  part?: DailyPart
-  /**
-   * Dépense : dépense prévue à laquelle se rattachent ses opérations qu'aucun choix manuel ni
-   * aucune règle ne rattache (Voyages → Vacances). Revenu : `EXPECTED_INCOME` quand ses opérations
-   * forment le revenu prévu (Salaire).
-   */
+  /** Dépense : son enveloppe (`envelopeOf`). */
+  part?: string
+  /** Revenu : le revenu prévu qu'elle alimente ; absent, un autre revenu. */
   plannedId?: string
 }
 
 /**
- * Les deux parts du budget quotidien : l'essentiel du quotidien (courses, transports, santé…) et
- * le plaisir (sorties, loisirs, shopping…).
+ * Enveloppe du budget quotidien (Essentiel, Plaisir…) : les dépenses de ses catégories qu'aucune
+ * règle ni aucun choix ne rattache à une dépense prévue. Leur somme est le budget quotidien.
  */
-export type DailyPart = 'essential' | 'pleasure'
+export interface Envelope {
+  id: string
+  name: string
+}
+
+/** Revenu prévu (Salaire…), alimenté par les catégories de revenu qui y sont rattachées. */
+export interface ExpectedIncome {
+  id: string
+  name: string
+}
+
+/** Enveloppes d'une base vierge ; leurs identifiants reprennent les parts d'avant les enveloppes. */
+export const DEFAULT_ENVELOPES: Envelope[] = [
+  { id: 'essential', name: 'Essentiel' },
+  { id: 'pleasure', name: 'Plaisir' },
+]
+
+/** Revenu prévu d'une base vierge ; son identifiant reprend celui de l'ancien salaire. */
+export const DEFAULT_INCOMES: ExpectedIncome[] = [{ id: 'salary', name: 'Salaire' }]
+
+export function envelopesOf(settings: Pick<Settings, 'envelopes'>): Envelope[] {
+  return settings.envelopes?.length ? settings.envelopes : DEFAULT_ENVELOPES
+}
+
+export function incomesOf(settings: Pick<Settings, 'incomes'>): ExpectedIncome[] {
+  return settings.incomes ?? DEFAULT_INCOMES
+}
+
+/** Revenu de référence : celui choisi, sinon le premier ; `undefined` sans revenu prévu. */
+export function referenceIncomeOf(settings: Pick<Settings, 'incomes' | 'referenceIncome'>): string | undefined {
+  const incomes = incomesOf(settings)
+  return (incomes.find((i) => i.id === settings.referenceIncome) ?? incomes[0])?.id
+}
 
 /**
- * Catégories fournies comptées dans l'essentiel tant qu'aucune part n'est choisie ; toutes les
- * autres, celles qu'on crée et « Divers » compris, vont au plaisir.
+ * Enveloppe d'une catégorie de dépense : la sienne, sinon celle de « Divers », sinon la première
+ * (une catégorie créée par Gemini n'en a pas encore).
  */
-const ESSENTIAL_CATEGORIES = new Set(['daily', 'housing', 'transport', 'health', 'kids', 'taxes', 'finance'])
+export function envelopeOf(categoryId: string, settings: Pick<Settings, 'categories' | 'envelopes'>): string {
+  const envelopes = envelopesOf(settings)
+  const known = (id: string | undefined) => id !== undefined && envelopes.some((e) => e.id === id)
+  const own = settings.categories.find((c) => c.id === categoryId)?.part
+  if (known(own)) return own!
+  const fallback = settings.categories.find((c) => c.id === FALLBACK)?.part
+  return known(fallback) ? fallback! : envelopes[0].id
+}
 
-/** Part du budget quotidien d'une catégorie de dépense. */
-export function partOf(categoryId: string, settings: Pick<Settings, 'categories'>): DailyPart {
-  const part = settings.categories.find((c) => c.id === categoryId)?.part
-  return part ?? (ESSENTIAL_CATEGORIES.has(categoryId) ? 'essential' : 'pleasure')
+/** Revenu prévu qu'alimente une catégorie, ou `undefined` (autre revenu). */
+export function incomeOf(categoryId: string, settings: Pick<Settings, 'categories' | 'incomes'>): string | undefined {
+  const category = settings.categories.find((c) => c.id === categoryId)
+  if (category?.nature !== 'income') return undefined
+  return incomesOf(settings).some((i) => i.id === category.plannedId) ? category.plannedId : undefined
 }
 
 /**
@@ -103,12 +139,16 @@ export interface Rule {
 
 /** Cibles mensuelles en centimes. */
 export interface Targets {
-  /** Revenu prévu (le salaire). */
+  /** Cible du salaire d'avant les revenus prévus ; lue par `incomeTarget`. */
   salary: number
-  /** Budget quotidien : les dépenses ni prévues ni exceptionnelles, quel que soit le compte qui paie. */
+  /** Budget quotidien d'avant les enveloppes ; lu par `envelopeTarget`. */
   envelope: number
-  /** Part du budget quotidien prévue pour l'essentiel ; le reste va au plaisir. */
+  /** Part « Essentiel » d'avant les enveloppes ; lue par `envelopeTarget`. */
   envelopeGroceries: number
+  /** Cible de chaque revenu prévu. */
+  incomes?: Record<string, number>
+  /** Cible de chaque enveloppe. */
+  envelopes?: Record<string, number>
   /** Cible de l'objectif « Investissement » d'avant les objectifs ; lue par `goalTarget`. */
   dca: number
   /** Cible de l'objectif « Épargne » d'avant les objectifs ; lue par `goalTarget`. */
@@ -158,6 +198,14 @@ export interface Settings {
    * (`withAccountRules`) : une règle supprimée ne revient pas.
    */
   accountRules?: AccountId[]
+  /** Enveloppes du budget quotidien, une au moins ; absent, `DEFAULT_ENVELOPES`. */
+  envelopes?: Envelope[]
+  /** Revenus prévus ; absent, `DEFAULT_INCOMES`. */
+  incomes?: ExpectedIncome[]
+  /**
+   * Revenu de référence (`referenceIncomeOf`) : versé à partir du 25, il finance le mois suivant.
+   */
+  referenceIncome?: string
   /** Hypothèses de la projection des placements. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */
@@ -204,6 +252,22 @@ export function goalTarget(goalId: string, targets: Targets): number {
   return targets.goals?.[goalId] ?? (goalId === 'dca' ? targets.dca : goalId === 'livret' ? targets.livretProvision : 0)
 }
 
+/** Cible mensuelle d'une enveloppe ; Essentiel et Plaisir reprennent les cibles d'avant les enveloppes. */
+export function envelopeTarget(envelopeId: string, targets: Targets): number {
+  const legacy =
+    envelopeId === 'essential'
+      ? targets.envelopeGroceries
+      : envelopeId === 'pleasure'
+        ? targets.envelope - targets.envelopeGroceries
+        : 0
+  return targets.envelopes?.[envelopeId] ?? legacy
+}
+
+/** Cible mensuelle d'un revenu prévu ; le salaire reprend la cible d'avant les revenus prévus. */
+export function incomeTarget(incomeId: string, targets: Targets): number {
+  return targets.incomes?.[incomeId] ?? (incomeId === 'salary' ? targets.salary : 0)
+}
+
 /** Réglages enregistrés d'un bloc ; les choix faits sur les opérations ont leur propre table. */
 export type StoredSettings = Omit<Settings, 'assignments' | 'plannedLinks' | 'smoothing'>
 
@@ -224,11 +288,6 @@ export const INTEREST = 'interest'
 export const INVESTMENT = 'investment'
 export const SAVINGS = 'savings'
 
-/**
- * Revenu prévu du budget : le salaire, avec sa cible (`Targets.salary`). Une catégorie de revenu
- * qui y est rattachée (`Category.plannedId`) l'alimente.
- */
-export const EXPECTED_INCOME = 'salary'
 
 /** Les catégories, telles qu'on les présente : par groupe de natures, dans cet ordre. */
 export const CATEGORY_GROUPS: { title: string; natures: CategoryNature[] }[] = [
@@ -247,11 +306,10 @@ export function transactionNature(t: Transaction, settings: Settings): CategoryN
   return natureOf(resolveCategory(t, settings).categoryId, settings)
 }
 
-/** Opération du revenu prévu : sa catégorie est un revenu rattaché au revenu prévu. */
-export function isExpectedIncome(t: Transaction, settings: Settings): boolean {
-  const { categoryId } = resolveCategory(t, settings)
-  const category = settings.categories.find((c) => c.id === categoryId)
-  return category?.nature === 'income' && category.plannedId === EXPECTED_INCOME
+/** Opération du revenu de référence (le salaire) : sa catégorie alimente ce revenu prévu. */
+export function isReferenceIncome(t: Transaction, settings: Settings): boolean {
+  const reference = referenceIncomeOf(settings)
+  return reference !== undefined && incomeOf(resolveCategory(t, settings).categoryId, settings) === reference
 }
 
 /**
@@ -279,21 +337,21 @@ export const DEFAULT_SETTINGS: Settings = {
   livretFloor: 0,
   tranches: { amount: 0, months: [] },
   categories: [
-    { id: 'housing', name: 'Logement' },
-    { id: GROCERIES, name: 'Courses et quotidien' },
-    { id: 'outings', name: 'Restos et sorties' },
-    { id: 'transport', name: 'Transports' },
-    { id: 'health', name: 'Santé' },
-    { id: 'subscriptions', name: 'Abonnements et télécoms' },
-    { id: 'shopping', name: 'Shopping' },
-    { id: 'leisure', name: 'Loisirs et culture' },
-    { id: 'travel', name: 'Vacances et voyages' },
-    { id: 'kids', name: 'Enfants' },
-    { id: 'taxes', name: 'Impôts et taxes' },
-    { id: 'finance', name: 'Banque et assurances' },
-    { id: 'giftsOut', name: 'Cadeaux et dons' },
-    { id: FALLBACK, name: 'Divers' },
-    { id: SALARY, name: 'Salaire', nature: 'income', plannedId: EXPECTED_INCOME },
+    { id: 'housing', name: 'Logement', part: 'essential' },
+    { id: GROCERIES, name: 'Courses et quotidien', part: 'essential' },
+    { id: 'outings', name: 'Restos et sorties', part: 'pleasure' },
+    { id: 'transport', name: 'Transports', part: 'essential' },
+    { id: 'health', name: 'Santé', part: 'essential' },
+    { id: 'subscriptions', name: 'Abonnements et télécoms', part: 'pleasure' },
+    { id: 'shopping', name: 'Shopping', part: 'pleasure' },
+    { id: 'leisure', name: 'Loisirs et culture', part: 'pleasure' },
+    { id: 'travel', name: 'Vacances et voyages', part: 'pleasure' },
+    { id: 'kids', name: 'Enfants', part: 'essential' },
+    { id: 'taxes', name: 'Impôts et taxes', part: 'essential' },
+    { id: 'finance', name: 'Banque et assurances', part: 'essential' },
+    { id: 'giftsOut', name: 'Cadeaux et dons', part: 'pleasure' },
+    { id: FALLBACK, name: 'Divers', part: 'pleasure' },
+    { id: SALARY, name: 'Salaire', nature: 'income', plannedId: 'salary' },
     { id: 'benefits', name: 'Aides et allocations', nature: 'income' },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
     { id: INTEREST, name: 'Intérêts', nature: 'income' },
@@ -302,6 +360,9 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: INVESTMENT, name: 'Investissement', nature: 'savings' },
     { id: INTERNAL, name: 'Virement interne', nature: 'internal' },
   ],
+  envelopes: DEFAULT_ENVELOPES,
+  incomes: DEFAULT_INCOMES,
+  referenceIncome: 'salary',
   // Dépenses prévues et règles sont propres à chacun : une base vierge n'en a aucune.
   planned: [],
   rules: [],
@@ -330,11 +391,20 @@ export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: str
   return (history.findLast((h) => h.from <= month) ?? history[0]).targets
 }
 
-/** Marge cible : revenu prévu moins tout ce qui est planifié. */
-export function cushionTarget(settings: Pick<Settings, 'planned' | 'savingsGoals'>, targets: Targets): number {
+/** Total prévu du budget quotidien : la somme des enveloppes. */
+export function envelopesTarget(settings: Pick<Settings, 'envelopes'>, targets: Targets): number {
+  return envelopesOf(settings).reduce((s, e) => s + envelopeTarget(e.id, targets), 0)
+}
+
+/** Marge cible : revenus prévus moins tout ce qui est planifié. */
+export function cushionTarget(
+  settings: Pick<Settings, 'planned' | 'savingsGoals' | 'envelopes' | 'incomes'>,
+  targets: Targets,
+): number {
+  const incomes = incomesOf(settings).reduce((s, i) => s + incomeTarget(i.id, targets), 0)
   const planned = settings.planned.reduce((s, p) => s + monthlyShare(p, targets), 0)
   const goals = goalsOf(settings).reduce((s, g) => s + goalTarget(g.id, targets), 0)
-  return targets.salary - planned - targets.envelope - goals
+  return incomes - planned - envelopesTarget(settings, targets) - goals
 }
 
 /** Forme comparable d'un nom de marchand : casse et espaces ignorés. */
@@ -475,21 +545,14 @@ export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categ
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
   const usable = (id: string | undefined) => id !== undefined && settings.categories.some((c) => c.id === id)
   const plannedId = resolvePlanned(t, settings)
-  // Sans rattachement manuel ni règle, la dépense prévue de la catégorie, s'il y en a une.
-  const withPlanned = (categoryId: string) => {
-    if (plannedId) return { plannedId }
-    if (settings.plannedLinks[t.id] !== undefined || natureOf(categoryId, settings) !== 'expense') return {}
-    const fallback = settings.categories.find((c) => c.id === categoryId)?.plannedId
-    return fallback !== undefined && settings.planned.some((p) => p.id === fallback) ? { plannedId: fallback } : {}
-  }
+  const withPlanned = plannedId ? { plannedId } : {}
 
   const manual = settings.assignments[t.id]
-  if (usable(manual)) return { categoryId: manual, ...withPlanned(manual), source: 'manual' }
+  if (usable(manual)) return { categoryId: manual, ...withPlanned, source: 'manual' }
   if (t.flow === 'internal' && usable(INTERNAL)) return { categoryId: INTERNAL, source: 'internal' }
   const rule = rulesInOrder(settings.rules).find((r) => usable(r.categoryId) && matchesRule(t, r))
-  if (rule) return { categoryId: rule.categoryId, ...withPlanned(rule.categoryId), source: 'rule', ruleId: rule.id }
-  const fallback = fallbackCategory(t, settings)
-  return { categoryId: fallback, ...withPlanned(fallback), source: 'default' }
+  if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }
+  return { categoryId: fallbackCategory(t, settings), ...withPlanned, source: 'default' }
 }
 
 /** Règle qui correspond à une opération, et ce qu'elle y fait. */
@@ -557,24 +620,62 @@ const LEGACY_NATURE: Record<string, SavedNature> = {
   [OTHER_INCOME]: 'income',
 }
 
+/** Catégories comptées dans l'essentiel avant les enveloppes ; les autres allaient au plaisir. */
+const LEGACY_ESSENTIAL = new Set(['daily', 'housing', 'transport', 'health', 'kids', 'taxes', 'finance'])
+
 /**
- * Réglages enregistrés remis au format courant : règles d'enseignes retirées de l'application,
- * catégories indispensables manquantes rajoutées, nature explicite pour chaque catégorie d'avant
- * les natures, et la catégorie de l'ancienne nature « salaire » devenue un revenu qui alimente le
- * revenu prévu. Renvoie l'objet reçu quand rien ne change.
+ * Réglages enregistrés remis au format courant, sans rien perdre : règles d'enseignes retirées
+ * de l'application, catégories indispensables manquantes rajoutées, enveloppes et revenus prévus
+ * explicites (Essentiel et Plaisir, Salaire de référence), nature explicite pour chaque catégorie
+ * d'avant les natures, et pour chaque catégorie :
+ * - dépense : son enveloppe, explicite (celle d'avant, sinon Essentiel ou Plaisir comme avant) ;
+ *   plus de dépense prévue, que seules les règles et les choix manuels rattachent ;
+ * - revenu : son revenu prévu s'il existe ; l'ancienne nature « salaire » alimente le salaire ;
+ * - épargne et virements : ni enveloppe ni revenu prévu.
+ * Renvoie l'objet reçu quand rien ne change.
  */
 export function normalizeSettings(saved: SavedSettings): StoredSettings {
+  const envelopes = envelopesOf(saved)
+  const incomes = incomesOf(saved)
+  const hasEnvelope = (id: string | undefined) => id !== undefined && envelopes.some((e) => e.id === id)
+  const hasIncome = (id: string | undefined) => id !== undefined && incomes.some((i) => i.id === id)
+  const legacyEnvelope = (id: string) => {
+    const part = LEGACY_ESSENTIAL.has(id) ? 'essential' : 'pleasure'
+    return hasEnvelope(part) ? part : envelopes[0].id
+  }
+
   let changed = false
   const categories = saved.categories.map((c): Category => {
-    const nature = c.nature ?? LEGACY_NATURE[c.id]
-    if (nature === c.nature && nature !== 'salary') return c as Category
+    const savedNature = c.nature ?? LEGACY_NATURE[c.id]
+    const nature: CategoryNature | undefined = savedNature === 'salary' ? 'income' : savedNature
+    const isExpense = nature === undefined || nature === 'expense'
+    const part = isExpense ? (hasEnvelope(c.part) ? c.part : legacyEnvelope(c.id)) : undefined
+    const linked = savedNature === 'salary' ? (hasIncome('salary') ? 'salary' : incomes[0]?.id) : c.plannedId
+    const plannedId = nature === 'income' && hasIncome(linked) ? linked : undefined
+    if (nature === c.nature && part === c.part && plannedId === c.plannedId) return c as Category
     changed = true
-    return nature === 'salary' ? { ...c, nature: 'income', plannedId: EXPECTED_INCOME } : { ...c, nature }
+    const { nature: _nature, part: _part, plannedId: _plannedId, ...rest } = c
+    return {
+      ...rest,
+      ...(nature !== undefined ? { nature } : {}),
+      ...(part !== undefined ? { part } : {}),
+      ...(plannedId !== undefined ? { plannedId } : {}),
+    }
   })
   const missing = missingRequiredCategories(categories)
   const rules = saved.rules.filter((rule) => !isRetiredRule(rule))
-  if (!changed && missing.length === 0 && rules.length === saved.rules.length) return saved as StoredSettings
-  return { ...saved, categories: [...categories, ...missing], rules }
+  const referenceIncome = referenceIncomeOf(saved)
+  const explicit =
+    saved.envelopes?.length && saved.incomes !== undefined && saved.referenceIncome === referenceIncome
+  if (!changed && missing.length === 0 && rules.length === saved.rules.length && explicit) return saved as StoredSettings
+  return {
+    ...saved,
+    categories: [...categories, ...missing],
+    rules,
+    envelopes,
+    incomes,
+    ...(referenceIncome !== undefined ? { referenceIncome } : {}),
+  }
 }
 
 /** Catégorie que reçoit la règle d'un compte d'épargne ou de placement. */

@@ -4,7 +4,7 @@ import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { classificationCandidates } from '@/domain/ai/classify'
-import { computeMonth, DAILY, type LineResult } from '@/domain/budget'
+import { computeMonth, type LineResult } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
@@ -104,10 +104,9 @@ export function OverviewView({
   // un mois entièrement couvert affiche sa marge réelle.
   const covered = lastStatement >= `${month}-${String(pace.daysInMonth).padStart(2, '0')}`
   const toCome = covered ? [] : cushion.toCome
-  const salaryToCome = covered ? 0 : cushion.salaryToCome
-  const pending = toCome.reduce((s, x) => s + x.amount, 0)
+  const incomeToCome = covered ? [] : cushion.incomeToCome
   const margin = covered ? cushion.left : cushion.projected
-  const anticipating = pending > 0 || salaryToCome > 0
+  const anticipating = toCome.length > 0 || incomeToCome.length > 0
   const stale = lastStatement !== '' && daysBetween(lastStatement, todayIso()) > STALE_DAYS
 
   return (
@@ -183,11 +182,19 @@ export function OverviewView({
               // La cascade explique l'écart entre le compte aujourd'hui et la marge annoncée.
               <dl className="space-y-1.5 border-t pt-2.5 text-xs">
                 <Step label="Marge à ce jour" value={cushion.left} />
-                {salaryToCome > 0 && <Step label="Salaire attendu" value={salaryToCome} sign />}
+                {incomeToCome.map((x) => (
+                  <Step key={x.id} label={`${x.name}, attendu`} value={x.amount} sign />
+                ))}
                 {toCome.map((x) => (
                   <Step
                     key={x.id}
-                    label={x.id === DAILY ? 'Reste du budget quotidien' : `${x.name}, pas encore passé`}
+                    label={
+                      x.kind === 'envelope'
+                        ? `${x.name}, reste du mois`
+                        : x.started
+                          ? `${x.name}, reste attendu`
+                          : `${x.name}, pas encore passé`
+                    }
                     value={-x.amount}
                     sign
                   />
@@ -222,7 +229,7 @@ export function OverviewView({
               {real.rate !== null && <Percent value={real.rate} />}
             </div>
             <dl className="space-y-1.5 border-t pt-2.5 text-xs">
-              <Step label="Salaire" value={real.salary} />
+              <Step label="Revenus prévus" value={real.expectedIncome} />
               <Step label="Dépenses" value={-real.spent} sign />
             </dl>
             {(real.otherIncome.transactions.length > 0 || b.exceptional.transactions.length > 0) && (
@@ -334,7 +341,7 @@ export function OverviewView({
                 key={line.id}
                 line={line}
                 // Pas encore passé : un écart ici serait une fausse économie.
-                upcoming={toCome.some((x) => x.id === line.id) || (line.id === 'salary' && salaryToCome > 0)}
+                upcoming={toCome.some((x) => x.id === line.id) || incomeToCome.some((x) => x.id === line.id)}
                 onOpen={() => openDrill(line.name, line.transactions)}
               />
             ))}

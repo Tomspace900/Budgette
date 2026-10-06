@@ -120,7 +120,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Les revenus (le salaire, revenu prévu, et tous les autres) financent les dépenses prévues (loyer, abonnements…), le budget quotidien (toutes les dépenses ni prévues ni exceptionnelles, en deux parts selon leur catégorie : l'essentiel, comme les courses, les transports ou la santé, et le plaisir, comme les sorties, les loisirs ou le shopping) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame, tout revenu l'augmente. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Chaque paiement d'une dépense prévue annuelle se lisse de lui-même sur les douze mois qui commencent au sien. Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
+Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Les revenus (les revenus prévus, comme le salaire, et tous les autres) financent les dépenses prévues (loyer, abonnements…, rattachées par des règles), le budget quotidien (toutes les dépenses ni prévues ni exceptionnelles, réparties en enveloppes selon leur catégorie, par exemple l'essentiel et le plaisir) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame, tout revenu l'augmente. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Chaque paiement d'une dépense prévue annuelle se lisse de lui-même sur les douze mois qui commencent au sien. Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 
@@ -138,11 +138,11 @@ ${b.lines
 Dépenses réelles par catégorie, tous comptes confondus :
 ${b.categories.map((c) => `- ${c.name} : ${euros(c.actual)}`).join('\n')}
 
-Budget quotidien : ${euros(b.envelope.spent)} dépensés sur ${euros(b.envelope.target)}, reste ${euros(b.envelope.left)}.
+Budget quotidien, toutes enveloppes : ${euros(b.envelope.spent)} dépensés sur ${euros(b.envelope.target)}, reste ${euros(b.envelope.left)}.
 ${b.envelope.parts.map((p) => `- ${p.name} : ${euros(p.actual)} / ${euros(p.target)}`).join('\n')}
 
 Marge : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Exceptionnelles du mois (hors budget) : ${euros(b.exceptional.total)} ; parts du mois des dépenses lissées, déjà comptées : ${euros(b.smoothed.total)}.
-Épargne réelle du mois : ${euros(b.realSavings.net)} (salaire ${euros(b.realSavings.salary)}, autres revenus ${euros(b.realSavings.otherIncome.total)}, dépenses ${euros(b.realSavings.spent)})${b.realSavings.year ? ` ; depuis janvier : ${euros(b.realSavings.year.net)}, dont ${euros(b.realSavings.year.exceptional.total)} d'exceptionnelles` : ''}.
+Épargne réelle du mois : ${euros(b.realSavings.net)} (revenus prévus ${euros(b.realSavings.expectedIncome)}, autres revenus ${euros(b.realSavings.otherIncome.total)}, dépenses ${euros(b.realSavings.spent)})${b.realSavings.year ? ` ; depuis janvier : ${euros(b.realSavings.year.net)}, dont ${euros(b.realSavings.year.exceptional.total)} d'exceptionnelles` : ''}.
 Matelas d'urgence sanctuarisé sur les livrets : ${euros(settings.livretFloor)}.
 
 ## Opérations des ${HISTORY_MONTHS} derniers mois, du plus récent au plus ancien

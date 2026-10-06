@@ -3,7 +3,11 @@ import { type Account, knownAccounts } from '@/domain/accounts'
 import {
   type Category,
   DEFAULT_SETTINGS,
+  envelopeOf,
+  envelopesOf,
   goalsOf,
+  incomesOf,
+  referenceIncomeOf,
   type SavingsGoal,
   FALLBACK,
   isRequiredCategory,
@@ -40,6 +44,17 @@ interface SettingsState extends Settings {
   addCategory: (name: string) => string
   updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'nature' | 'part' | 'plannedId'>>) => void
   removeCategory: (id: string) => void
+  /** Renvoie l'identifiant de l'enveloppe créée. */
+  addEnvelope: (name: string) => string
+  renameEnvelope: (id: string, name: string) => void
+  /** Ses catégories rejoignent la première autre enveloppe ; la dernière enveloppe reste. */
+  removeEnvelope: (id: string) => void
+  /** Renvoie l'identifiant du revenu prévu créé. */
+  addIncome: (name: string) => string
+  renameIncome: (id: string, name: string) => void
+  /** Ses catégories deviennent d'autres revenus ; s'il était la référence, le premier restant l'est. */
+  removeIncome: (id: string) => void
+  setReferenceIncome: (id: string) => void
   /** Renvoie l'identifiant de la dépense prévue créée. */
   addPlanned: (name: string) => string
   updatePlanned: (id: string, patch: Partial<Omit<PlannedExpense, 'id'>>) => void
@@ -102,12 +117,13 @@ export const useSettings = create<SettingsState>()((set) => ({
 
       addCategory: (name) => {
         const id = uid()
-        // « Divers », catégorie de repli, reste en fin de liste.
-        set(({ categories }) => ({
-          categories: categories.toSpliced(
-            categories.findIndex((c) => c.id === FALLBACK),
+        // « Divers », catégorie de repli, reste en fin de liste ; une catégorie créée rejoint son
+        // enveloppe tant qu'on ne lui en choisit pas une autre.
+        set((state) => ({
+          categories: state.categories.toSpliced(
+            state.categories.findIndex((c) => c.id === FALLBACK),
             0,
-            { id, name },
+            { id, name, part: envelopeOf(FALLBACK, state) },
           ),
         }))
         return id
@@ -128,6 +144,44 @@ export const useSettings = create<SettingsState>()((set) => ({
           assignments: without(assignments, id),
         }))
       },
+
+      addEnvelope: (name) => {
+        const id = uid()
+        set((state) => ({ envelopes: [...envelopesOf(state), { id, name }] }))
+        return id
+      },
+      renameEnvelope: (id, name) =>
+        set((state) => ({ envelopes: envelopesOf(state).map((e) => (e.id === id ? { ...e, name } : e)) })),
+      removeEnvelope: (id) =>
+        set((state) => {
+          const envelopes = envelopesOf(state).filter((e) => e.id !== id)
+          if (envelopes.length === 0) return {}
+          return {
+            envelopes,
+            categories: state.categories.map((c) => (c.part === id ? { ...c, part: envelopes[0].id } : c)),
+          }
+        }),
+      addIncome: (name) => {
+        const id = uid()
+        set((state) => ({ incomes: [...incomesOf(state), { id, name }] }))
+        return id
+      },
+      renameIncome: (id, name) =>
+        set((state) => ({ incomes: incomesOf(state).map((i) => (i.id === id ? { ...i, name } : i)) })),
+      removeIncome: (id) =>
+        set((state) => {
+          const incomes = incomesOf(state).filter((i) => i.id !== id)
+          return {
+            incomes,
+            referenceIncome: referenceIncomeOf({ incomes, referenceIncome: state.referenceIncome }),
+            categories: state.categories.map((c) => {
+              if (c.plannedId !== id) return c
+              const { plannedId: _, ...rest } = c
+              return rest
+            }),
+          }
+        }),
+      setReferenceIncome: (referenceIncome) => set({ referenceIncome }),
 
       addPlanned: (name) => {
         const id = uid()
@@ -222,6 +276,9 @@ function syncedPart(state: Settings): SyncedSettings {
     ownerNames,
     accounts,
     accountRules,
+    envelopes,
+    incomes,
+    referenceIncome,
     projection,
   } = state
   return {
@@ -236,6 +293,9 @@ function syncedPart(state: Settings): SyncedSettings {
     ownerNames,
     accounts,
     accountRules,
+    envelopes,
+    incomes,
+    referenceIncome,
     projection,
   }
 }

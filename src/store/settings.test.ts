@@ -181,3 +181,37 @@ describe('règles des comptes', () => {
     await vi.runAllTimersAsync()
   })
 })
+
+describe('enveloppes et revenus prévus', () => {
+  it('une enveloppe supprimée confie ses catégories à la première restante ; la dernière reste', async () => {
+    receiveRemoteSettings(defaults)
+    const { addEnvelope, updateCategory, removeEnvelope } = useSettings.getState()
+    const car = addEnvelope('Voiture')
+    updateCategory('transport', { part: car })
+    removeEnvelope(car)
+    expect(useSettings.getState().categories.find((c) => c.id === 'transport')?.part).toBe('essential')
+    removeEnvelope('essential')
+    removeEnvelope('pleasure')
+    expect(useSettings.getState().envelopes).toEqual([{ id: 'pleasure', name: 'Plaisir' }])
+    expect(useSettings.getState().categories.filter((c) => c.part === 'essential')).toEqual([])
+    await vi.runAllTimersAsync()
+  })
+
+  it('une catégorie créée rejoint l’enveloppe de Divers', async () => {
+    receiveRemoteSettings(defaults)
+    const id = useSettings.getState().addCategory('Sport')
+    expect(useSettings.getState().categories.find((c) => c.id === id)?.part).toBe('pleasure')
+    await vi.runAllTimersAsync()
+  })
+
+  it('un revenu prévu supprimé laisse ses catégories en autres revenus et cède la référence', async () => {
+    receiveRemoteSettings(defaults)
+    const { addIncome, removeIncome } = useSettings.getState()
+    const caf = addIncome('CAF')
+    removeIncome('salary')
+    const state = useSettings.getState()
+    expect(state.referenceIncome).toBe(caf)
+    expect(state.categories.find((c) => c.id === 'salary')?.plannedId).toBeUndefined()
+    await vi.runAllTimersAsync()
+  })
+})

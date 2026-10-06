@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withSalaries } from './salary'
-import { DEFAULT_SETTINGS, EXPECTED_INCOME, SALARY, type Settings } from './settings'
+import { DEFAULT_SETTINGS, SALARY, type Settings } from './settings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -48,10 +48,18 @@ describe('le mois d’un salaire suit sa catégorie', () => {
     expect(paid.budgetMonth).toBe('2026-12')
   })
 
-  it('toute catégorie de revenu rattachée au revenu prévu en fait partie', () => {
-    const categories = [...DEFAULT_SETTINGS.categories, { id: 'prime', name: 'Primes', nature: 'income' as const, plannedId: EXPECTED_INCOME }]
+  it('seul le revenu de référence passe au mois suivant', () => {
+    const categories = [...DEFAULT_SETTINGS.categories, { id: 'prime', name: 'Primes', nature: 'income' as const, plannedId: 'salary' }]
     const [paid] = withSalaries([ce('mai', '2026-05-28')], settings({ categories, assignments: { mai: 'prime' } }))
     expect(paid.budgetMonth).toBe('2026-06')
+    // Un autre revenu prévu, versé le 28 pour son propre mois, y reste.
+    const caf = settings({
+      incomes: [...DEFAULT_SETTINGS.incomes!, { id: 'caf', name: 'CAF' }],
+      categories: DEFAULT_SETTINGS.categories.map((c) => (c.id === 'benefits' ? { ...c, plannedId: 'caf' } : c)),
+      assignments: { mai: 'benefits' },
+    })
+    expect(withSalaries([ce('mai', '2026-05-28')], caf)[0].budgetMonth).toBe('2026-05')
+    expect(withSalaries([ce('mai', '2026-05-28')], { ...caf, referenceIncome: 'caf' })[0].budgetMonth).toBe('2026-06')
   })
 
   it('rien à changer : la liste reçue est rendue telle quelle', () => {

@@ -1,12 +1,16 @@
 import {
   cushionTarget,
-  EXPECTED_INCOME,
+  envelopeOf,
+  envelopesOf,
+  envelopeTarget,
   goalOf,
   goalsOf,
   goalTarget,
+  incomeOf,
+  incomesOf,
+  incomeTarget,
   monthlyShare,
   natureOf,
-  partOf,
   resolveCategory,
   type Settings,
   targetsFor,
@@ -42,7 +46,7 @@ export interface MonthBudget {
     left: number
     /** Dépenses courantes, tous comptes : ni prévues, ni exceptionnelles. */
     transactions: Transaction[]
-    /** Les deux parts du budget quotidien : l'essentiel, puis le plaisir. */
+    /** Une ligne par enveloppe, dans l'ordre des enveloppes. */
     parts: LineResult[]
   }
   /**
@@ -54,12 +58,13 @@ export interface MonthBudget {
     target: number
     left: number
     /**
-     * Ce qui doit encore passer ce mois-ci : dépenses prévues sans aucune opération, reste du
-     * budget quotidien. Montants positifs, à débiter.
+     * Ce qui doit encore passer ce mois-ci : le reste attendu de chaque dépense prévue mensuelle
+     * (sa cible moins ce qui est passé, `started` dès une opération) et de chaque enveloppe.
+     * Montants positifs, à débiter.
      */
-    toCome: { id: string; name: string; amount: number }[]
-    /** Revenu prévu (le salaire) attendu mais pas encore arrivé (0 s'il est là). */
-    salaryToCome: number
+    toCome: { id: string; name: string; amount: number; kind: 'planned' | 'envelope'; started: boolean }[]
+    /** Revenus prévus attendus : ceux qui n'ont encore rien reçu ce mois-ci, à leur cible. */
+    incomeToCome: { id: string; name: string; amount: number }[]
     /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
     projected: number
     /**
@@ -82,9 +87,9 @@ export interface MonthBudget {
    * pas : l'argent reste à soi.
    */
   realSavings: {
-    /** Revenu prévu : le salaire. */
-    salary: number
-    /** Autres revenus : les catégories de revenu non rattachées au revenu prévu. */
+    /** Revenus prévus reçus (le salaire…). */
+    expectedIncome: number
+    /** Autres revenus : les catégories de revenu rattachées à aucun revenu prévu. */
     otherIncome: { total: number; transactions: Transaction[] }
     /** Dépenses prévues, budget quotidien (parts des lissées comprises) et exceptionnelles, en positif. */
     spent: number
@@ -103,9 +108,6 @@ export interface MonthBudget {
   }
   saveback: number
 }
-
-/** Identifiant de la ligne du budget quotidien. */
-export const DAILY = 'envelope'
 
 const sum = (xs: Transaction[]) => xs.reduce((s, t) => s + t.amount, 0)
 /** Somme des débits exprimée en positif (sans produire de -0). */
@@ -137,7 +139,7 @@ export function computeMonth(
   for (const m of months) {
     if (m.slice(0, 4) !== month.slice(0, 4) || m > month) continue
     const b = m === month ? base : computeBase(transactions, m, settings, exceptionalIds)
-    income += b.realSavings.salary + b.realSavings.otherIncome.total
+    income += b.realSavings.expectedIncome + b.realSavings.otherIncome.total
     net += b.realSavings.net
     exceptional.push(...b.exceptional.transactions)
   }
@@ -244,37 +246,38 @@ export function computeBase(
   const targets = targetsFor(settings, month)
   const inMonth = budgetTransactions(transactions, month, settings, exceptionalIds)
 
+  const envelopes = envelopesOf(settings)
+  const incomes = incomesOf(settings)
   const byPlanned = new Map<string, Transaction[]>(settings.planned.map((p) => [p.id, []]))
+  const byEnvelope = new Map<string, Transaction[]>(envelopes.map((e) => [e.id, []]))
+  const byIncome = new Map<string, Transaction[]>(incomes.map((i) => [i.id, []]))
   const byCategory = new Map<string, Transaction[]>(settings.categories.map((c) => [c.id, []]))
-  const expectedIncome = new Set(
-    settings.categories.filter((c) => c.nature === 'income' && c.plannedId === EXPECTED_INCOME).map((c) => c.id),
-  )
-  const salary: Transaction[] = []
   const otherIncome: Transaction[] = []
   const exceptional: Transaction[] = []
   const daily: Transaction[] = []
-  const categoryOf = new Map<Transaction, string>()
 
-  // Seule la nature de la catégorie compte, quel que soit le compte qui a payé : un revenu (le
-  // revenu prévu ou un autre), de l'épargne ou un virement interne (neutres), sinon une dépense
-  // prévue, une exceptionnelle ou le budget quotidien.
+  // Seule la catégorie compte, quel que soit le compte qui a payé : un revenu (prévu ou autre),
+  // de l'épargne ou un virement interne (neutres), sinon une dépense prévue (par une règle ou un
+  // choix), une exceptionnelle ou l'enveloppe de sa catégorie.
   for (const t of inMonth) {
     const { plannedId, categoryId } = resolveCategory(t, settings)
     byCategory.get(categoryId)?.push(t)
-    categoryOf.set(t, categoryId)
     const nature = natureOf(categoryId, settings)
-    if (nature === 'income') (expectedIncome.has(categoryId) ? salary : otherIncome).push(t)
+    if (nature === 'income') {
+      const incomeId = incomeOf(categoryId, settings)
+      ;(incomeId === undefined ? otherIncome : byIncome.get(incomeId)!).push(t)
+    }
     if (nature !== 'expense') continue
     // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois. La
     // part d'une lissée est une dépense comme une autre.
     if (exceptionalIds.has(t.id)) exceptional.push(t)
     else if (plannedId) byPlanned.get(plannedId)!.push(t)
-    else daily.push(t)
+    else {
+      daily.push(t)
+      byEnvelope.get(envelopeOf(categoryId, settings))!.push(t)
+    }
   }
   const shares = inMonth.filter((t) => t.share !== undefined)
-  const essential = daily.filter((t) => partOf(categoryOf.get(t)!, settings) === 'essential')
-  const isEssential = new Set(essential)
-  const pleasure = daily.filter((t) => !isEssential.has(t))
 
   // Objectifs d'épargne : ce qui est entré sur les livrets (hors intérêts, un autre revenu), ou
   // ce qui a été investi sur les placements (achats nets, frais compris). Un déplacement d'un
@@ -297,57 +300,66 @@ export function computeBase(
     actual: spentOf(list),
     transactions: list,
   })
+  const incomeLines = incomes.map((i): LineResult => {
+    const list = byIncome.get(i.id)!
+    return { id: i.id, name: i.name, group: 'income', target: incomeTarget(i.id, targets), actual: sum(list), transactions: list }
+  })
   const plannedLines = settings.planned.map((p): LineResult => {
     const line = expense(p.id, p.name, monthlyShare(p, targets), byPlanned.get(p.id)!)
     if (p.period !== 'yearly') return line
     return { ...line, yearly: { annual: targets.planned[p.id] ?? 0 } }
   })
+  const envelopeLines = envelopes.map((e) => expense(e.id, e.name, envelopeTarget(e.id, targets), byEnvelope.get(e.id)!))
 
-  const lines: LineResult[] = [
-    { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
-    ...plannedLines,
-    expense(DAILY, 'Budget quotidien', targets.envelope, daily),
-    ...goalLines,
-  ]
+  const lines: LineResult[] = [...incomeLines, ...plannedLines, ...envelopeLines, ...goalLines]
 
   // Marge = ce qui reste des revenus une fois les dépenses passées et l'épargne mise de côté.
   // L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas la
   // marge, la dépense se voit dans le budget quotidien.
   // Une dépense annuelle pèse sur la marge pour les parts du mois de ses paiements.
+  const received = incomeLines.reduce((s, l) => s + l.actual, 0)
   const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
   const spent = spentOf(daily)
   const savingsTarget = goalLines.reduce((s, l) => s + l.target, 0)
-  const cushionLeft = sum(salary) + sum(otherIncome) - planned - spent - savingsTarget
+  const cushionLeft = received + sum(otherIncome) - planned - spent - savingsTarget
 
-  // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
-  // diffère un peu : seules celles qui n'ont rien vu passer restent attendues. Une annuelle ne
-  // l'est jamais : ses paiements se lissent sur l'année.
-  const toCome = plannedLines
-    .filter((l) => !l.yearly && l.transactions.length === 0 && l.target > 0)
+  // Reste attendu : la cible de chaque dépense prévue mensuelle et de chaque enveloppe, moins ce
+  // qui est déjà passé. Une annuelle ne l'est jamais : ses paiements se lissent sur l'année.
+  const remaining = (l: LineResult, kind: 'planned' | 'envelope') => ({
+    id: l.id,
+    name: l.name,
+    amount: l.target - l.actual,
+    kind,
+    started: l.transactions.length > 0,
+  })
+  const toCome = [
+    ...plannedLines.filter((l) => !l.yearly).map((l) => remaining(l, 'planned')),
+    ...envelopeLines.map((l) => remaining(l, 'envelope')),
+  ].filter((x) => x.amount > 0)
+  // Un revenu prévu qui a reçu quelque chose ce mois-ci est arrivé, même d'un montant différent.
+  const incomeToCome = incomeLines
+    .filter((l) => l.transactions.length === 0 && l.target > 0)
     .map((l) => ({ id: l.id, name: l.name, amount: l.target }))
-  if (targets.envelope > spent) toCome.push({ id: DAILY, name: 'Budget quotidien', amount: targets.envelope - spent })
-  const salaryToCome = salary.length === 0 ? targets.salary : 0
-  const projected = cushionLeft + salaryToCome - toCome.reduce((s, x) => s + x.amount, 0)
+  const projected =
+    cushionLeft + incomeToCome.reduce((s, x) => s + x.amount, 0) - toCome.reduce((s, x) => s + x.amount, 0)
+  const dailyTarget = envelopeLines.reduce((s, l) => s + l.target, 0)
 
   return {
     month,
     isTransition: month < settings.startMonth,
     lines,
     envelope: {
-      target: targets.envelope,
+      target: dailyTarget,
       spent,
-      left: targets.envelope - spent,
+      left: dailyTarget - spent,
       transactions: daily,
-      parts: [
-        expense('essential', 'Essentiel', targets.envelopeGroceries, essential),
-        expense('pleasure', 'Plaisir', targets.envelope - targets.envelopeGroceries, pleasure),
-      ],
+      parts: envelopeLines,
     },
     cushion: {
       target: cushionTarget(settings, targets),
       left: cushionLeft,
       toCome,
-      salaryToCome,
+      incomeToCome,
       projected,
       cumulative: null,
     },
@@ -362,16 +374,16 @@ export function computeBase(
       .sort((a, b) => b.actual - a.actual),
     exceptional: { total: sum(exceptional), transactions: exceptional },
     smoothed: { total: sum(shares), transactions: shares },
-    realSavings: realSavingsOf(sum(salary), otherIncome, planned + spent - sum(exceptional)),
+    realSavings: realSavingsOf(received, otherIncome, planned + spent - sum(exceptional)),
     saveback: sum(inMonth.filter((t) => t.bankType?.includes('SAVEBACK'))),
   }
 }
 
-function realSavingsOf(salary: number, otherIncome: Transaction[], spent: number): MonthBudget['realSavings'] {
-  const income = salary + sum(otherIncome)
+function realSavingsOf(expectedIncome: number, otherIncome: Transaction[], spent: number): MonthBudget['realSavings'] {
+  const income = expectedIncome + sum(otherIncome)
   const net = income - spent
   return {
-    salary,
+    expectedIncome,
     otherIncome: { total: sum(otherIncome), transactions: otherIncome },
     spent,
     net,

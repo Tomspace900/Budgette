@@ -268,10 +268,15 @@ describe('rapprochement et budget', () => {
     // entre comptes n'y changent rien.
     expect(b.cushion.target).toBe(250000 - 80000 - 3000 - 25000 - 40000 - 30000)
     expect(b.cushion.left).toBe(250000 + 50 - 80000 - 2999 - 6670 - 25000 - 30000)
-    // Les dépenses prévues sont passées ; reste le budget quotidien du mois.
-    expect(b.cushion.toCome).toEqual([{ id: 'envelope', name: 'Budget quotidien', amount: 40000 - 6670 }])
-    expect(b.cushion.salaryToCome).toBe(0)
-    expect(b.cushion.projected).toBe(b.cushion.left - (40000 - 6670))
+    // Les dépenses prévues sont passées (Box et mobile à un centime près de sa cible) ; reste
+    // chaque enveloppe du mois.
+    expect(b.cushion.toCome).toEqual([
+      { id: 'telecom', name: 'Box et mobile', amount: 1, kind: 'planned', started: true },
+      { id: 'essential', name: 'Essentiel', amount: 25000 - 4870, kind: 'envelope', started: true },
+      { id: 'pleasure', name: 'Plaisir', amount: 15000 - 1800, kind: 'envelope', started: true },
+    ])
+    expect(b.cushion.incomeToCome).toEqual([])
+    expect(b.cushion.projected).toBe(b.cushion.left - (1 + 25000 - 4870 + 15000 - 1800))
 
     // Payer avec l'autre compte ne change rien au budget.
     const swapped = all.map((t) =>
@@ -307,11 +312,12 @@ describe('rapprochement et budget', () => {
     }
     // Un mois sans aucune opération : tout reste à venir, salaire compris.
     const b = computeMonth(all, '2026-04', settings, new Set())
-    expect(b.cushion.salaryToCome).toBe(250000)
-    expect(b.cushion.toCome).toEqual([
-      { id: 'rent', name: expect.any(String), amount: 80000 },
-      { id: 'gas', name: expect.any(String), amount: 6000 },
-      { id: 'envelope', name: 'Budget quotidien', amount: 40000 },
+    expect(b.cushion.incomeToCome).toEqual([{ id: 'salary', name: 'Salaire', amount: 250000 }])
+    expect(b.cushion.toCome.map((x) => [x.id, x.amount, x.started])).toEqual([
+      ['rent', 80000, false],
+      ['gas', 6000, false],
+      ['essential', 25000, false],
+      ['pleasure', 15000, false],
     ])
     // On retombe sur la marge prévue au budget.
     expect(b.cushion.projected).toBe(b.cushion.target)

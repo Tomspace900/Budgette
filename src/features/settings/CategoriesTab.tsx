@@ -1,4 +1,4 @@
-import { CalendarClock, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { CategoryIcon, ICON_COMPONENTS } from '@/components/CategoryIcon'
 import { inputClass } from '@/components/MoneyInput'
@@ -17,84 +17,85 @@ import {
   CATEGORY_GROUPS,
   type Category,
   type CategoryNature,
-  type DailyPart,
-  EXPECTED_INCOME,
+  envelopeOf,
+  envelopesOf,
+  incomeOf,
+  incomesOf,
   isRequiredCategory,
-  NOT_PLANNED,
   natureOf,
-  partOf,
 } from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { AddRow, Field, ListRow, Section } from './parts'
+import { AddRow, Field, ListRow, PosteIcon, Section } from './parts'
 
 export function CategoriesTab() {
-  const categories = useSettings((s) => s.categories)
-  const rules = useSettings((s) => s.rules)
-  const planned = useSettings((s) => s.planned)
-  const [edit, setEdit] = useState<{ category: Category | null } | null>(null)
+  const settings = useSettings()
+  const { categories, rules } = settings
+  const [edit, setEdit] = useState<{ category: Category | null; nature: ChosenNature } | null>(null)
   const [open, setOpen] = useState(false)
-  const openEdit = (category: Category | null) => {
-    setEdit({ category })
+  const openEdit = (category: Category | null, nature: ChosenNature) => {
+    setEdit({ category, nature })
     setOpen(true)
   }
+  const envelopeName = (id: string) => envelopesOf(settings).find((e) => e.id === id)?.name
+  const incomeName = (id: string | undefined) => incomesOf(settings).find((i) => i.id === id)?.name
   const row = (c: Category) => {
     const count = rules.filter((r) => r.categoryId === c.id).length
-    // Une dépense dit sa place dans le budget : sa part du quotidien, ou sa dépense prévue ; un
-    // revenu, s'il alimente le revenu prévu.
-    const linked = planned.find((p) => p.id === c.plannedId)
-    const nature = natureOf(c.id, { categories })
-    const place =
-      nature === 'expense'
-        ? ` · ${linked ? linked.name : PART_LABEL[partOf(c.id, { categories })]}`
-        : nature === 'income' && c.plannedId === EXPECTED_INCOME
-          ? ` · ${EXPECTED_INCOME_LABEL}`
-          : ''
+    // Sa place dans le budget : l'enveloppe d'une dépense, le revenu prévu d'un revenu.
+    const nature = natureOf(c.id, settings)
+    const poste =
+      nature === 'expense' ? envelopeName(envelopeOf(c.id, settings)) : nature === 'income' ? incomeName(incomeOf(c.id, settings)) : undefined
+    const place = poste ? ` · ${poste}` : ''
     return (
       <ListRow
         key={c.id}
         icon={<CategoryIcon category={c} className="size-4" />}
         label={c.name}
         detail={`${count} règle${count > 1 ? 's' : ''}${place}`}
-        onClick={() => openEdit(c)}
+        onClick={() => openEdit(c, chosen(nature))}
       />
     )
   }
   return (
     <div className="space-y-6">
-      {CATEGORY_GROUPS.map((group, i) => (
+      {CATEGORY_GROUPS.map((group) => (
         <Section key={group.title} title={group.title}>
-          {categories.filter((c) => group.natures.includes(natureOf(c.id, { categories }))).map(row)}
-          {i === 0 && <AddRow label="Nouvelle catégorie" onClick={() => openEdit(null)} />}
+          {categories.filter((c) => group.natures.includes(natureOf(c.id, settings))).map(row)}
+          <AddRow label="Nouvelle catégorie" onClick={() => openEdit(null, chosen(group.natures[0]))} />
         </Section>
       ))}
       <Panel open={open} onClose={() => setOpen(false)} title={edit?.category?.name ?? 'Nouvelle catégorie'}>
-        {edit && <CategoryForm key={edit.category?.id ?? 'new'} category={edit.category} onDone={() => setOpen(false)} />}
+        {edit && (
+          <CategoryForm
+            key={edit.category?.id ?? `new-${edit.nature}`}
+            category={edit.category}
+            nature={edit.nature}
+            onDone={() => setOpen(false)}
+          />
+        )}
       </Panel>
     </div>
   )
 }
 
-const PART_LABEL: Record<DailyPart, string> = { essential: 'Essentiel', pleasure: 'Plaisir' }
-const EXPECTED_INCOME_LABEL = 'Revenu prévu'
-
 /** Natures qu'on choisit ; « Virement interne » n'appartient qu'à sa catégorie. */
 type ChosenNature = Exclude<CategoryNature, 'internal'>
 const NATURE_LABEL: Record<ChosenNature, string> = { expense: 'Dépense', income: 'Revenu', savings: 'Épargne' }
+const chosen = (nature: CategoryNature): ChosenNature => (nature === 'internal' ? 'savings' : nature)
+/** Revenu rattaché à aucun revenu prévu. */
+const NO_INCOME = ''
 
-function CategoryForm({ category, onDone }: { category: Category | null; onDone: () => void }) {
+function CategoryForm({ category, nature: start, onDone }: { category: Category | null; nature: ChosenNature; onDone: () => void }) {
   const settings = useSettings()
   const initial = categoryStyle(category ?? undefined)
   const [name, setName] = useState(category?.name ?? '')
   const [color, setColor] = useState<CategoryColor>(initial.color)
   const [icon, setIcon] = useState<IconName>(initial.icon)
-  const current = category ? natureOf(category.id, settings) : 'expense'
-  const [nature, setNature] = useState<ChosenNature>(current === 'internal' ? 'expense' : current)
-  const [part, setPart] = useState<DailyPart>(category ? partOf(category.id, settings) : 'pleasure')
-  const [plannedId, setPlannedId] = useState(
-    settings.planned.some((p) => p.id === category?.plannedId) ? category!.plannedId! : NOT_PLANNED,
-  )
-  const [expected, setExpected] = useState(category?.plannedId === EXPECTED_INCOME)
+  const current = category ? natureOf(category.id, settings) : start
+  const [nature, setNature] = useState<ChosenNature>(chosen(current))
+  // Une catégorie créée rejoint l'enveloppe de « Divers » tant qu'on n'en choisit pas une autre.
+  const [envelope, setEnvelope] = useState(envelopeOf(category?.id ?? '', settings))
+  const [income, setIncome] = useState((category && incomeOf(category.id, settings)) ?? NO_INCOME)
   // Les catégories que le code désigne (Divers, Autres revenus, Virement interne) gardent leur nature.
   const fixedNature = !!category && isRequiredCategory(category.id)
   const valid = name.trim() !== ''
@@ -104,14 +105,13 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
   const save = () => {
     if (!valid) return
     const id = category?.id ?? settings.addCategory(name.trim())
-    const linked = isExpense ? (plannedId === NOT_PLANNED ? undefined : plannedId) : isIncome && expected ? EXPECTED_INCOME : undefined
     useSettings.getState().updateCategory(id, {
       name: name.trim(),
       color,
       icon,
       ...(fixedNature ? {} : { nature }),
-      ...(isExpense ? { part } : {}),
-      plannedId: linked,
+      part: isExpense ? envelope : undefined,
+      plannedId: isIncome && income !== NO_INCOME ? income : undefined,
     })
     onDone()
   }
@@ -155,58 +155,26 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
         </Field>
       )}
       {isExpense && (
-        <Field label="Budget quotidien">
-          <div className="flex gap-2" role="group" aria-label="Part du budget quotidien">
-            {(Object.keys(PART_LABEL) as DailyPart[]).map((value) => (
-              <Button
-                key={value}
-                type="button"
-                variant={part === value ? 'secondary' : 'ghost'}
-                aria-pressed={part === value}
-                onClick={() => setPart(value)}
-              >
-                {PART_LABEL[value]}
-              </Button>
-            ))}
-          </div>
+        <Field label="Enveloppe">
+          <Picker
+            label="Enveloppe de la catégorie"
+            value={envelope}
+            onChange={setEnvelope}
+            className="h-10 w-full"
+            options={envelopesOf(settings).map((e) => ({ value: e.id, label: e.name, icon: <PosteIcon kind="envelope" /> }))}
+          />
         </Field>
       )}
       {isIncome && (
-        <Field label={EXPECTED_INCOME_LABEL}>
-          <div className="flex gap-2" role="group" aria-label={EXPECTED_INCOME_LABEL}>
-            {(
-              [
-                [true, 'Salaire'],
-                [false, 'Autre revenu'],
-              ] as const
-            ).map(([value, label]) => (
-              <Button
-                key={label}
-                type="button"
-                variant={expected === value ? 'secondary' : 'ghost'}
-                aria-pressed={expected === value}
-                onClick={() => setExpected(value)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        </Field>
-      )}
-      {isExpense && settings.planned.length > 0 && (
-        <Field label="Dépense prévue">
+        <Field label="Revenu prévu">
           <Picker
-            label="Dépense prévue de la catégorie"
-            value={plannedId}
-            onChange={setPlannedId}
+            label="Revenu prévu de la catégorie"
+            value={income}
+            onChange={setIncome}
             className="h-10 w-full"
             options={[
-              { value: NOT_PLANNED, label: 'Aucune : budget quotidien' },
-              ...settings.planned.map((p) => ({
-                value: p.id,
-                label: p.name,
-                icon: <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
-              })),
+              { value: NO_INCOME, label: 'Aucun : autre revenu' },
+              ...incomesOf(settings).map((i) => ({ value: i.id, label: i.name, icon: <PosteIcon kind="income" /> })),
             ]}
           />
         </Field>
