@@ -6,9 +6,8 @@ import {
   classificationOrder,
   classifySystem,
   dropRareNewCategories,
-  manualExamples,
+  labelHistory,
   parseClassification,
-  vetRules,
 } from './classify'
 import { buildChatContext } from './context'
 import { checkModel, generateJson, streamChat } from './gemini'
@@ -59,17 +58,28 @@ describe('classification', () => {
     expect(classificationOrder([all[0], all[2], again]).map((t) => t.id)).toEqual(['cafe2', 'cafe', 'bar'])
   })
 
-  it('donne à Gemini les indices de chaque opération, les lignes du budget et les décisions de l’utilisateur', () => {
+  it('retrouve comment les opérations au même libellé ont déjà été classées', () => {
+    const history = [
+      ...all,
+      tx('aout1', { budgetMonth: '2026-08', label: 'CAFÉ DUPONT' }),
+      tx('aout2', { budgetMonth: '2026-08', label: 'Café Dupont' }),
+      tx('juil', { budgetMonth: '2026-07', label: 'Café Dupont' }),
+      tx('ailleurs', { label: 'Autre café' }),
+    ]
+    const settings = { ...TEST_SETTINGS, assignments: { aout1: 'outings', aout2: 'outings', juil: 'daily', ailleurs: 'outings' } }
+    // Les opérations encore à classer (comme celle de septembre) ne comptent pas.
+    expect(labelHistory(history, [all[0], all[2]], settings)).toEqual({ 'café dupont': { outings: 2, daily: 1 } })
+  })
+
+  it('donne à Gemini les indices de chaque opération, son historique, les lignes du budget et les règles', () => {
     const bank = tx('cafe2', { label: 'Café Dupont', rawLabel: 'CARTE 17/09/26 SUMUP *CAFE DUPONT', amount: -320, bankCategory: 'Restaurants, bars', bankParentCategory: 'Loisirs' })
     const settings = { ...TEST_SETTINGS, rules: [{ id: 'm1', merchant: 'Le Perchoir', categoryId: 'outings' }, ...TEST_SETTINGS.rules] }
-    const prompt = buildClassifyPrompt([bank, all[2]], settings, [{ label: 'Le Brixton', amount: -1250, categoryId: 'outings' }])
-    expect(prompt).toContain('"ref":"o0","libelle":"Café Dupont","brut":"CARTE 17/09/26 SUMUP *CAFE DUPONT","type":"Carte","montant":-3.2,"date":"2026-09-10","banque":"Loisirs > Restaurants, bars"')
+    const prompt = buildClassifyPrompt([bank, all[2]], settings, { 'café dupont': { daily: 1, outings: 4 } })
+    expect(prompt).toContain('"ref":"o0","libelle":"Café Dupont","brut":"CARTE 17/09/26 SUMUP *CAFE DUPONT","type":"Carte","montant":-3.2,"date":"2026-09-10","historique":"outings ×4, daily ×1","banque":"Loisirs > Restaurants, bars"')
     expect(prompt).toContain('"ref":"o1","libelle":"LE COMPTOIR","type":"Carte"')
     expect(prompt).toContain('"mcc":"7399"')
     expect(prompt).toContain('« Le Perchoir » exactement → outings')
     expect(prompt).toContain('« EDF » → housing, ligne gas')
-    expect(prompt).toContain('« ACME » → salary, ligne salary')
-    expect(prompt).toContain('Opérations classées à la main : Le Brixton (-12.5 €) → outings')
     expect(prompt).toContain('rent = Loyer (dépense prévue)')
     expect(prompt).toContain('salary = Salaire (revenu prévu)')
     expect(prompt).toContain('outings = Restos et sorties')
@@ -80,76 +90,38 @@ describe('classification', () => {
     expect(prompt).not.toContain('"id"')
   })
 
-  it('montre en exemple les derniers choix manuels, un par libellé et catégorie', () => {
-    const history = [
-      tx('old', { date: '2026-08-01', label: 'Le Brixton' }),
-      tx('new', { date: '2026-09-20', label: 'LE BRIXTON', amount: -800 }),
-      tx('other', { date: '2026-09-05', label: 'Fnac' }),
-      tx('free', { label: 'Sans choix' }),
-    ]
-    const settings = { ...TEST_SETTINGS, assignments: { old: 'outings', new: 'outings', other: 'shopping' } }
-    expect(manualExamples(history, settings)).toEqual([
-      { label: 'LE BRIXTON', amount: -800, categoryId: 'outings' },
-      { label: 'Fnac', amount: -1000, categoryId: 'shopping' },
-    ])
-  })
-
   it('rend un avis par opération envoyée, et laisse en place ce qui est inexploitable', () => {
-    const raw = {
-      operations: [
-        { ref: 'o0', category: 'outings', line: 'none', reason: 'Café de quartier' },
-        { ref: 'o0', category: 'shopping', line: 'none', reason: 'doublon ignoré' },
-        { ref: 'o1', category: 'rent', line: 'none', reason: "une dépense prévue n'est pas une catégorie" },
-        { ref: 'o9', category: 'outings', reason: 'référence inconnue' },
-        { ref: 'm2', category: 'outings', reason: 'référence mal formée' },
-      ],
-      regles: [],
-    }
-    expect(parseClassification(raw, candidates, TEST_SETTINGS, true).suggestions).toEqual([
+    const raw = [
+      { ref: 'o0', category: 'outings', line: 'none', reason: 'Café de quartier' },
+      { ref: 'o0', category: 'shopping', line: 'none', reason: 'doublon ignoré' },
+      { ref: 'o1', category: 'rent', line: 'none', reason: "une dépense prévue n'est pas une catégorie" },
+      { ref: 'o9', category: 'outings', reason: 'référence inconnue' },
+      { ref: 'm2', category: 'outings', reason: 'référence mal formée' },
+    ]
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, true)).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'Café de quartier' },
       { transactionId: 'bar', categoryId: 'misc', reason: "une dépense prévue n'est pas une catégorie" },
       { transactionId: 'carrefour', categoryId: 'misc', reason: "Gemini n'a pas répondu pour cette opération." },
     ])
-    expect(parseClassification({ oops: true }, candidates, TEST_SETTINGS, true)).toMatchObject({ rules: [] })
+    expect(parseClassification({ oops: true }, candidates, TEST_SETTINGS, true).map((s) => s.categoryId)).toEqual(['misc', 'misc', 'misc'])
   })
 
   it('ne garde une ligne du budget que si elle est de la nature de la catégorie', () => {
-    const raw = {
-      operations: [
-        { ref: 'o0', category: 'housing', line: 'rent', reason: 'Loyer' },
-        { ref: 'o1', category: 'outings', line: 'salary', reason: 'un revenu prévu pour une dépense' },
-        { ref: 'o2', category: 'daily', line: 'inconnue', reason: 'ligne inconnue' },
-      ],
-    }
-    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).suggestions.map((s) => [s.categoryId, s.plannedId])).toEqual([
+    const raw = [
+      { ref: 'o0', category: 'housing', line: 'rent', reason: 'Loyer' },
+      { ref: 'o1', category: 'outings', line: 'salary', reason: 'un revenu prévu pour une dépense' },
+      { ref: 'o2', category: 'daily', line: 'inconnue', reason: 'ligne inconnue' },
+    ]
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).map((s) => [s.categoryId, s.plannedId])).toEqual([
       ['housing', 'rent'],
       ['outings', undefined],
       ['daily', undefined],
     ])
   })
 
-  it('lit les règles proposées et écarte celles qui ne désignent rien de sûr', () => {
-    const raw = {
-      operations: [],
-      regles: [
-        { libelle: ' SNCF  CONNECT ', mode: 'contient', category: 'transport', line: 'commute', reason: 'Trains' },
-        { libelle: 'Café Dupont', mode: 'exact', category: 'outings', line: 'none', reason: 'Café' },
-        { libelle: 'MARTIN', mode: 'contient', montant: -850.5, category: 'housing', line: 'rent', reason: 'Loyer' },
-        { libelle: 'SF', mode: 'contient', category: 'subscriptions', line: 'none', reason: 'trop court' },
-        { libelle: 'X', mode: 'autre', category: 'outings', line: 'none', reason: 'mode inconnu' },
-        { libelle: 'ACME', mode: 'contient', category: 'none', line: 'none', reason: 'sans catégorie' },
-      ],
-    }
-    expect(parseClassification(raw, [], TEST_SETTINGS, false).rules).toEqual([
-      { condition: { contains: 'SNCF CONNECT' }, categoryId: 'transport', plannedId: 'commute', reason: 'Trains' },
-      { condition: { merchant: 'Café Dupont' }, categoryId: 'outings', reason: 'Café' },
-      { condition: { contains: 'MARTIN', amount: -85050 }, categoryId: 'housing', plannedId: 'rent', reason: 'Loyer' },
-    ])
-  })
-
   it('garde la justification quand Gemini ne tranche pas', () => {
-    const raw = { operations: [{ ref: 'o0', category: 'none', line: 'none', reason: 'Libellé tronqué' }] }
-    expect(parseClassification(raw, candidates, TEST_SETTINGS, true).suggestions[0]).toEqual({
+    const raw = [{ ref: 'o0', category: 'none', line: 'none', reason: 'Libellé tronqué' }]
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, true)[0]).toEqual({
       transactionId: 'cafe',
       categoryId: 'misc',
       reason: 'Libellé tronqué',
@@ -157,68 +129,22 @@ describe('classification', () => {
   })
 })
 
-describe('vérification des règles proposées', () => {
-  const sncf = (id: string, over: Partial<Transaction> = {}) => tx(id, { label: 'SNCF CONNECT', rawLabel: 'CB SNCF CONNECT', ...over })
-  const history = [
-    sncf('a'),
-    sncf('b'),
-    sncf('august', { date: '2026-08-10', budgetMonth: '2026-08' }),
-    tx('amazon1', { label: 'AMAZON', amount: -2000 }),
-    tx('amazon2', { label: 'AMAZON', amount: -4500 }),
-  ]
-  const advice = (id: string, categoryId: string) => ({ transactionId: id, categoryId, reason: '' })
-  const suggestions = [advice('a', 'transport'), advice('b', 'transport'), advice('amazon1', 'shopping'), advice('amazon2', 'leisure')]
-  const rule = (condition: { contains?: string; merchant?: string }, categoryId: string | null, extra = {}) => ({ condition, categoryId, reason: '', ...extra })
-
-  it('garde une règle qui classe des opérations de la revue comme Gemini, avec sa portée', () => {
-    expect(vetRules([rule({ contains: 'SNCF' }, 'transport')], suggestions, history, TEST_SETTINGS)).toEqual([
-      { ...rule({ contains: 'SNCF' }, 'transport'), id: 'r0', transactionIds: ['a', 'b'], others: 1 },
-    ])
-  })
-
-  it('écarte une règle qui contredit l’avis de Gemini sur une opération qu’elle attrape', () => {
-    expect(vetRules([rule({ contains: 'AMAZON' }, 'shopping')], suggestions, history, TEST_SETTINGS)).toEqual([])
-  })
-
-  it('écarte une règle qui reclasserait une opération déjà rangée par une règle', () => {
-    const edf = [...history, tx('edf', { label: 'EDF', rawLabel: 'PRLV EDF CLIENTS' })]
-    expect(vetRules([rule({ contains: 'EDF' }, 'subscriptions')], suggestions, edf, TEST_SETTINGS)).toEqual([])
-    // Même catégorie et même ligne : rien ne change pour elle, la règle passe.
-    const reviewed = [...edf, tx('edf2', { label: 'EDF', rawLabel: 'PRLV EDF CLIENTS' })]
-    const same = rule({ contains: 'EDF CLIENTS' }, 'housing', { plannedId: 'gas' })
-    expect(vetRules([same], [advice('edf2', 'housing')], reviewed, TEST_SETTINGS)).toMatchObject([{ transactionIds: ['edf2'], others: 0 }])
-  })
-
-  it('écarte une règle sans opération dans la revue, ou qui en dispute une à une règle gardée', () => {
-    const rules = [rule({ contains: 'SNCF' }, 'transport'), rule({ merchant: 'sncf connect' }, 'transport'), rule({ contains: 'TGV' }, 'transport')]
-    expect(vetRules(rules, suggestions, history, TEST_SETTINGS).map((r) => r.id)).toEqual(['r0'])
-  })
-
-  it('vérifie une règle vers une catégorie à créer', () => {
-    const created = [advice('a', 'x'), advice('b', 'x')].map((s) => ({ ...s, categoryId: null, newCategory: 'Trains' }))
-    const proposed = rule({ contains: 'SNCF' }, null, { newCategory: 'trains' })
-    expect(vetRules([proposed], created, history, TEST_SETTINGS)).toMatchObject([{ transactionIds: ['a', 'b'], others: 1 }])
-  })
-})
-
 describe('nouvelles catégories', () => {
   const candidates = classificationCandidates(all, '2026-09', TEST_SETTINGS).slice(0, 2)
-  const raw = {
-    operations: [
-      { ref: 'o0', category: 'new', newCategory: 'restos et sorties', line: 'none', reason: 'nom déjà pris' },
-      { ref: 'o1', category: 'new', newCategory: 'Concerts', line: 'none', reason: 'Bar à concerts' },
-    ],
-  }
+  const raw = [
+    { ref: 'o0', category: 'new', newCategory: 'restos et sorties', line: 'none', reason: 'nom déjà pris' },
+    { ref: 'o1', category: 'new', newCategory: 'Concerts', line: 'none', reason: 'Bar à concerts' },
+  ]
 
   it('sont proposées si elles sont autorisées ; un nom existant renvoie à la catégorie', () => {
-    expect(parseClassification(raw, candidates, TEST_SETTINGS, true).suggestions).toEqual([
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, true)).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'nom déjà pris' },
       { transactionId: 'bar', categoryId: null, newCategory: 'Concerts', reason: 'Bar à concerts' },
     ])
   })
 
   it("laissent l'opération en place quand l'option est désactivée", () => {
-    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).suggestions.map((s) => s.categoryId)).toEqual(['misc', 'misc'])
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).map((s) => s.categoryId)).toEqual(['misc', 'misc'])
     expect(classifySystem(false)).toContain('Ne propose jamais de nouvelle catégorie.')
     expect(classifySystem(true)).toContain('au moins deux commerces')
   })

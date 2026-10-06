@@ -165,16 +165,15 @@ prélèvement, dans sa catégorie.
 
 Une opération qui tombe dans le repli est « à classer ». Gemini classe ces opérations mois par
 mois, une à une, parmi les dépenses, les revenus et l'épargne, avec au besoin leur ligne du
-budget de même nature, et propose des règles sur le libellé (et le montant, pour distinguer deux
-virements). Il voit en exemple les règles sur le libellé et les derniers choix manuels. Une règle
-proposée est vérifiée sur tout l'historique : elle n'est gardée que si elle classe des opérations
-de la revue comme Gemini les a classées une à une, sans en disputer une à une autre règle
-proposée, et sans changer le classement d'une opération déjà rangée ; les opérations encore à
-classer ailleurs qu'elle attrape font sa portée, affichée. La revue liste toutes les opérations,
-regroupées sous leur règle. À la validation, une règle cochée est créée et classe ses opérations ;
-une opération qu'elle ne classe pas comme choisi (une exception), ou qu'aucune règle ne couvre,
-reçoit un choix manuel, même laissée dans sa catégorie de repli : elle n'est plus « à classer ». Une opération positive dans une catégorie de dépense est un remboursement et vient en
-déduction de cette dépense.
+budget de même nature. Il ne crée aucune règle : sa mémoire est l'historique, la façon dont les
+opérations au même libellé ont déjà été classées (par une règle ou à la main), qu'il voit pour
+chaque opération, avec les règles de l'utilisateur en exemple. La revue liste toutes les
+opérations ; à la validation, chacune reçoit un choix manuel, même laissée dans sa catégorie de
+repli, et n'est plus « à classer ». Les règles restent celles qu'on crée soi-même (« Toujours »
+dans la fiche, Réglages → Règles).
+
+Une opération positive dans une catégorie de dépense est un remboursement et vient en déduction
+de cette dépense.
 
 Une opération peut en plus être rattachée à une **dépense prévue** : choix manuel (« aucune »
 compris), sinon règle.

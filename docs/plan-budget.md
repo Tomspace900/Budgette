@@ -23,11 +23,6 @@ codée.
   ou une opération mal classée. Possible seulement avec un solde connu en début et en fin de
   période pour chaque compte.
 
-## Classement par Gemini : reste à faire
-
-- Les règles proposées par Gemini portent sur le libellé (contient ou est exactement) et, au
-  besoin, le montant ; pas encore sur le compte ni le code marchand.
-
 ## Revue du mois
 
 Ce qui ne dépend pas du libellé mais du montant, des habitudes et de l'état du budget, dans une
@@ -52,6 +47,8 @@ passe séparée, sur un mois déjà classé :
 - **Analyse du mois en cours** : un bouton sur l'Aperçu qui ouvre le chat sur une analyse du
   mois (où en est la marge, ce qui dérape, ce qui reste à classer ou à lisser). Peut se confondre
   avec la revue du mois.
+- **Reclasser un libellé d'un coup** : depuis la fiche, reclasser toutes les opérations au même
+  libellé, puisque Gemini ne crée pas de règle. Seulement si le besoin apparaît.
 - **Chat mieux informé** : lui envoyer davantage de contexte, par exemple les règles et leur
   portée, les lignes du budget avec leur historique de cibles, les soldes et objectifs d'épargne,
   les lissées en cours avec leurs parts restantes, la tendance et la moyenne par catégorie sur

@@ -93,21 +93,17 @@ describe('classification', () => {
     const { assignments: _a, plannedLinks: _p, smoothing: _s, ...stored } = TEST_SETTINGS
     await owner.mutation(api.settings.save, { settings: stored })
     const calls = stubGemini(() =>
-      json(JSON.stringify({
-        operations: [
-          { ref: 'o0', category: 'outings', line: 'none', reason: 'Restaurant' },
-          { ref: 'o1', category: 'none', line: 'none', reason: 'inconnu' },
-        ],
-        regles: [{ libelle: 'CAFE DUPONT', mode: 'contient', category: 'outings', line: 'none', reason: 'Café' }],
-      })),
+      json(JSON.stringify([
+        { ref: 'o0', category: 'outings', line: 'none', reason: 'Restaurant' },
+        { ref: 'o1', category: 'none', line: 'none', reason: 'inconnu' },
+      ])),
     )
     const result = await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })
-    // Un avis par opération analysée, y compris celle que Gemini laisse en Divers, et les règles proposées.
+    // Un avis par opération analysée, y compris celle que Gemini laisse en Divers.
     expect(result.suggestions).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'Restaurant' },
       { transactionId: 'kiosque', categoryId: 'misc', reason: 'inconnu' },
     ])
-    expect(result.rules).toEqual([{ condition: { contains: 'CAFE DUPONT' }, categoryId: 'outings', reason: 'Café' }])
 
     expect(calls).toHaveLength(1)
     expect(calls[0].key).toBe('cle-serveur')
@@ -133,7 +129,7 @@ describe('classification', () => {
 
   it('refuse un autre compte', async () => {
     const { other } = await setup()
-    const calls = stubGemini(() => json('{}'))
+    const calls = stubGemini(() => json('[]'))
     await expect(other.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })).rejects.toThrow('Accès refusé')
     expect(calls).toEqual([])
   })
