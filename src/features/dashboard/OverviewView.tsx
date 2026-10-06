@@ -198,7 +198,7 @@ export function OverviewView({
             {margin < 0 && (
               <p className="flex items-start gap-2 text-xs text-loss">
                 <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-                Marge dépassée de {formatEur(-margin)} : le mois coûte plus que le salaire.
+                Marge dépassée de {formatEur(-margin)} : le mois coûte plus que les revenus.
               </p>
             )}
 
@@ -229,7 +229,7 @@ export function OverviewView({
               <div className="grid gap-2 border-t pt-2.5">
                 {real.otherIncome.transactions.length > 0 && (
                   <RowButton onClick={() => openDrill('Autres revenus', real.otherIncome.transactions)}>
-                    <span>Autres revenus, hors budget</span>
+                    <span>Autres revenus</span>
                     <Amount cents={real.otherIncome.total} sign tone="auto" />
                   </RowButton>
                 )}

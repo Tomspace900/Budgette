@@ -1,5 +1,6 @@
 import {
   cushionTarget,
+  EXPECTED_INCOME,
   goalOf,
   goalsOf,
   goalTarget,
@@ -45,9 +46,9 @@ export interface MonthBudget {
     parts: LineResult[]
   }
   /**
-   * Marge du budget, tous comptes confondus : le salaire, moins les dépenses prévues et le budget
-   * quotidien réels, moins les objectifs d'épargne comptés à leur cible. Le compte qui paie n'y
-   * change rien.
+   * Marge du budget, tous comptes confondus : tous les revenus, moins les dépenses prévues et le
+   * budget quotidien réels, moins les objectifs d'épargne comptés à leur cible. Le compte qui paie
+   * n'y change rien.
    */
   cushion: {
     target: number
@@ -57,7 +58,7 @@ export interface MonthBudget {
      * budget quotidien. Montants positifs, à débiter.
      */
     toCome: { id: string; name: string; amount: number }[]
-    /** Salaire attendu mais pas encore arrivé (0 s'il est là). */
+    /** Revenu prévu (le salaire) attendu mais pas encore arrivé (0 s'il est là). */
     salaryToCome: number
     /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
     projected: number
@@ -81,8 +82,9 @@ export interface MonthBudget {
    * pas : l'argent reste à soi.
    */
   realSavings: {
+    /** Revenu prévu : le salaire. */
     salary: number
-    /** Autres revenus : catégories de revenu, intérêts, Saveback. Hors marge. */
+    /** Autres revenus : les catégories de revenu non rattachées au revenu prévu. */
     otherIncome: { total: number; transactions: Transaction[] }
     /** Dépenses prévues, budget quotidien (parts des lissées comprises) et exceptionnelles, en positif. */
     spent: number
@@ -244,22 +246,24 @@ export function computeBase(
 
   const byPlanned = new Map<string, Transaction[]>(settings.planned.map((p) => [p.id, []]))
   const byCategory = new Map<string, Transaction[]>(settings.categories.map((c) => [c.id, []]))
+  const expectedIncome = new Set(
+    settings.categories.filter((c) => c.nature === 'income' && c.plannedId === EXPECTED_INCOME).map((c) => c.id),
+  )
   const salary: Transaction[] = []
   const otherIncome: Transaction[] = []
   const exceptional: Transaction[] = []
   const daily: Transaction[] = []
   const categoryOf = new Map<Transaction, string>()
 
-  // Seule la nature de la catégorie compte, quel que soit le compte qui a payé : le salaire, un
-  // autre revenu, de l'épargne ou un virement interne (neutres), sinon une dépense prévue, une
-  // exceptionnelle ou le budget quotidien.
+  // Seule la nature de la catégorie compte, quel que soit le compte qui a payé : un revenu (le
+  // revenu prévu ou un autre), de l'épargne ou un virement interne (neutres), sinon une dépense
+  // prévue, une exceptionnelle ou le budget quotidien.
   for (const t of inMonth) {
     const { plannedId, categoryId } = resolveCategory(t, settings)
     byCategory.get(categoryId)?.push(t)
     categoryOf.set(t, categoryId)
     const nature = natureOf(categoryId, settings)
-    if (nature === 'salary') salary.push(t)
-    else if (nature === 'income') otherIncome.push(t)
+    if (nature === 'income') (expectedIncome.has(categoryId) ? salary : otherIncome).push(t)
     if (nature !== 'expense') continue
     // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois. La
     // part d'une lissée est une dépense comme une autre.
@@ -306,14 +310,14 @@ export function computeBase(
     ...goalLines,
   ]
 
-  // Marge = ce qui reste du salaire une fois les dépenses passées et l'épargne mise de côté.
+  // Marge = ce qui reste des revenus une fois les dépenses passées et l'épargne mise de côté.
   // L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas la
   // marge, la dépense se voit dans le budget quotidien.
   // Une dépense annuelle pèse sur la marge pour les parts du mois de ses paiements.
   const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
   const spent = spentOf(daily)
   const savingsTarget = goalLines.reduce((s, l) => s + l.target, 0)
-  const cushionLeft = sum(salary) - planned - spent - savingsTarget
+  const cushionLeft = sum(salary) + sum(otherIncome) - planned - spent - savingsTarget
 
   // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
   // diffère un peu : seules celles qui n'ont rien vu passer restent attendues. Une annuelle ne

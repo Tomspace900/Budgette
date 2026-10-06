@@ -42,6 +42,7 @@ export interface Transaction {
   rawLabel: string
   /** Description longue (Trade Republic) ou motif du virement (Caisse d'Épargne). */
   note?: string
+  /** Salaire selon la banque (BoursoBank) : une indication, sans effet sur la catégorie ni le budget. */
   isSalary: boolean
   bankCategory?: string
   bankParentCategory?: string

@@ -18,6 +18,11 @@ codée.
 
 ## Questions ouvertes
 
+- Revenus et dépenses prévus : un seul revenu prévu (le salaire, `EXPECTED_INCOME`) pour
+  l'instant, nourri par les catégories de revenu qui y sont rattachées. À refondre avec les
+  dépenses prévues en une seule liste de postes prévus (plusieurs revenus prévus : allocations,
+  loyer perçu…, chacun avec sa cible et ses règles).
+
 - Contrôle de cohérence : sur une période, l'épargne réelle doit égaler la variation de la somme
   des soldes des comptes, hors gains de marché du PEA. Un écart signalerait un relevé manquant
   ou une opération mal classée. Possible seulement avec un solde connu en début et en fin de

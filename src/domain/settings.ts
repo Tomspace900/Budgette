@@ -1,4 +1,4 @@
-import { type Account, accountOf, accountType } from './accounts'
+import { type Account, accountOf } from './accounts'
 import type { AccountId, Transaction } from './types'
 
 /**
@@ -8,22 +8,22 @@ import type { AccountId, Transaction } from './types'
 export interface Category {
   id: string
   name: string
-  /** Catégorie dont l'application a besoin, non supprimable. */
+  /** Plus utilisé (voir `isRequiredCategory`), gardé pour le format enregistré. */
   builtin?: boolean
   /** Icône et couleur choisies ; absentes, `categoryStyle` fournit celles par défaut. */
   icon?: string
   color?: string
   /**
-   * Nature de la catégorie, qui décide de sa place dans le budget ; absente, une dépense (ou la
-   * nature d'origine d'une catégorie fournie). Dans une catégorie de dépense, une opération
-   * positive est un remboursement qui vient en déduction.
+   * Nature de la catégorie, qui décide de sa place dans le budget ; absente, une dépense. Dans une
+   * catégorie de dépense, une opération positive est un remboursement qui vient en déduction.
    */
   nature?: CategoryNature
   /** Dépense : sa part du budget quotidien ; absente, celle par défaut (`partOf`). */
   part?: DailyPart
   /**
    * Dépense : dépense prévue à laquelle se rattachent ses opérations qu'aucun choix manuel ni
-   * aucune règle ne rattache (Voyages → Vacances).
+   * aucune règle ne rattache (Voyages → Vacances). Revenu : `EXPECTED_INCOME` quand ses opérations
+   * forment le revenu prévu (Salaire).
    */
   plannedId?: string
 }
@@ -48,12 +48,11 @@ export function partOf(categoryId: string, settings: Pick<Settings, 'categories'
 
 /**
  * - expense  : dépense (budget quotidien, dépense prévue ou exceptionnelle)
- * - income   : autre revenu (cadeau reçu, vente, intérêts…), hors budget, dans l'épargne réelle
- * - salary   : salaire, le revenu du budget
+ * - income   : revenu (salaire, cadeau reçu, vente, intérêts…), qui alimente la marge
  * - savings  : argent mis de côté (Livret A, PEA), ni dépense ni revenu
  * - internal : virement entre mes comptes, neutre
  */
-export type CategoryNature = 'expense' | 'income' | 'salary' | 'savings' | 'internal'
+export type CategoryNature = 'expense' | 'income' | 'savings' | 'internal'
 
 /**
  * Dépense prévue (loyer, abonnements…), quel que soit le compte qui la paie, avec une cible
@@ -104,6 +103,7 @@ export interface Rule {
 
 /** Cibles mensuelles en centimes. */
 export interface Targets {
+  /** Revenu prévu (le salaire). */
   salary: number
   /** Budget quotidien : les dépenses ni prévues ni exceptionnelles, quel que soit le compte qui paie. */
   envelope: number
@@ -153,6 +153,11 @@ export interface Settings {
    * Leur type décide de l'épargne, des placements et des virements toujours internes.
    */
   accounts?: Account[]
+  /**
+   * Comptes d'épargne et de placement qui ont déjà reçu leur règle « compte → catégorie »
+   * (`withAccountRules`) : une règle supprimée ne revient pas.
+   */
+  accountRules?: AccountId[]
   /** Hypothèses de la projection des placements. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */
@@ -205,52 +210,36 @@ export type StoredSettings = Omit<Settings, 'assignments' | 'plannedLinks' | 'sm
 /** Rattachement manuel qui détache une opération de toute dépense prévue. */
 export const NOT_PLANNED = ''
 
-/** Catégorie des courses, fournie avec l'app. */
+/** Catégorie des courses. */
 export const GROCERIES = 'daily'
 /** Catégorie de repli quand rien ne classe l'opération. */
 export const FALLBACK = 'misc'
 /** Catégorie de repli d'une rentrée d'argent que rien ne classe. */
 export const OTHER_INCOME = 'otherIncome'
-
-/**
- * Catégories fournies que l'application propose d'elle-même (salaire reconnu, virement rapproché,
- * livret, placement, intérêts). Ce sont des catégories comme les autres : visibles, renommables,
- * choisissables, et un choix manuel passe avant la détection.
- */
+/** Catégorie des virements entre mes comptes, seule que l'application donne d'elle-même. */
+export const INTERNAL = 'internal'
+/** Catégories standard d'une base vierge, sans rôle particulier dans les calculs. */
 export const SALARY = 'salary'
 export const INTEREST = 'interest'
 export const INVESTMENT = 'investment'
 export const SAVINGS = 'savings'
-export const INTERNAL = 'internal'
 
-/** Nature d'origine des catégories fournies, pour des réglages enregistrés avant les natures. */
-const BUILTIN_NATURE: Record<string, CategoryNature> = {
-  [SALARY]: 'salary',
-  [INTEREST]: 'income',
-  [INVESTMENT]: 'savings',
-  [SAVINGS]: 'savings',
-  [INTERNAL]: 'internal',
-  [OTHER_INCOME]: 'income',
-}
-
-const DETECTED_CATEGORIES: Category[] = [
-  { id: SALARY, name: 'Salaire', builtin: true, nature: 'salary' },
-  { id: INTEREST, name: 'Intérêts', builtin: true, nature: 'income' },
-  { id: INVESTMENT, name: 'Investissement', builtin: true, nature: 'savings' },
-  { id: SAVINGS, name: 'Épargne', builtin: true, nature: 'savings' },
-  { id: INTERNAL, name: 'Virement interne', builtin: true, nature: 'internal' },
-]
+/**
+ * Revenu prévu du budget : le salaire, avec sa cible (`Targets.salary`). Une catégorie de revenu
+ * qui y est rattachée (`Category.plannedId`) l'alimente.
+ */
+export const EXPECTED_INCOME = 'salary'
 
 /** Les catégories, telles qu'on les présente : par groupe de natures, dans cet ordre. */
 export const CATEGORY_GROUPS: { title: string; natures: CategoryNature[] }[] = [
   { title: 'Dépenses', natures: ['expense'] },
-  { title: 'Revenus', natures: ['salary', 'income'] },
+  { title: 'Revenus', natures: ['income'] },
   { title: 'Épargne et virements', natures: ['savings', 'internal'] },
 ]
 
 /** Nature d'une catégorie ; une catégorie inconnue est une dépense. */
 export function natureOf(id: string, settings: Pick<Settings, 'categories'>): CategoryNature {
-  return settings.categories.find((c) => c.id === id)?.nature ?? BUILTIN_NATURE[id] ?? 'expense'
+  return settings.categories.find((c) => c.id === id)?.nature ?? 'expense'
 }
 
 /** Nature de la catégorie d'une opération. */
@@ -258,39 +247,26 @@ export function transactionNature(t: Transaction, settings: Settings): CategoryN
   return natureOf(resolveCategory(t, settings).categoryId, settings)
 }
 
-/** Autre revenu : une opération dont la catégorie est de nature revenu. Hors marge. */
-export function isOtherIncome(t: Transaction, settings: Settings): boolean {
-  return transactionNature(t, settings) === 'income'
+/** Opération du revenu prévu : sa catégorie est un revenu rattaché au revenu prévu. */
+export function isExpectedIncome(t: Transaction, settings: Settings): boolean {
+  const { categoryId } = resolveCategory(t, settings)
+  const category = settings.categories.find((c) => c.id === categoryId)
+  return category?.nature === 'income' && category.plannedId === EXPECTED_INCOME
 }
 
 /**
- * Catégorie que l'application propose d'elle-même, ou `undefined`. L'ordre compte : un virement
- * interne reste interne même depuis le PEA.
+ * Catégories que le code désigne, ni supprimables ni de nature modifiable : les replis
+ * (« Divers », « Autres revenus ») et les virements internes.
  */
-function detectedCategory(t: Transaction, accounts: Settings['accounts']): string | undefined {
-  if (t.flow === 'internal') return INTERNAL
-  if (t.isSalary) return SALARY
-  const type = accountType(t, accounts)
-  // Les intérêts d'un livret arrivent sans type propre : seul le libellé les distingue. Le
-  // Saveback est une prime de Trade Republic : un revenu, comme les intérêts.
-  if (t.kind === 'interest' || (type === 'savings' && /int[ée]r[êe]ts/i.test(t.rawLabel))) return INTEREST
-  if (t.bankType?.includes('SAVEBACK')) return INTEREST
-  if (type === 'investment' || t.kind === 'trade') return INVESTMENT
-  if (type === 'savings') return SAVINGS
-  return undefined
+const REQUIRED_CATEGORIES = [FALLBACK, OTHER_INCOME, INTERNAL]
+
+export function isRequiredCategory(id: string): boolean {
+  return REQUIRED_CATEGORIES.includes(id)
 }
 
-/**
- * Catégorie dont l'application a besoin : ni supprimable, ni de nature modifiable. Reconnue aussi
- * à son identifiant, pour des réglages enregistrés avant qu'elle le soit (« Autres revenus »).
- */
-export function isBuiltinCategory(category: Pick<Category, 'id' | 'builtin'>): boolean {
-  return !!category.builtin || DEFAULT_SETTINGS.categories.some((c) => c.builtin && c.id === category.id)
-}
-
-/** Catégories fournies manquant à des réglages enregistrés, à rajouter. */
-export function missingBuiltinCategories(categories: Category[]): Category[] {
-  return DEFAULT_SETTINGS.categories.filter((c) => c.builtin && !categories.some((x) => x.id === c.id))
+/** Catégories indispensables manquant à des réglages enregistrés, à rajouter. */
+export function missingRequiredCategories(categories: Category[]): Category[] {
+  return DEFAULT_SETTINGS.categories.filter((c) => isRequiredCategory(c.id) && !categories.some((x) => x.id === c.id))
 }
 
 /**
@@ -304,7 +280,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tranches: { amount: 0, months: [] },
   categories: [
     { id: 'housing', name: 'Logement' },
-    { id: GROCERIES, name: 'Courses et quotidien', builtin: true },
+    { id: GROCERIES, name: 'Courses et quotidien' },
     { id: 'outings', name: 'Restos et sorties' },
     { id: 'transport', name: 'Transports' },
     { id: 'health', name: 'Santé' },
@@ -316,11 +292,15 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'taxes', name: 'Impôts et taxes' },
     { id: 'finance', name: 'Banque et assurances' },
     { id: 'giftsOut', name: 'Cadeaux et dons' },
-    { id: FALLBACK, name: 'Divers', builtin: true },
+    { id: FALLBACK, name: 'Divers' },
+    { id: SALARY, name: 'Salaire', nature: 'income', plannedId: EXPECTED_INCOME },
     { id: 'benefits', name: 'Aides et allocations', nature: 'income' },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
-    { id: OTHER_INCOME, name: 'Autres revenus', builtin: true, nature: 'income' },
-    ...DETECTED_CATEGORIES,
+    { id: INTEREST, name: 'Intérêts', nature: 'income' },
+    { id: OTHER_INCOME, name: 'Autres revenus', nature: 'income' },
+    { id: SAVINGS, name: 'Épargne', nature: 'savings' },
+    { id: INVESTMENT, name: 'Investissement', nature: 'savings' },
+    { id: INTERNAL, name: 'Virement interne', nature: 'internal' },
   ],
   // Dépenses prévues et règles sont propres à chacun : une base vierge n'en a aucune.
   planned: [],
@@ -350,7 +330,7 @@ export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: str
   return (history.findLast((h) => h.from <= month) ?? history[0]).targets
 }
 
-/** Marge cible : salaire moins tout ce qui est planifié. */
+/** Marge cible : revenu prévu moins tout ce qui est planifié. */
 export function cushionTarget(settings: Pick<Settings, 'planned' | 'savingsGoals'>, targets: Targets): number {
   const planned = settings.planned.reduce((s, p) => s + monthlyShare(p, targets), 0)
   const goals = goalsOf(settings).reduce((s, g) => s + goalTarget(g.id, targets), 0)
@@ -470,8 +450,8 @@ export interface Resolution {
   categoryId: string
   /** Dépense prévue à laquelle l'opération est rattachée, le cas échéant. */
   plannedId?: string
-  /** D'où vient la catégorie ; `detected` : proposée par l'application d'après l'opération. */
-  source: 'manual' | 'detected' | 'rule' | 'default'
+  /** D'où vient la catégorie ; `internal` : virement entre mes comptes (voir `reconcile`). */
+  source: 'manual' | 'internal' | 'rule' | 'default'
   ruleId?: string
 }
 
@@ -488,10 +468,9 @@ export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categ
 }
 
 /**
- * Catégorie d'une opération : le choix manuel, sinon la catégorie détectée (salaire, virement
- * interne, livret, placement, intérêts), puis la règle la plus précise qui correspond (voir
- * `rulesInOrder`), puis la catégorie de repli. Le
- * rattachement à une dépense prévue se résout à part.
+ * Catégorie d'une opération : le choix manuel, sinon « Virement interne » pour un virement entre
+ * mes comptes, puis la règle la plus précise qui correspond (voir `rulesInOrder`), puis la
+ * catégorie de repli. Le rattachement à une dépense prévue se résout à part.
  */
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
   const usable = (id: string | undefined) => id !== undefined && settings.categories.some((c) => c.id === id)
@@ -506,8 +485,7 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
 
   const manual = settings.assignments[t.id]
   if (usable(manual)) return { categoryId: manual, ...withPlanned(manual), source: 'manual' }
-  const detected = detectedCategory(t, settings.accounts)
-  if (detected && usable(detected)) return { categoryId: detected, source: 'detected' }
+  if (t.flow === 'internal' && usable(INTERNAL)) return { categoryId: INTERNAL, source: 'internal' }
   const rule = rulesInOrder(settings.rules).find((r) => usable(r.categoryId) && matchesRule(t, r))
   if (rule) return { categoryId: rule.categoryId, ...withPlanned(rule.categoryId), source: 'rule', ruleId: rule.id }
   const fallback = fallbackCategory(t, settings)
@@ -525,7 +503,7 @@ export interface RuleMatch {
 
 /**
  * Toutes les règles qui correspondent à une opération, dans l'ordre où elles s'appliquent, avec
- * ce que chacune y fait : une seule donne la catégorie (sauf choix manuel ou catégorie détectée),
+ * ce que chacune y fait : une seule donne la catégorie (sauf choix manuel ou virement interne),
  * une seule rattache à une dépense prévue (sauf rattachement manuel), les autres sont écartées.
  */
 export function matchingRules(t: Transaction, settings: Settings): RuleMatch[] {
@@ -560,3 +538,75 @@ export function isRetiredRule(rule: Rule): boolean {
 
 /** Version du format des réglages enregistrés. */
 export const SETTINGS_VERSION = 4
+
+/** Nature enregistrée : `salary` est l'ancienne nature du salaire, devenu un revenu comme un autre. */
+type SavedNature = CategoryNature | 'salary'
+
+/** Réglages tels qu'enregistrés, éventuellement dans un format plus ancien. */
+export type SavedSettings = Omit<StoredSettings, 'categories'> & {
+  categories: (Omit<Category, 'nature'> & { nature?: SavedNature })[]
+}
+
+/** Nature des catégories enregistrées avant que les catégories en aient une. */
+const LEGACY_NATURE: Record<string, SavedNature> = {
+  [SALARY]: 'salary',
+  [INTEREST]: 'income',
+  [INVESTMENT]: 'savings',
+  [SAVINGS]: 'savings',
+  [INTERNAL]: 'internal',
+  [OTHER_INCOME]: 'income',
+}
+
+/**
+ * Réglages enregistrés remis au format courant : règles d'enseignes retirées de l'application,
+ * catégories indispensables manquantes rajoutées, nature explicite pour chaque catégorie d'avant
+ * les natures, et la catégorie de l'ancienne nature « salaire » devenue un revenu qui alimente le
+ * revenu prévu. Renvoie l'objet reçu quand rien ne change.
+ */
+export function normalizeSettings(saved: SavedSettings): StoredSettings {
+  let changed = false
+  const categories = saved.categories.map((c): Category => {
+    const nature = c.nature ?? LEGACY_NATURE[c.id]
+    if (nature === c.nature && nature !== 'salary') return c as Category
+    changed = true
+    return nature === 'salary' ? { ...c, nature: 'income', plannedId: EXPECTED_INCOME } : { ...c, nature }
+  })
+  const missing = missingRequiredCategories(categories)
+  const rules = saved.rules.filter((rule) => !isRetiredRule(rule))
+  if (!changed && missing.length === 0 && rules.length === saved.rules.length) return saved as StoredSettings
+  return { ...saved, categories: [...categories, ...missing], rules }
+}
+
+/** Catégorie que reçoit la règle d'un compte d'épargne ou de placement. */
+function accountCategory(type: Account['type'], categories: Category[]): string | undefined {
+  const preferred = type === 'savings' ? SAVINGS : INVESTMENT
+  if (categories.some((c) => c.id === preferred)) return preferred
+  return categories.find((c) => c.nature === 'savings')?.id
+}
+
+/**
+ * Règle « compte → Épargne » (livret) ou « compte → Investissement » (placement) de chaque compte
+ * qui n'en a jamais reçu, en tête des règles. Une règle comme les autres, visible et supprimable :
+ * un compte qui a reçu la sienne n'en reçoit plus, même si elle a été supprimée. `null` quand il
+ * n'y a rien à faire.
+ */
+export function withAccountRules(
+  settings: Pick<Settings, 'rules' | 'accountRules' | 'categories'>,
+  accounts: readonly Account[],
+): Pick<Settings, 'rules' | 'accountRules'> | null {
+  const done = new Set(settings.accountRules ?? [])
+  const pending = accounts.filter((a) => a.type !== 'current' && !done.has(a.id))
+  if (pending.length === 0) return null
+  const added: Rule[] = []
+  for (const account of pending) {
+    const categoryId = accountCategory(account.type, settings.categories)
+    // Sans catégorie d'épargne, rien à créer ; le compte en recevra une si elle revient.
+    if (categoryId === undefined) continue
+    done.add(account.id)
+    // Une règle sur ce seul compte, créée à la main, en tient lieu.
+    const exists = settings.rules.some((r) => r.account === account.id && ruleSpecificity(r) === 1)
+    if (!exists) added.push({ id: `account-${account.id}`, account: account.id, categoryId })
+  }
+  if (done.size === (settings.accountRules ?? []).length) return null
+  return { rules: [...added, ...settings.rules], accountRules: [...done] }
+}

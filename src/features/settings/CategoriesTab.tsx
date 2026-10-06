@@ -16,8 +16,10 @@ import {
 import {
   CATEGORY_GROUPS,
   type Category,
+  type CategoryNature,
   type DailyPart,
-  isBuiltinCategory,
+  EXPECTED_INCOME,
+  isRequiredCategory,
   NOT_PLANNED,
   natureOf,
   partOf,
@@ -38,18 +40,22 @@ export function CategoriesTab() {
   }
   const row = (c: Category) => {
     const count = rules.filter((r) => r.categoryId === c.id).length
-    // Une dépense dit sa place dans le budget : sa part du quotidien, ou sa dépense prévue.
+    // Une dépense dit sa place dans le budget : sa part du quotidien, ou sa dépense prévue ; un
+    // revenu, s'il alimente le revenu prévu.
     const linked = planned.find((p) => p.id === c.plannedId)
+    const nature = natureOf(c.id, { categories })
     const place =
-      natureOf(c.id, { categories }) !== 'expense'
-        ? ''
-        : ` · ${linked ? linked.name : PART_LABEL[partOf(c.id, { categories })]}`
+      nature === 'expense'
+        ? ` · ${linked ? linked.name : PART_LABEL[partOf(c.id, { categories })]}`
+        : nature === 'income' && c.plannedId === EXPECTED_INCOME
+          ? ` · ${EXPECTED_INCOME_LABEL}`
+          : ''
     return (
       <ListRow
         key={c.id}
         icon={<CategoryIcon category={c} className="size-4" />}
         label={c.name}
-        detail={`${count} règle${count > 1 ? 's' : ''}${place}${isBuiltinCategory(c) ? ' · fournie avec l’app' : ''}`}
+        detail={`${count} règle${count > 1 ? 's' : ''}${place}`}
         onClick={() => openEdit(c)}
       />
     )
@@ -70,6 +76,11 @@ export function CategoriesTab() {
 }
 
 const PART_LABEL: Record<DailyPart, string> = { essential: 'Essentiel', pleasure: 'Plaisir' }
+const EXPECTED_INCOME_LABEL = 'Revenu prévu'
+
+/** Natures qu'on choisit ; « Virement interne » n'appartient qu'à sa catégorie. */
+type ChosenNature = Exclude<CategoryNature, 'internal'>
+const NATURE_LABEL: Record<ChosenNature, string> = { expense: 'Dépense', income: 'Revenu', savings: 'Épargne' }
 
 function CategoryForm({ category, onDone }: { category: Category | null; onDone: () => void }) {
   const settings = useSettings()
@@ -77,26 +88,30 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
   const [name, setName] = useState(category?.name ?? '')
   const [color, setColor] = useState<CategoryColor>(initial.color)
   const [icon, setIcon] = useState<IconName>(initial.icon)
-  const [nature, setNature] = useState<'expense' | 'income'>(
-    category && natureOf(category.id, settings) === 'income' ? 'income' : 'expense',
-  )
+  const current = category ? natureOf(category.id, settings) : 'expense'
+  const [nature, setNature] = useState<ChosenNature>(current === 'internal' ? 'expense' : current)
   const [part, setPart] = useState<DailyPart>(category ? partOf(category.id, settings) : 'pleasure')
   const [plannedId, setPlannedId] = useState(
     settings.planned.some((p) => p.id === category?.plannedId) ? category!.plannedId! : NOT_PLANNED,
   )
-  // Les catégories fournies (Courses, Divers, Salaire, Épargne…) gardent leur nature.
-  const fixedNature = !!category && isBuiltinCategory(category)
+  const [expected, setExpected] = useState(category?.plannedId === EXPECTED_INCOME)
+  // Les catégories que le code désigne (Divers, Autres revenus, Virement interne) gardent leur nature.
+  const fixedNature = !!category && isRequiredCategory(category.id)
   const valid = name.trim() !== ''
-  const isExpense = (fixedNature && category ? natureOf(category.id, settings) : nature) === 'expense'
+  const shownNature = fixedNature ? current : nature
+  const isExpense = shownNature === 'expense'
+  const isIncome = shownNature === 'income'
   const save = () => {
     if (!valid) return
     const id = category?.id ?? settings.addCategory(name.trim())
+    const linked = isExpense ? (plannedId === NOT_PLANNED ? undefined : plannedId) : isIncome && expected ? EXPECTED_INCOME : undefined
     useSettings.getState().updateCategory(id, {
       name: name.trim(),
       color,
       icon,
       ...(fixedNature ? {} : { nature }),
-      ...(isExpense ? { part, plannedId: plannedId === NOT_PLANNED ? undefined : plannedId } : {}),
+      ...(isExpense ? { part } : {}),
+      plannedId: linked,
     })
     onDone()
   }
@@ -125,12 +140,7 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
       {!fixedNature && (
         <Field label="Nature">
           <div className="flex gap-2" role="group" aria-label="Nature">
-            {(
-              [
-                ['expense', 'Dépense'],
-                ['income', 'Revenu'],
-              ] as const
-            ).map(([value, label]) => (
+            {(Object.entries(NATURE_LABEL) as [ChosenNature, string][]).map(([value, label]) => (
               <Button
                 key={value}
                 type="button"
@@ -156,6 +166,28 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
                 onClick={() => setPart(value)}
               >
                 {PART_LABEL[value]}
+              </Button>
+            ))}
+          </div>
+        </Field>
+      )}
+      {isIncome && (
+        <Field label={EXPECTED_INCOME_LABEL}>
+          <div className="flex gap-2" role="group" aria-label={EXPECTED_INCOME_LABEL}>
+            {(
+              [
+                [true, 'Salaire'],
+                [false, 'Autre revenu'],
+              ] as const
+            ).map(([value, label]) => (
+              <Button
+                key={label}
+                type="button"
+                variant={expected === value ? 'secondary' : 'ghost'}
+                aria-pressed={expected === value}
+                onClick={() => setExpected(value)}
+              >
+                {label}
               </Button>
             ))}
           </div>
@@ -223,7 +255,7 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
         <Button type="submit" disabled={!valid}>
           {category ? 'Enregistrer' : 'Ajouter'}
         </Button>
-        {category && !isBuiltinCategory(category) && (
+        {category && !isRequiredCategory(category.id) && (
           <Button
             type="button"
             variant="ghost"

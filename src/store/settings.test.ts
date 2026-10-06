@@ -5,7 +5,7 @@ const mutation = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 
 import { DEFAULT_SETTINGS } from '@/domain/settings'
-import { receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
+import { ensureAccountRules, receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
 
 const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
 const saves = () => mutation.mock.calls.filter(([, args]) => 'settings' in args).map(([, args]) => args.settings)
@@ -142,11 +142,42 @@ describe('périodicité des dépenses prévues', () => {
   })
 })
 
-describe('catégories fournies', () => {
+describe('catégories indispensables', () => {
   it('celles qui manquent à des réglages enregistrés sont rajoutées et réenregistrées', async () => {
-    receiveRemoteSettings({ ...defaults, categories: defaults.categories.filter((c) => c.id !== 'salary' && c.id !== 'internal') })
-    expect(useSettings.getState().categories.map((c) => c.id)).toEqual(expect.arrayContaining(['salary', 'internal']))
+    receiveRemoteSettings({ ...defaults, categories: defaults.categories.filter((c) => c.id !== 'misc' && c.id !== 'internal') })
+    expect(useSettings.getState().categories.map((c) => c.id)).toEqual(expect.arrayContaining(['misc', 'internal']))
     await vi.runAllTimersAsync()
-    expect(saves().at(-1).categories.map((c: { id: string }) => c.id)).toEqual(expect.arrayContaining(['salary', 'internal']))
+    expect(saves().at(-1).categories.map((c: { id: string }) => c.id)).toEqual(expect.arrayContaining(['misc', 'internal']))
+  })
+
+  it('les autres se suppriment, celles-ci non', async () => {
+    receiveRemoteSettings(defaults)
+    useSettings.getState().removeCategory('misc')
+    useSettings.getState().removeCategory('salary')
+    const ids = useSettings.getState().categories.map((c) => c.id)
+    expect(ids).toContain('misc')
+    expect(ids).not.toContain('salary')
+    await vi.runAllTimersAsync()
+  })
+
+  it('l’ancienne nature « salaire » est réenregistrée en revenu du revenu prévu', async () => {
+    const categories = defaults.categories.map((c) => (c.id === 'salary' ? { id: 'salary', name: 'Salaire', builtin: true, nature: 'salary' as const } : c))
+    receiveRemoteSettings({ ...defaults, categories })
+    await vi.runAllTimersAsync()
+    expect(saves().at(-1).categories.find((c: { id: string }) => c.id === 'salary')).toMatchObject({ nature: 'income', plannedId: 'salary' })
+  })
+})
+
+describe('règles des comptes', () => {
+  it('un livret connu par ses seules opérations reçoit sa règle, enregistrée', async () => {
+    receiveRemoteSettings(defaults)
+    const livret = { id: 'x', account: 'livretA', bookedOn: '2026-03-01', date: '2026-03-01', budgetMonth: '2026-03', amount: 1000, kind: 'transfer', flow: 'external', label: 'X', rawLabel: 'X', isSalary: false } as const
+    ensureAccountRules([livret])
+    expect(useSettings.getState().rules[0]).toEqual({ id: 'account-livretA', account: 'livretA', categoryId: 'savings' })
+    await vi.runAllTimersAsync()
+    expect(saves().at(-1).accountRules).toEqual(['livretA'])
+    ensureAccountRules([livret])
+    expect(useSettings.getState().rules.filter((r) => r.account === 'livretA')).toHaveLength(1)
+    await vi.runAllTimersAsync()
   })
 })

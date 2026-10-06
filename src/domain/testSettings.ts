@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, FALLBACK, type Rule, type Settings } from './settings'
+import { DEFAULT_SETTINGS, FALLBACK, type Rule, SALARY, type Settings } from './settings'
 
 const planned = (plannedId: string, categoryId: string, words: string[]): Rule[] =>
   words.map((contains) => ({ id: `t-${plannedId}-${contains}`, categoryId, plannedId, contains }))
@@ -18,6 +18,7 @@ export const TEST_SETTINGS: Settings = {
     { id: 'commute', name: 'Abonnement transport' },
   ],
   rules: [
+    { id: 't-salary', categoryId: SALARY, contains: 'ACME' },
     ...planned('gas', 'housing', ['EDF', 'ENGIE', 'TOTALENERGIES']),
     ...planned('telecom', 'subscriptions', ['BOUYGUES', 'ORANGE', 'SFR', 'FREE MOBILE']),
     ...planned('insurance', 'finance', ['MAIF', 'MACIF', 'MATMUT']),

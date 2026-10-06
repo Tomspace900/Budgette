@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withSalaries } from './salary'
-import { DEFAULT_SETTINGS, SALARY, type Settings } from './settings'
+import { DEFAULT_SETTINGS, EXPECTED_INCOME, SALARY, type Settings } from './settings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -20,24 +20,6 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
 
 const settings = (over: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...over })
 
-describe('salaire non reconnu par la banque', () => {
-  const known = tx('avril', { isSalary: true, amount: 264648, date: '2026-04-30', budgetMonth: '2026-05' })
-
-  it('un virement du même payeur, de montant comparable, est un salaire avec le mois d’une paie', () => {
-    const [, june] = withSalaries([known, tx('juin', {})], settings())
-    expect(june).toMatchObject({ isSalary: true, budgetMonth: '2026-06' })
-  })
-
-  it('un petit remboursement du même payeur, un autre payeur ou une dépense restent tels quels', () => {
-    const others = [
-      tx('frais', { amount: 4500 }),
-      tx('autre', { label: 'MAMIE' }),
-      tx('debit', { amount: -270000 }),
-    ]
-    expect(withSalaries([known, ...others], settings()).slice(1)).toEqual(others)
-  })
-})
-
 describe('le mois d’un salaire suit sa catégorie', () => {
   // Une banque qui ne reconnaît jamais le salaire.
   const ce = (id: string, date: string) =>
@@ -54,18 +36,22 @@ describe('le mois d’un salaire suit sa catégorie', () => {
     expect(paid.budgetMonth).toBe('2026-06')
   })
 
-  it('un salaire classé à la main fait reconnaître les paies suivantes du même payeur', () => {
-    const [, june] = withSalaries(
-      [ce('mai', '2026-05-28'), ce('juin', '2026-06-29')],
-      settings({ assignments: { mai: SALARY } }),
-    )
-    expect(june).toMatchObject({ isSalary: true, budgetMonth: '2026-07' })
+  it('ce que la banque prend pour un salaire, sans règle ni choix, revient au mois de sa date', () => {
+    const bonus = tx('prime', { isSalary: true, date: '2026-05-28', budgetMonth: '2026-06' })
+    const [moved] = withSalaries([bonus], settings())
+    expect(moved.budgetMonth).toBe('2026-05')
   })
 
-  it('une opération que la banque prend pour un salaire, classée ailleurs, revient au mois de sa date', () => {
-    const bonus = tx('prime', { isSalary: true, date: '2026-05-28', budgetMonth: '2026-06' })
-    const [moved] = withSalaries([bonus], settings({ assignments: { prime: 'giftsIn' } }))
-    expect(moved.budgetMonth).toBe('2026-05')
+  it('un autre revenu versé en fin de mois reste à son mois', () => {
+    const interets = tx('interets', { date: '2026-12-31', budgetMonth: '2026-12', label: 'INTERETS' })
+    const [paid] = withSalaries([interets], settings({ assignments: { interets: 'interest' } }))
+    expect(paid.budgetMonth).toBe('2026-12')
+  })
+
+  it('toute catégorie de revenu rattachée au revenu prévu en fait partie', () => {
+    const categories = [...DEFAULT_SETTINGS.categories, { id: 'prime', name: 'Primes', nature: 'income' as const, plannedId: EXPECTED_INCOME }]
+    const [paid] = withSalaries([ce('mai', '2026-05-28')], settings({ categories, assignments: { mai: 'prime' } }))
+    expect(paid.budgetMonth).toBe('2026-06')
   })
 
   it('rien à changer : la liste reçue est rendue telle quelle', () => {

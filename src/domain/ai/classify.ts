@@ -1,5 +1,5 @@
 import { KIND_LABEL } from '../accounts'
-import { FALLBACK, merchantKey, natureOf, resolveCategory, type Settings } from '../settings'
+import { type CategoryNature, FALLBACK, merchantKey, natureOf, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 
 /**
@@ -44,7 +44,7 @@ export function classifySystem(allowNew: boolean): string {
   return `Tu classes les marchands des opérations bancaires françaises d'un particulier dans les catégories de son budget.
 Chaque ligne regroupe toutes les opérations d'un même marchand sur un mois : renvoie son "ref" et dans "category" l'identifiant exact d'une des catégories fournies, qui vaudra pour toutes ses opérations.
 Indices, du plus sûr au moins sûr : les marchands déjà classés par l'utilisateur (suis sa logique pour les marchands du même genre), le nom du marchand et ses libellés bruts, la catégorie que la banque lui donne ("banque", fiable sur le type de commerce mais avec sa propre nomenclature), le code marchand ("mcc", déclaré par le commerçant, parfois trompeur), le type d'opération et les montants.
-Une catégorie marquée (revenu) reçoit de l'argent qui n'est pas un remboursement : cadeau reçu, vente, prime. Un remboursement (achat retourné, part d'un repas, sécurité sociale) va dans la catégorie de la dépense remboursée.
+Une catégorie marquée (revenu) reçoit de l'argent qui n'est pas un remboursement : salaire, cadeau reçu, vente, prime. Un remboursement (achat retourné, part d'un repas, sécurité sociale) va dans la catégorie de la dépense remboursée. Une catégorie marquée (épargne, placement) reçoit l'argent mis de côté ou investi : achat de titres, plan d'investissement.
 Les catégories existantes couvrent presque tous les cas : choisis toujours la plus proche, même imparfaite, plutôt que d'en inventer une.
 ${
   allowNew
@@ -85,11 +85,13 @@ export function merchantGroups(candidates: Transaction[]): Transaction[][] {
 }
 
 /**
- * Catégories que Gemini peut proposer : les dépenses et les autres revenus. Salaire, épargne et
- * virements internes se détectent ou se choisissent à la main.
+ * Catégories que Gemini peut proposer : dépenses, revenus et épargne (un ordre de bourse). Les
+ * virements internes se reconnaissent d'eux-mêmes.
  */
 const choosable = (settings: Settings) =>
-  settings.categories.filter((c) => ['expense', 'income'].includes(natureOf(c.id, settings)))
+  settings.categories.filter((c) => ['expense', 'income', 'savings'].includes(natureOf(c.id, settings)))
+
+const NATURE_HINT: Partial<Record<CategoryNature, string>> = { income: ' (revenu)', savings: ' (épargne, placement)' }
 
 /** Marchands classés par l'utilisateur montrés en exemple, les plus récents d'abord. */
 const EXAMPLES = 150
@@ -122,7 +124,7 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
     .map((r) => `${r.merchant} → ${r.categoryId}`)
   return [
     `Catégories : ${choosable(settings)
-      .map((c) => `${c.id} = ${c.name}${natureOf(c.id, settings) === 'income' ? ' (revenu)' : ''}`)
+      .map((c) => `${c.id} = ${c.name}${NATURE_HINT[natureOf(c.id, settings)] ?? ''}`)
       .join(' ; ')}`,
     ...(examples.length ? [`Marchands déjà classés par l'utilisateur : ${examples.join(' ; ')}`] : []),
     'Marchands à classer :',
