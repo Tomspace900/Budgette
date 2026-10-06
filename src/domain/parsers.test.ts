@@ -268,15 +268,6 @@ describe('rapprochement et budget', () => {
     // entre comptes n'y changent rien.
     expect(b.cushion.target).toBe(250000 - 80000 - 3000 - 25000 - 40000 - 30000)
     expect(b.cushion.left).toBe(250000 + 50 - 80000 - 2999 - 6670 - 25000 - 30000)
-    // Les dépenses prévues sont passées (Box et mobile à un centime près de sa cible) ; reste
-    // chaque enveloppe du mois.
-    expect(b.cushion.toCome).toEqual([
-      { id: 'telecom', name: 'Box et mobile', amount: 1, kind: 'planned', started: true },
-      { id: 'essential', name: 'Essentiel', amount: 25000 - 4870, kind: 'envelope', started: true },
-      { id: 'pleasure', name: 'Plaisir', amount: 15000 - 1800, kind: 'envelope', started: true },
-    ])
-    expect(b.cushion.incomeToCome).toEqual([])
-    expect(b.cushion.projected).toBe(b.cushion.left - (1 + 25000 - 4870 + 15000 - 1800))
 
     // Payer avec l'autre compte ne change rien au budget.
     const swapped = all.map((t) =>
@@ -298,29 +289,6 @@ describe('rapprochement et budget', () => {
       computeBase(all, '2026-02', settings, new Set()).cushion.left,
     )
     expect(computeMonth(all, '2026-01', settings, new Set()).cushion.cumulative).toBeNull()
-  })
-
-  it('anticipe ce qui doit encore passer ce mois-ci', () => {
-    const settings: Settings = {
-      ...TEST_SETTINGS,
-      targetHistory: [
-        {
-          from: '2026-01',
-          targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, planned: { rent: 80000, gas: 6000 } },
-        },
-      ],
-    }
-    // Un mois sans aucune opération : tout reste à venir, salaire compris.
-    const b = computeMonth(all, '2026-04', settings, new Set())
-    expect(b.cushion.incomeToCome).toEqual([{ id: 'salary', name: 'Salaire', amount: 250000 }])
-    expect(b.cushion.toCome.map((x) => [x.id, x.amount, x.started])).toEqual([
-      ['rent', 80000, false],
-      ['gas', 6000, false],
-      ['essential', 25000, false],
-      ['pleasure', 15000, false],
-    ])
-    // On retombe sur la marge prévue au budget.
-    expect(b.cushion.projected).toBe(b.cushion.target)
   })
 
   it('une dépense exceptionnelle garde sa catégorie mais sort du budget du mois', () => {

@@ -178,13 +178,13 @@ les cibles d'avant les objectifs. Un déplacement d'un objectif à l'autre (Livr
 courant → Trade Republic → PEA) se lit en moins sur l'un et en plus sur l'autre : le total mis de
 côté ne bouge pas, la marge non plus.
 
-Une dépense prévue mensuelle est « passée » dès qu'une opération lui est rattachée dans le mois,
-quel que soit son montant. Une dépense prévue **annuelle** (assurance, abonnement annuel, taxe
+Chaque poste montre ce qui est passé face à sa cible, rien d'anticipé : une dépense prévue pas
+encore prélevée est à 0, une de 39,99 € pour 40 € prévus à 39,99 €. Une dépense prévue **annuelle** (assurance, abonnement annuel, taxe
 foncière) a une cible par an, attendue à 1/12 chaque mois. Chaque paiement qui lui est rattaché se
 lisse de lui-même sur les douze mois qui commencent au sien, comme une dépense lissée : payée en
 deux fois (40 € en septembre, 80 € en mars, pour 120 € par an), elle montre 3,33 € sur 10 € de
 septembre à février, puis 10 € sur 10 € à partir de mars. Un mois sans part de paiement ne compte
-rien, et une annuelle n'est jamais « à venir ». Un lissage choisi sur l'opération passe avant.
+rien. Un lissage choisi sur l'opération passe avant.
 Passer une dépense de mensuelle à annuelle multiplie ses cibles par 12 (et l'inverse les divise) :
 sa part mensuelle ne change pas.
 
@@ -215,13 +215,10 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
   s'y ajoute, un mois plus court se ressent ; un cadeau reçu, une vente ou des intérêts gonflent
   la marge du mois. L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne
   regonfle pas la marge, la dépense se voit dans le budget quotidien.
-- **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus
-  chaque revenu prévu attendu (rien reçu ce mois-ci : sa cible), moins le **reste attendu** de
-  chaque dépense prévue mensuelle et de chaque enveloppe (sa cible moins ce qui est déjà passé,
-  s'il est positif ; une enveloppe dépassée ne mange pas le reste des autres). Une dépense
-  annuelle n'est jamais « à venir ».
+- L'Aperçu montre la marge réelle **à ce jour**, sans rien anticiper, face à la marge cible
+  (« Prévue au budget »).
 - **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`), plus celle
-  du mois affiché. Avant ce mois, les mois sont du rodage.
+  du mois affiché, à ce jour. Avant ce mois, les mois sont du rodage.
 
 ### Aperçu
 

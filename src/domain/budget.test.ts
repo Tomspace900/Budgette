@@ -111,7 +111,6 @@ describe('autres revenus et épargne réelle', () => {
     }
     const b = computeMonth([tx('abo', { amount: -36000 })], '2026-03', planned, new Set())
     expect(b.lines.find((l) => l.id === 'gym')).toMatchObject({ actual: 3000, target: 3000 })
-    expect(b.cushion.toCome.some((x) => x.id === 'gym')).toBe(false)
   })
 
   it("l'épargne réelle compte tous les revenus et toutes les dépenses", () => {
@@ -167,7 +166,6 @@ describe('dépenses prévues annuelles', () => {
     expect(march.categories.find((c) => c.id === 'housing')!.actual).toBe(3000)
     // Sans paiement lissé sur le mois, rien n'est dépensé ; jamais « à venir ».
     expect(february.cushion.left).toBe(250000)
-    expect(february.cushion.toCome.some((x) => x.id === 'insurance')).toBe(false)
   })
 
   it('payée en deux fois, chaque paiement garde ses douze mois : les parts se cumulent', () => {
@@ -217,7 +215,6 @@ describe('le budget suit la nature de la catégorie', () => {
     const b = computeMonth(ops, '2026-03', detached, new Set())
     expect(b.realSavings).toMatchObject({ expectedIncome: 0, otherIncome: { total: 270000 } })
     expect(b.cushion.left).toBe(270000 - 30000)
-    expect(b.cushion.incomeToCome).toEqual([{ id: 'salary', name: 'Salaire', amount: 250000 }])
   })
 })
 
@@ -261,13 +258,6 @@ describe('dépenses prévues', () => {
     expect(b.lines.find((l) => l.id === 'transports')).toMatchObject({ actual: 7900, target: 10000 })
     expect(b.envelope.spent).toBe(60000)
   })
-
-  it('reste attendu : la cible moins ce qui est déjà passé', () => {
-    const b = computeMonth([tx('tgv', { amount: -7900, rawLabel: 'TGV MAX' })], '2026-03', withPlanned, new Set())
-    expect(b.cushion.toCome).toContainEqual({ id: 'transports', name: 'Transports', amount: 2100, kind: 'planned', started: true })
-    const none = computeMonth([], '2026-03', withPlanned, new Set())
-    expect(none.cushion.toCome).toContainEqual({ id: 'transports', name: 'Transports', amount: 10000, kind: 'planned', started: false })
-  })
 })
 
 describe('enveloppes', () => {
@@ -293,13 +283,6 @@ describe('enveloppes', () => {
     expect(b.cushion.target).toBe(250000 - 58000 - 20000 - 10000)
   })
 
-  it('le reste attendu se compte enveloppe par enveloppe : un dépassement ne mange pas les autres', () => {
-    const b = computeMonth(ops, '2026-03', three, new Set())
-    expect(b.cushion.toCome.filter((x) => x.kind === 'envelope').map((x) => [x.id, x.amount])).toEqual([
-      ['essential', 18000],
-      ['car', 2000],
-    ])
-  })
 })
 
 describe('revenus prévus', () => {
@@ -311,13 +294,12 @@ describe('revenus prévus', () => {
     targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, incomes: { caf: 20000 } } }],
   }
 
-  it('chacun a sa ligne, sa cible et son « attendu » ; la marge cible les compte tous', () => {
+  it('chacun a sa ligne et sa cible ; la marge cible les compte tous', () => {
     const b = computeMonth([tx('alloc', { amount: 19500, kind: 'transfer' })], '2026-03', two, new Set())
     expect(b.lines.filter((l) => l.group === 'income')).toMatchObject([
       { id: 'salary', actual: 0, target: 250000 },
       { id: 'caf', name: 'CAF', actual: 19500, target: 20000 },
     ])
-    expect(b.cushion.incomeToCome).toEqual([{ id: 'salary', name: 'Salaire', amount: 250000 }])
     expect(b.cushion.target).toBe(250000 + 20000 - 50000 - 20000 - 10000)
     expect(b.realSavings.expectedIncome).toBe(19500)
   })

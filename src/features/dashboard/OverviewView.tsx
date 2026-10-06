@@ -100,13 +100,7 @@ export function OverviewView({
   const activeLines = b.lines.filter((l) => l.target !== 0 || l.actual !== 0)
   const idleLines = b.lines.filter((l) => l.target === 0 && l.actual === 0)
   const { cushion, realSavings: real } = b
-  // Tant que les relevés ne couvrent pas tout le mois, ce qui n'a pas encore été vu est attendu ;
-  // un mois entièrement couvert affiche sa marge réelle.
-  const covered = lastStatement >= `${month}-${String(pace.daysInMonth).padStart(2, '0')}`
-  const toCome = covered ? [] : cushion.toCome
-  const incomeToCome = covered ? [] : cushion.incomeToCome
-  const margin = covered ? cushion.left : cushion.projected
-  const anticipating = toCome.length > 0 || incomeToCome.length > 0
+  const margin = cushion.left
   const stale = lastStatement !== '' && daysBetween(lastStatement, todayIso()) > STALE_DAYS
 
   return (
@@ -172,35 +166,11 @@ export function OverviewView({
 
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
-            <CardTitle
-              title="Marge"
-              caption={anticipating ? `Prévisible en fin de mois, relevés au ${formatShortDate(lastStatement)}` : undefined}
-            />
+            <CardTitle title="Marge" caption={live ? 'À ce jour' : undefined} />
             <Amount cents={margin} className={cn('block text-3xl font-medium', margin < 0 && 'text-loss')} />
-
-            {anticipating && (
-              // La cascade explique l'écart entre le compte aujourd'hui et la marge annoncée.
-              <dl className="space-y-1.5 border-t pt-2.5 text-xs">
-                <Step label="Marge à ce jour" value={cushion.left} />
-                {incomeToCome.map((x) => (
-                  <Step key={x.id} label={`${x.name}, attendu`} value={x.amount} sign />
-                ))}
-                {toCome.map((x) => (
-                  <Step
-                    key={x.id}
-                    label={
-                      x.kind === 'envelope'
-                        ? `${x.name}, reste du mois`
-                        : x.started
-                          ? `${x.name}, reste attendu`
-                          : `${x.name}, pas encore passé`
-                    }
-                    value={-x.amount}
-                    sign
-                  />
-                ))}
-              </dl>
-            )}
+            <dl className="border-t pt-2.5 text-xs">
+              <Step label="Prévue au budget" value={cushion.target} />
+            </dl>
 
             {margin < 0 && (
               <p className="flex items-start gap-2 text-xs text-loss">
@@ -340,8 +310,6 @@ export function OverviewView({
               <LineRow
                 key={line.id}
                 line={line}
-                // Pas encore passé : un écart ici serait une fausse économie.
-                upcoming={toCome.some((x) => x.id === line.id) || incomeToCome.some((x) => x.id === line.id)}
                 onOpen={() => openDrill(line.name, line.transactions)}
               />
             ))}
@@ -367,7 +335,7 @@ export function OverviewView({
 }
 
 /** Ligne du budget : réel, prévu et écart, sur deux lignes pour tenir sur téléphone. */
-function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boolean; onOpen: () => void }) {
+function LineRow({ line, onOpen }: { line: LineResult; onOpen: () => void }) {
   const gap = line.actual - line.target
   // Écart défavorable : moins que prévu pour un revenu ou une épargne, plus pour une dépense.
   const wantsMore = line.group === 'income' || line.group === 'savings'
@@ -392,15 +360,11 @@ function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boole
             )}
           </span>
         </span>
-        {upcoming ? (
-          <span className="text-xs text-muted-foreground">à venir</span>
-        ) : (
-          <Amount
-            cents={gap}
-            sign
-            className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : bad ? 'text-loss' : 'text-gain')}
-          />
-        )}
+        <Amount
+          cents={gap}
+          sign
+          className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : bad ? 'text-loss' : 'text-gain')}
+        />
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>
     </li>
