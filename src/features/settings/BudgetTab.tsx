@@ -34,6 +34,9 @@ function budgetMonths(dataMonths: string[], current: string): string[] {
 }
 
 type PlannedEdit = { planned: PlannedExpense | null }
+
+/** Paiements par an proposés pour une dépense annuelle : chacun couvre un nombre entier de mois. */
+const PAYMENTS = [1, 2, 3, 4, 6]
 type GoalEdit = { goal: SavingsGoal | null }
 
 /**
@@ -114,7 +117,8 @@ export function BudgetTab() {
                     <span className="block truncate">{planned.name}</span>
                     {planned.period === 'yearly' && (
                       <span className="block text-xs text-muted-foreground">
-                        par an · <Amount cents={monthlyShare(planned, targets)} />
+                        par an{(planned.payments ?? 1) > 1 ? `, en ${planned.payments} fois` : ''} ·{' '}
+                        <Amount cents={monthlyShare(planned, targets)} />
                         /mois
                       </span>
                     )}
@@ -249,15 +253,16 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
   const [name, setName] = useState(planned?.name ?? '')
   const [amount, setAmount] = useState(0)
   const [period, setPeriod] = useState(planned?.period ?? 'monthly')
+  const [payments, setPayments] = useState(planned?.payments ?? 1)
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
     if (planned) {
-      settings.updatePlanned(planned.id, { name: name.trim() })
+      settings.updatePlanned(planned.id, { name: name.trim(), ...(period === 'yearly' ? { payments } : {}) })
       useSettings.getState().setPlannedPeriod(planned.id, period)
     } else {
       const id = settings.addPlanned(name.trim())
-      if (period === 'yearly') useSettings.getState().updatePlanned(id, { period })
+      if (period === 'yearly') useSettings.getState().updatePlanned(id, { period, payments })
       if (amount > 0) useSettings.getState().setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: amount } }))
     }
     onDone()
@@ -301,6 +306,20 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
           ))}
         </div>
       </Field>
+      {period === 'yearly' && (
+        <Field label="Paiements par an">
+          <Picker
+            label="Paiements par an"
+            value={String(payments)}
+            onChange={(v) => setPayments(Number(v))}
+            className="h-10 w-full"
+            options={PAYMENTS.map((n) => ({
+              value: String(n),
+              label: n === 1 ? '1 fois, couvre 12 mois' : `${n} fois, chacun couvre ${12 / n} mois`,
+            }))}
+          />
+        </Field>
+      )}
       {!planned && (
         <Field
           label={`Montant prévu ${period === 'yearly' ? 'par an ' : ''}à partir de ${formatMonth(month).toLowerCase()}`}
