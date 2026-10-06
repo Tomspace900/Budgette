@@ -27,25 +27,13 @@ codée.
 
 Constat : la main et Gemini ne classent pas de la même façon. À la main, on classe une opération,
 et « Toujours » crée une règle « libellé contient ». Gemini ne voit que les opérations en repli,
-juge un marchand par mois pour toutes ses opérations, et la validation écrit un choix manuel sur
-chacune plus une règle « marchand exact ». Conséquences : ses classements validés restent figés
-(modifier la règle ne touche plus le passé), il n'apprend que de ses propres règles marchand
+juge un libellé affiché par mois pour toutes ses opérations, et la validation écrit un choix
+manuel sur chacune plus une règle « libellé est exactement ». Conséquences : ses classements validés restent figés
+(modifier la règle ne touche plus le passé), il n'apprend que de ses propres règles exactes
 (ni les règles « libellé contient » ni les choix manuels ne lui sont montrés), et un marchand
 fourre-tout (Amazon, PayPal, SumUp, virement à un particulier) reçoit une seule catégorie.
 
-Il n'existe pas de champ « marchand » : c'est le libellé affiché (`label`), le libellé nettoyé à
-l'import ; `rawLabel` garde le libellé brut de la banque.
-
-### Étape 1 : une seule condition « Libellé »
-
-- Les règles « marchand exact » et « libellé contient » deviennent une seule condition
-  **Libellé**, en deux modes : **contient** (libellé brut, libellé affiché et note, comme
-  aujourd'hui) ou **est exactement** (libellé affiché, casse et espaces ignorés).
-- Les règles marchand existantes s'affichent et se modifient en « Libellé est exactement » :
-  le champ `merchant` reste lu, aucune règle n'est réécrite ni perdue.
-- Le genre « Marchand mémorisé » disparaît du rangement des règles.
-
-### Étape 2 : Gemini classe opération par opération et propose des règles
+### Étape 1 : Gemini classe opération par opération et propose des règles
 
 - **Un avis par opération** à classer : sa catégorie et, s'il y en a une de même nature, sa
   ligne du budget (dépense prévue, revenu prévu, objectif d'épargne).
@@ -66,10 +54,10 @@ l'import ; `rawLabel` garde le libellé brut de la banque.
   - opération sans règle : choix manuel, comme un classement à la main.
 - **Même geste à la main** : « Toujours » dans la fiche crée le même type de règle.
 - **Gemini apprend de l'utilisateur** : toutes les règles et les derniers choix manuels lui sont
-  donnés en exemples, plus seulement les règles marchand.
+  donnés en exemples, plus seulement les règles « libellé est exactement ».
 - Gemini ne voit toujours que les opérations « à classer » (en repli).
 
-### Étape 3 : revue du mois
+### Étape 2 : revue du mois
 
 Ce qui ne dépend pas du libellé mais du montant, des habitudes et de l'état du budget, dans une
 passe séparée, sur un mois déjà classé :

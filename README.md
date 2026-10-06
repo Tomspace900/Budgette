@@ -124,17 +124,22 @@ Catégorie d'une opération, dans l'ordre :
 4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
    d'argent (la catégorie de revenu de ce nom, à défaut « Divers »).
 
-**Règles.** Une règle (Réglages → Règles) combine des conditions, toutes à remplir : libellé qui
-contient un texte, marchand exact (mémorisé à la validation d'un classement), montant exact
-(débit ou crédit), compte, code marchand. Il lui faut au moins un libellé, un marchand, un code
-marchand ou un compte : un montant seul ne désigne rien. Quand plusieurs règles correspondent,
+Une opération a deux libellés : le **libellé brut** de la banque et le **libellé affiché**,
+nettoyé à l'import (« CB SNCF CONNECT 04/10 » devient « SNCF CONNECT »). Il n'y a pas d'autre
+notion de marchand.
+
+**Règles.** Une règle (Réglages → Règles) combine des conditions, toutes à remplir : libellé
+(qui **contient** un texte, cherché dans le libellé brut, le libellé affiché et la note, ou qui
+**est exactement** un texte, comparé au libellé affiché ; casse et espaces ignorés), montant
+exact (débit ou crédit), compte, code marchand. Il lui faut au moins un libellé, un code marchand
+ou un compte : un montant seul ne désigne rien. Quand plusieurs règles correspondent,
 la plus précise (le plus de conditions) l'emporte ; à égalité, la plus récente. Une règle classe
 dans une catégorie et peut rattacher à une dépense prévue. Une base vierge n'en a aucune.
 Chaque compte d'épargne ou de placement (découvert à l'import, ou dont le type change) reçoit
 une fois une règle « compte → Épargne » (livret) ou « compte → Investissement » (placement), en
 tête des règles : une règle comme les autres, qui se modifie ou se supprime et ne revient pas. Les
 règles s'affichent rangées par catégorie, puis par genre (« Libellé », « Libellé et montant »,
-« Montant et compte », « Marchand mémorisé »…). La fiche d'une opération liste les règles qui
+« Libellé exact », « Montant et compte »…). La fiche d'une opération liste les règles qui
 lui correspondent, avec ce que fait chacune (classe, rattache, écartée car moins précise, sans
 effet face à un choix manuel) ; on y ouvre une règle ou on en crée une, préremplie.
 
@@ -159,8 +164,8 @@ Ce qu'un virement interne finance (un prêt prélevé sur l'autre compte) compte
 prélèvement, dans sa catégorie.
 
 Une opération qui tombe dans le repli est « à classer » : Gemini la classe mois par mois,
-marchand par marchand, parmi les dépenses, les revenus et l'épargne, et la validation mémorise le marchand
-en règle. Une opération positive dans une catégorie de dépense est un remboursement et vient en
+libellé affiché par libellé affiché, parmi les dépenses, les revenus et l'épargne, et la
+validation crée pour chacun une règle « libellé est exactement ». Une opération positive dans une catégorie de dépense est un remboursement et vient en
 déduction de cette dépense.
 
 Une opération peut en plus être rattachée à une **dépense prévue** : choix manuel (« aucune »

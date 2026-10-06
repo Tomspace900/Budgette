@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, groupRules, isValidRule, matchingRules, resolveCategory, type Rule, ruleKind, rulesInOrder, type Settings } from './settings'
+import { DEFAULT_SETTINGS, groupRules, isValidRule, matchingRules, resolveCategory, type Rule, ruleCondition, ruleKind, rulesInOrder, type Settings } from './settings'
 import type { Transaction } from './types'
 
 const tx = (over: Partial<Transaction>): Transaction => ({
@@ -63,7 +63,13 @@ describe('affichage des règles', () => {
     expect(ruleKind({ contains: 'EDF', amount: -5000 })).toBe('Libellé et montant')
     expect(ruleKind({ amount: -4500, account: 'ce' })).toBe('Montant et compte')
     expect(ruleKind({ contains: 'X', amount: 1, account: 'ce' })).toBe('Libellé, montant et compte')
-    expect(ruleKind({ merchant: 'Café Dupont' })).toBe('Marchand mémorisé')
+    expect(ruleKind({ merchant: 'Café Dupont' })).toBe('Libellé exact')
+    expect(ruleKind({ merchant: 'Café Dupont', amount: -350 })).toBe('Libellé exact et montant')
+  })
+
+  it('lit la condition sur le libellé selon son mode', () => {
+    expect(ruleCondition({ categoryId: 'outings', contains: 'CAFE' })).toBe('« CAFE »')
+    expect(ruleCondition({ categoryId: 'outings', merchant: 'Café Dupont' })).toBe('« Café Dupont » exactement')
   })
 
   it('range les règles par catégorie, dans l’ordre des catégories, puis par genre', () => {
@@ -82,7 +88,7 @@ describe('affichage des règles', () => {
       ['Libellé', ['d']],
       ['Libellé et montant', ['b']],
     ])
-    expect(groups[1].kinds.map((k) => k.kind)).toEqual(['Libellé', 'Marchand mémorisé'])
+    expect(groups[1].kinds.map((k) => k.kind)).toEqual(['Libellé', 'Libellé exact'])
   })
 })
 

@@ -150,7 +150,10 @@ export interface Rule {
   id: string
   categoryId: string
   plannedId?: string
-  /** Texte recherché dans le libellé, sans tenir compte de la casse. */
+  /**
+   * Condition « libellé contient » : texte recherché dans le libellé brut, le libellé affiché et
+   * la note, sans tenir compte de la casse.
+   */
   contains?: string
   /** Montant exact en centimes, signé (négatif : un débit), pour distinguer deux virements au même libellé. */
   amount?: number
@@ -159,8 +162,8 @@ export interface Rule {
   /** Codes marchands (Trade Republic). */
   mcc?: string[]
   /**
-   * Nom exact du marchand, sans tenir compte de la casse ni des espaces : mémoire d'un classement
-   * validé, qui s'applique aux opérations suivantes du même marchand sans repasser par Gemini.
+   * Condition « libellé est exactement » : le libellé affiché, sans tenir compte de la casse ni
+   * des espaces. Le nom du champ date du temps où il ne servait qu'à mémoriser un marchand.
    */
   merchant?: string
 }
@@ -437,7 +440,7 @@ export function cushionTarget(
   return incomes - planned - envelopesTarget(settings, targets) - goals
 }
 
-/** Forme comparable d'un nom de marchand : casse et espaces ignorés. */
+/** Forme comparable d'un libellé affiché : casse et espaces ignorés. */
 export const merchantKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase()
 
 /** Une règle a au moins une condition qui désigne des opérations : un montant seul n'en est pas une. */
@@ -488,16 +491,16 @@ export function rulesInOrder(rules: Rule[]): Rule[] {
 
 /** Condition principale d'une règle, telle qu'on la lit ; montant et compte s'affichent à part. */
 export function ruleCondition(rule: Omit<Rule, 'id'>, accounts: readonly Account[] = []): string {
-  if (rule.merchant !== undefined) return `Marchand « ${rule.merchant} »`
+  if (rule.merchant !== undefined) return `« ${rule.merchant} » exactement`
   if (rule.mcc) return `Code marchand ${rule.mcc.join(', ')}`
   if (rule.contains?.trim()) return `« ${rule.contains} »`
   return rule.account !== undefined ? accountOf(rule.account, accounts).name : 'Sans condition'
 }
 
-/** Genre d'une règle, d'après ses conditions : « Libellé et montant », « Marchand mémorisé »… */
+/** Genre d'une règle, d'après ses conditions : « Libellé et montant », « Libellé exact »… */
 export function ruleKind(r: Pick<Rule, 'contains' | 'merchant' | 'mcc' | 'amount' | 'account'>): string {
   const parts = [
-    r.merchant !== undefined ? 'marchand mémorisé' : r.contains?.trim() ? 'libellé' : undefined,
+    r.merchant !== undefined ? 'libellé exact' : r.contains?.trim() ? 'libellé' : undefined,
     r.mcc !== undefined ? 'code marchand' : undefined,
     r.amount !== undefined ? 'montant' : undefined,
     r.account !== undefined ? 'compte' : undefined,
@@ -506,8 +509,19 @@ export function ruleKind(r: Pick<Rule, 'contains' | 'merchant' | 'mcc' | 'amount
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-/** Ordre d'affichage des genres de règles, des plus simples aux mémorisées. */
-const KIND_ORDER = ['Libellé', 'Libellé et montant', 'Libellé et compte', 'Libellé, montant et compte', 'Montant et compte', 'Compte', 'Marchand mémorisé']
+/** Ordre d'affichage des genres de règles, des plus simples aux plus précis. */
+const KIND_ORDER = [
+  'Libellé',
+  'Libellé exact',
+  'Libellé et montant',
+  'Libellé exact et montant',
+  'Libellé et compte',
+  'Libellé exact et compte',
+  'Libellé, montant et compte',
+  'Libellé exact, montant et compte',
+  'Montant et compte',
+  'Compte',
+]
 
 export interface RuleGroup {
   categoryId: string
