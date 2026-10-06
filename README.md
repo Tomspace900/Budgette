@@ -141,7 +141,7 @@ Une opération peut en plus être rattachée à une **dépense prévue** (choix 
 | --- | --- | --- |
 | Salaire | salaires reçus | salaire net |
 | Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
-| Dépenses prévues annuelles | parts du mois de ses paiements, chacun lissé sur les mois qu'il couvre | 1/12 du montant annuel |
+| Dépenses prévues annuelles | parts du mois de ses paiements, chacun lissé sur douze mois | 1/12 du montant annuel |
 | Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles, parts des lissées comprises ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, avant tout le plaisir (restos, bars, loisirs, culture) | courses + hors courses |
 | Objectif d'épargne, livrets | argent net entré sur ses livrets, hors intérêts | montant mensuel |
 | Objectif d'épargne, placements | achats nets sur ses placements, frais compris | montant mensuel |
@@ -155,13 +155,12 @@ courant → Trade Republic → PEA) se lit en moins sur l'un et en plus sur l'au
 côté ne bouge pas, la marge non plus.
 
 Une dépense prévue mensuelle est « passée » dès qu'une opération lui est rattachée dans le mois,
-quel que soit son montant. Une dépense prévue **annuelle** (assurance, abonnement annuel, taxe foncière) a une
-cible par an et un nombre de **paiements par an** (1, 2, 3, 4 ou 6 ; 1 par défaut). Chaque
-paiement rattaché se lisse de lui-même sur les 12 / N mois qu'il couvre, à partir de son mois,
-comme une dépense lissée : sa ligne montre la part du mois face à 1/12 de la cible (un prix qui
-monte se voit dans l'écart) et jusqu'à quel mois les paiements couvrent. Un mois qu'aucun
-paiement ne couvre (avant le premier relevé qui en contient un, ou un paiement en retard) est une
-**provision** : la marge compte la part prévue. Un lissage choisi sur l'opération passe avant.
+quel que soit son montant. Une dépense prévue **annuelle** (assurance, abonnement annuel, taxe
+foncière) a une cible par an, attendue à 1/12 chaque mois. Chaque paiement qui lui est rattaché se
+lisse de lui-même sur les douze mois qui commencent au sien, comme une dépense lissée : payée en
+deux fois (40 € en septembre, 80 € en mars, pour 120 € par an), elle montre 3,33 € sur 10 € de
+septembre à février, puis 10 € sur 10 € à partir de mars. Un mois sans part de paiement ne compte
+rien, et une annuelle n'est jamais « à venir ». Un lissage choisi sur l'opération passe avant.
 Passer une dépense de mensuelle à annuelle multiplie ses cibles par 12 (et l'inverse les divise) :
 sa part mensuelle ne change pas.
 
@@ -172,9 +171,8 @@ opérations montre les lissées et les exceptionnelles) :
 - **Lissée sur N mois** (2 à 60, 12 proposé) : elle compte comme N petites dépenses de 1/N de
   son montant, une par mois du mois où elle passe aux N − 1 suivants (la première à sa date, les
   suivantes le 1er ; parts arrondies au centime, leur somme fait le montant). Chaque part est une
-  dépense comme une autre : dans sa catégorie, son poste (budget quotidien, dépense prévue, dont
-  elle « passe » la ligne), la marge, la tendance et
-  l'épargne réelle. Dans les listes du budget, elle s'affiche à sa part, marquée « 3/12 ».
+  dépense comme une autre : dans sa catégorie, son poste (budget quotidien ou dépense prévue,
+  dont elle « passe » la ligne), la marge, la tendance et l'épargne réelle. Dans les listes du budget, elle s'affiche à sa part, marquée « 3/12 ».
 - **Exceptionnelle**, pour le vraiment rare (acompte de logement…) : hors budget et hors marge.
   Elle garde sa catégorie (comptée dans « Dépenses par catégorie », signalée « hors mois ») et
   compte au réel dans l'épargne réelle du mois où elle passe.
@@ -191,13 +189,13 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
 - **Cible** : salaire − dépenses prévues mensuelles − 1/12 des annuelles − budget quotidien −
   objectifs d'épargne, toutes cibles.
 - **Réelle** : salaire reçu − dépenses prévues réelles (annuelles : parts du mois de leurs
-  paiements, ou part prévue si aucun ne couvre le mois) − budget quotidien réel (parts des lissées
-  comprises) − cibles des objectifs d'épargne. Le salaire est le salaire réel du mois : une prime
-  s'y ajoute, un mois plus court se ressent. L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas
+  paiements) − budget quotidien réel (parts des lissées comprises) − cibles des objectifs
+  d'épargne. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
+  ressent. L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas
   la marge, la dépense se voit dans le budget quotidien.
 - **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le
   salaire attendu, moins les dépenses prévues mensuelles sans opération et le reste du budget
-  quotidien. Une dépense annuelle n'est jamais « à venir » : sa part est déjà comptée.
+  quotidien. Une dépense annuelle n'est jamais « à venir ».
 - **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`), plus celle
   du mois affiché. Avant ce mois, les mois sont du rodage.
 
@@ -208,9 +206,8 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
   relevé quand celui-ci date d'avant aujourd'hui ; le rythme projeté en fin de mois s'arrête
   aussi à ce relevé.
 - **Dépenses mois par mois** : comptées comme dans la marge (budget quotidien et dépenses
-  prévues au réel, lissées et annuelles pour leur part, provision des annuelles non couvertes,
-  hors exceptionnelles), face au budget de dépenses : un mois au-dessus de la ligne a entamé la
-  marge.
+  prévues au réel, lissées et paiements des annuelles pour leur part, hors exceptionnelles),
+  face au budget de dépenses : un mois au-dessus de la ligne a entamé la marge.
 
 ### Épargne réelle
 
@@ -218,8 +215,8 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
 salaire reçu + autres revenus − (dépenses prévues + budget quotidien + exceptionnelles), au réel
 ```
 
-Une lissée, comme le paiement d'une annuelle, y compte pour sa part du mois, comme partout : sur
-sa période, l'épargne réelle ne suit donc plus exactement la variation des soldes.
+Une lissée, comme le paiement d'une annuelle, y compte pour sa part du mois, comme partout : sur sa période, l'épargne réelle ne
+suit donc plus exactement la variation des soldes.
 
 - Affichée avec le **taux d'épargne** (épargne réelle / revenus), pour le mois et depuis janvier
   de la même année, avec le total et la liste des exceptionnelles depuis janvier.

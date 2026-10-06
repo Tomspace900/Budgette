@@ -153,40 +153,39 @@ describe('dépenses prévues annuelles', () => {
 
   const line = (b: ReturnType<typeof computeMonth>) => b.lines.find((l) => l.id === 'insurance')!
 
-  it('sans paiement qui couvre le mois, la marge compte sa part prévue', () => {
-    const b = computeMonth(all, '2026-02', yearly, new Set())
-    expect(line(b)).toMatchObject({ target: 3000, actual: 0, yearly: { annual: 36000, coveredUntil: null } })
-    expect(b.cushion.left).toBe(250000 - 3000)
-    expect(b.cushion.target).toBe(250000 - 3000)
-    // Jamais « à venir » : sa part est déjà comptée.
-    expect(b.cushion.toCome.some((x) => x.id === 'insurance')).toBe(false)
-  })
-
-  it('un paiement se lisse de lui-même sur les douze mois qu\'il couvre, partout', () => {
-    const months = ['2026-03', '2026-04', '2027-02', '2027-03'].map((m) => computeMonth(all, m, yearly, new Set()))
-    expect(months.map((b) => line(b).actual)).toEqual([3000, 3000, 3000, 0])
-    expect(line(months[0]).yearly!.coveredUntil).toBe('2027-02')
-    expect(line(months[1]).transactions).toEqual([expect.objectContaining({ id: 'assurance', share: { index: 2, count: 12 } })])
-    const [march] = months
+  it("chaque paiement se lisse de lui-même sur les douze mois qui commencent au sien, partout", () => {
+    const months = ['2026-02', '2026-03', '2026-04', '2027-02', '2027-03'].map((m) => computeMonth(all, m, yearly, new Set()))
+    expect(months.map((b) => line(b).actual)).toEqual([0, 3000, 3000, 3000, 0])
+    expect(line(months[1])).toMatchObject({ target: 3000, yearly: { annual: 36000 } })
+    expect(line(months[2]).transactions).toEqual([expect.objectContaining({ id: 'assurance', share: { index: 2, count: 12 } })])
+    const [february, march] = months
     expect(march.cushion.left).toBe(250000 - 3000)
     expect(march.realSavings.spent).toBe(3000)
     expect(march.categories.find((c) => c.id === 'housing')!.actual).toBe(3000)
-    // Plus couverte : de nouveau la part prévue.
-    expect(line(months[3]).yearly!.coveredUntil).toBeNull()
+    // Sans paiement lissé sur le mois, rien n'est dépensé ; jamais « à venir ».
+    expect(february.cushion.left).toBe(250000)
+    expect(february.cushion.toCome.some((x) => x.id === 'insurance')).toBe(false)
   })
 
-  it('payée en deux fois, chaque paiement couvre six mois ; un prix qui monte se voit', () => {
-    const twice = { ...yearly, planned: yearly.planned.map((p) => (p.id === 'insurance' ? { ...p, payments: 2 } : p)) }
-    const half = [...all.slice(0, 3), tx('assurance', { kind: 'directDebit', amount: -21000 })]
-    const b = computeMonth(half, '2026-03', twice, new Set())
-    expect(line(b)).toMatchObject({ actual: 3500, target: 3000, yearly: { coveredUntil: '2026-08' } })
-    expect(b.cushion.left).toBe(250000 - 3500)
-    expect(line(computeMonth(half, '2026-09', twice, new Set())).yearly!.coveredUntil).toBeNull()
+  it('payée en deux fois, chaque paiement garde ses douze mois : les parts se cumulent', () => {
+    // 120 € par an : 40 € en septembre, 80 € en mars.
+    const home: Settings = {
+      ...yearly,
+      targetHistory: [{ from: '2025-01', targets: { ...yearly.targetHistory[0].targets, planned: { insurance: 12000 } } }],
+    }
+    const payments = [
+      tx('assurance', { date: '2025-09-10', budgetMonth: '2025-09', kind: 'directDebit', amount: -4000 }),
+      tx('assurance-2', { date: '2026-03-10', budgetMonth: '2026-03', kind: 'directDebit', amount: -8000 }),
+    ]
+    const settings = { ...home, plannedLinks: { assurance: 'insurance', 'assurance-2': 'insurance' } }
+    const actual = (m: string) => line(computeMonth(payments, m, settings, new Set())).actual
+    expect([actual('2025-09'), actual('2026-02'), actual('2026-03'), actual('2026-09')]).toEqual([333, 333, 1000, 667])
+    expect(line(computeMonth(payments, '2026-03', settings, new Set())).target).toBe(1000)
   })
 
-  it('un lissage choisi sur l\'opération passe avant celui de la dépense annuelle', () => {
+  it("un lissage choisi sur l'opération passe avant celui de la dépense annuelle", () => {
     const b = computeMonth(all, '2026-03', { ...yearly, smoothing: { assurance: 3 } }, new Set())
-    expect(line(b)).toMatchObject({ actual: 12000, yearly: { coveredUntil: '2026-05' } })
+    expect(line(b).actual).toBe(12000)
   })
 })
 

@@ -120,7 +120,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame. Les autres revenus (cadeaux reçus, ventes, intérêts, Saveback) sont hors budget. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Le paiement d'une dépense prévue annuelle se lisse de lui-même sur les mois qu'il couvre (12 mois, ou 12 / N si elle est payée en N fois). Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
+Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (courses et tout le reste : toutes les dépenses ni prévues ni exceptionnelles) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame. Les autres revenus (cadeaux reçus, ventes, intérêts, Saveback) sont hors budget. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Chaque paiement d'une dépense prévue annuelle se lisse de lui-même sur les douze mois qui commencent au sien. Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 
@@ -130,7 +130,7 @@ Lignes du budget (réel / prévu, en euros) :
 ${b.lines
   .map((l) =>
     l.yearly
-      ? `- ${l.name} (annuelle, ${euros(l.yearly.annual)} par an, chaque paiement lissé sur les mois qu'il couvre) : ${euros(l.actual)} / ${euros(l.target)} ce mois, ${l.yearly.coveredUntil ? `couverte jusqu'en ${formatMonth(l.yearly.coveredUntil).toLowerCase()}` : 'aucun paiement ne couvre le mois : la marge compte la part prévue'}`
+      ? `- ${l.name} (annuelle, ${euros(l.yearly.annual)} par an, chaque paiement lissé sur douze mois) : ${euros(l.actual)} / ${euros(l.target)}`
       : `- ${l.name} : ${euros(l.actual)} / ${euros(l.target)}`,
   )
   .join('\n')}

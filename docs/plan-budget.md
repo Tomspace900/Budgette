@@ -12,7 +12,7 @@ codée.
 | Q2 | Est-ce que je finis le mois dans les clous de mon budget ? | Marge prévisible |
 | Q3 | Où part mon argent, qu'est-ce qui dérape par rapport à d'habitude ? | Dépenses par catégorie et moyenne |
 | Q4 | Combien j'ai réellement mis de côté ce mois-ci, et cette année ? | Épargne réelle, taux, depuis janvier |
-| Q5 | Mes dépenses annuelles sont-elles couvertes ? | Couverture de chaque dépense annuelle : jusqu'à quel mois ses paiements couvrent, provision sinon |
+| Q5 | Mes dépenses annuelles tiennent-elles leur budget ? | Ligne de chaque annuelle : parts du mois de ses paiements face à 1/12 de sa cible |
 | Q6 | Combien m'ont coûté les exceptionnelles cette année ? | Total et liste depuis janvier ; les grosses dépenses se lissent sur N mois, comme N petites dépenses |
 | Q7 | Où en est mon épargne (livrets, placements) ? | Écran Épargne, objectifs d'épargne |
 

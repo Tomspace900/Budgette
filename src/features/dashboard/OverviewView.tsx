@@ -361,7 +361,6 @@ export function OverviewView({
 
 /** Ligne du budget : réel, prévu et écart, sur deux lignes pour tenir sur téléphone. */
 function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boolean; onOpen: () => void }) {
-  if (line.yearly) return <YearlyRow line={line} yearly={line.yearly} onOpen={onOpen} />
   const gap = line.actual - line.target
   // Écart défavorable : moins que prévu pour un revenu ou une épargne, plus pour une dépense.
   const wantsMore = line.group === 'income' || line.group === 'savings'
@@ -377,6 +376,13 @@ function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boole
           <span className="block truncate">{line.name}</span>
           <span className="text-xs text-muted-foreground">
             <Amount cents={line.actual} className="text-foreground" /> sur <Amount cents={line.target} />
+            {/* Annuelle : la cible du mois est son 1/12, le réel les parts de ses paiements. */}
+            {line.yearly && (
+              <>
+                {' '}
+                · <Amount cents={line.yearly.annual} /> par an
+              </>
+            )}
           </span>
         </span>
         {upcoming ? (
@@ -387,57 +393,6 @@ function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boole
             sign
             className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : bad ? 'text-loss' : 'text-gain')}
           />
-        )}
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      </button>
-    </li>
-  )
-}
-
-/**
- * Dépense annuelle : la part du mois de ses paiements face à sa part prévue, et jusqu'où ils
- * couvrent. Sans paiement qui couvre le mois, la marge compte la part prévue : une provision.
- */
-function YearlyRow({
-  line,
-  yearly,
-  onOpen,
-}: {
-  line: LineResult
-  yearly: NonNullable<LineResult['yearly']>
-  onOpen: () => void
-}) {
-  const gap = line.actual - line.target
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{line.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {yearly.coveredUntil ? (
-              <>
-                <Amount cents={line.actual} className="text-foreground" /> sur <Amount cents={line.target} /> · jusqu'en{' '}
-                {formatMonth(yearly.coveredUntil).toLowerCase()}
-              </>
-            ) : (
-              <>
-                <Amount cents={line.target} /> par mois sur <Amount cents={yearly.annual} /> par an
-              </>
-            )}
-          </span>
-        </span>
-        {yearly.coveredUntil ? (
-          <Amount
-            cents={gap}
-            sign
-            className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : gap > 0 ? 'text-loss' : 'text-gain')}
-          />
-        ) : (
-          <span className="text-xs text-muted-foreground">provision</span>
         )}
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>

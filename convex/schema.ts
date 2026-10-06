@@ -85,6 +85,7 @@ export const settingsFields = {
       id: v.string(),
       name: v.string(),
       period: v.optional(v.union(v.literal('monthly'), v.literal('yearly'))),
+      // Paiements par an d'une annuelle : plus utilisé, gardé pour les réglages déjà enregistrés.
       payments: v.optional(v.number()),
     }),
   ),
