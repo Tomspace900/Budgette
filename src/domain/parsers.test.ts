@@ -326,7 +326,7 @@ describe('rapprochement et budget', () => {
     expect(telecom(before).actual).toBe(2999)
     expect(telecom(after).actual).toBe(0)
     expect(after.cushion.left - before.cushion.left).toBe(2999)
-    expect(after.cushion.smoothed.charge).toBe(0)
+    expect(after.smoothed.total).toBe(0)
     expect(after.exceptional.total).toBe(-2999)
     // Elle reste comptée dans sa catégorie, signalée à part.
     expect(subscriptions(after)).toMatchObject({ actual: 2999, exceptional: 2999 })

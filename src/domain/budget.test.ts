@@ -67,27 +67,48 @@ describe('autres revenus et épargne réelle', () => {
     expect(b.cushion.left).toBe(260000 - 14500 - 10000 - 20000)
   })
 
-  it('une dépense lissée sur N mois pèse 1/N par mois à partir de son mois, pour son montant exact', () => {
+  it('une dépense lissée sur N mois compte comme N petites dépenses, une par mois à partir du sien', () => {
     const odd = [tx('velo', { amount: -100001, budgetMonth: '2026-03' })]
     const smoothed = { ...settings, smoothing: { velo: 12 } }
     const months = Array.from({ length: 14 }, (_, i) => {
       const d = new Date(Date.UTC(2026, 1 + i, 1))
       return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
     })
-    const charges = months.map((m) => computeMonth(odd, m, smoothed, new Set()).cushion.smoothed.charge)
+    const budgets = months.map((m) => computeMonth(odd, m, smoothed, new Set()))
+    const shares = budgets.map((b) => b.envelope.spent)
     // Rien avant mars, douze parts de mars à février, plus rien ensuite.
-    expect(charges[0]).toBe(0)
-    expect(charges.slice(1, 13).every((c) => c === 8333 || c === 8334)).toBe(true)
-    expect(charges.slice(1, 13).reduce((s, c) => s + c, 0)).toBe(100001)
-    expect(charges[13]).toBe(0)
-    // Hors du budget quotidien de son mois, mais au réel dans l'épargne réelle.
-    const march = computeMonth(odd, '2026-03', smoothed, new Set())
-    expect(march.envelope.spent).toBe(0)
-    expect(march.realSavings.spent).toBe(100001)
+    expect(shares[0]).toBe(0)
+    expect(shares.slice(1, 13).every((c) => c === 8333 || c === 8334)).toBe(true)
+    expect(shares.slice(1, 13).reduce((s, c) => s + c, 0)).toBe(100001)
+    expect(shares[13]).toBe(0)
+    // Partout pour sa part : budget quotidien, catégorie, marge, épargne réelle.
+    const [, march, april] = budgets
+    const share = march.envelope.spent
+    expect(march.categories.find((c) => c.id === 'misc')).toMatchObject({ actual: share, exceptional: 0 })
+    expect(march.realSavings.spent).toBe(share)
+    expect(march.cushion.left).toBe(-share - 30000)
+    expect(march.smoothed.total).toBe(-share)
+    // Une part par mois, la première à sa date, les suivantes le 1er.
+    expect(april.envelope.transactions).toEqual([
+      expect.objectContaining({ id: 'velo', date: '2026-04-01', budgetMonth: '2026-04', share: { index: 2, count: 12 } }),
+    ])
     const three = ['2026-03', '2026-04', '2026-05', '2026-06'].map(
-      (m) => computeMonth(odd, m, { ...settings, smoothing: { velo: 3 } }, new Set()).cushion.smoothed.charge,
+      (m) => computeMonth(odd, m, { ...settings, smoothing: { velo: 3 } }, new Set()).envelope.spent,
     )
     expect(three).toEqual([33334, 33333, 33334, 0])
+  })
+
+  it('une dépense prévue mensuelle lissée est passée pour sa part, sans être attendue en plus', () => {
+    const planned: Settings = {
+      ...settings,
+      planned: [{ id: 'gym', name: 'Salle' }],
+      plannedLinks: { abo: 'gym' },
+      smoothing: { abo: 12 },
+      targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, planned: { gym: 3000 } } }],
+    }
+    const b = computeMonth([tx('abo', { amount: -36000 })], '2026-03', planned, new Set())
+    expect(b.lines.find((l) => l.id === 'gym')).toMatchObject({ actual: 3000, target: 3000 })
+    expect(b.cushion.toCome.some((x) => x.id === 'gym')).toBe(false)
   })
 
   it("l'épargne réelle compte tous les revenus et toutes les dépenses", () => {
@@ -146,6 +167,14 @@ describe('dépenses prévues annuelles', () => {
     expect(line('2026-02')).toMatchObject({ target: 3000, actual: 0, yearly: { annual: 36000, reserve: 6000 } })
     expect(line('2026-03')).toMatchObject({ target: 3000, actual: 36000, yearly: { annual: 36000, reserve: 9000 - 36000 } })
     expect(computeMonth(all, '2026-03', yearly, new Set()).realSavings.spent).toBe(36000)
+  })
+
+  it('lissée, elle prend à la réserve part par part, sans peser deux fois sur la marge', () => {
+    const smoothed = { ...yearly, smoothing: { assurance: 12 } }
+    const b = computeMonth(all, '2026-03', smoothed, new Set())
+    expect(b.lines.find((l) => l.id === 'insurance')).toMatchObject({ actual: 3000, yearly: { reserve: 9000 - 3000 } })
+    expect(b.cushion.left).toBe(250000 - 3000)
+    expect(b.realSavings.spent).toBe(3000)
   })
 })
 

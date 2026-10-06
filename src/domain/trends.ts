@@ -5,15 +5,18 @@ import type { AccountId, Transaction } from './types'
 
 export interface MonthSpending {
   month: string
-  /** Dépenses nettes du mois, toutes catégories, hors dépenses exceptionnelles (positif). */
+  /**
+   * Dépenses du mois comptées comme dans la marge (positif) : budget quotidien et dépenses prévues
+   * mensuelles au réel, annuelles à leur 1/12, lissées pour leur part ; hors exceptionnelles.
+   */
   spent: number
-  /** Budget de dépenses : dépenses prévues plus budget quotidien. */
+  /** Budget de dépenses : dépenses prévues (annuelles à 1/12) plus budget quotidien. */
   budget: number
 }
 
 /**
- * Dépenses mois par mois, tous comptes, face au budget de dépenses (prévues et quotidien) : un
- * mois au-dessus de la ligne a entamé la marge.
+ * Dépenses mois par mois, tous comptes, face au budget de dépenses : comptées comme dans la
+ * marge, un mois au-dessus de la ligne a entamé la marge.
  */
 export function monthlySpending(
   transactions: Transaction[],
@@ -22,9 +25,9 @@ export function monthlySpending(
   exceptionalIds: ReadonlySet<string>,
 ): MonthSpending[] {
   return months.map((month) => {
-    const b = computeBase(transactions, month, settings, exceptionalIds)
-    const spent = b.categories.reduce((s, c) => s + c.actual - (c.exceptional ?? 0), 0)
-    const budget = b.lines.filter((l) => l.group === 'expense').reduce((s, l) => s + l.target, 0)
+    const expenses = computeBase(transactions, month, settings, exceptionalIds).lines.filter((l) => l.group === 'expense')
+    const spent = expenses.reduce((s, l) => s + (l.yearly ? l.target : l.actual), 0)
+    const budget = expenses.reduce((s, l) => s + l.target, 0)
     return { month, spent, budget }
   })
 }

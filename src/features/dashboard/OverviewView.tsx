@@ -70,13 +70,14 @@ export function OverviewView({
   }, [months, month, onSelectMonth])
 
   const exceptionalSet = useMemo(() => new Set(exceptionalIds), [exceptionalIds])
+  const lastStatement = imports.reduce((max, r) => (r.to > max ? r.to : max), '')
   const b = useMemo(
     () => computeMonth(transactions, month, settings, exceptionalSet),
     [transactions, month, settings, exceptionalSet],
   )
   const pace = useMemo(
-    () => computePace(b.envelope.transactions, b.envelope.target, month, todayIso()),
-    [b, month],
+    () => computePace(b.envelope.transactions, b.envelope.target, month, todayIso(), lastStatement || undefined),
+    [b, month, lastStatement],
   )
   const trend = useMemo(
     () => monthlySpending(transactions, months.slice(-TREND_MONTHS), settings, exceptionalSet),
@@ -99,7 +100,6 @@ export function OverviewView({
   const activeLines = b.lines.filter((l) => l.target !== 0 || l.actual !== 0)
   const idleLines = b.lines.filter((l) => l.target === 0 && l.actual === 0)
   const { cushion, realSavings: real } = b
-  const lastStatement = imports.reduce((max, r) => (r.to > max ? r.to : max), '')
   // Tant que les relevés ne couvrent pas tout le mois, ce qui n'a pas encore été vu est attendu ;
   // un mois entièrement couvert affiche sa marge réelle.
   const covered = lastStatement >= `${month}-${String(pace.daysInMonth).padStart(2, '0')}`
@@ -201,17 +201,6 @@ export function OverviewView({
                 <Amount cents={cushion.yearlyReserved} />
               </p>
             )}
-            {cushion.smoothed.charge !== 0 && (
-              <RowButton onClick={() => openDrill('Dépenses lissées', cushion.smoothed.transactions)}>
-                <span>
-                  <span className="num">{cushion.smoothed.transactions.length}</span> dépense
-                  {cushion.smoothed.transactions.length > 1 ? 's' : ''} lissée
-                  {cushion.smoothed.transactions.length > 1 ? 's' : ''}, part du mois
-                </span>
-                <Amount cents={-cushion.smoothed.charge} sign />
-              </RowButton>
-            )}
-
             {margin < 0 && (
               <p className="flex items-start gap-2 text-xs text-loss">
                 <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
@@ -278,7 +267,7 @@ export function OverviewView({
 
         {trend.length >= 2 && (
           <Card>
-            <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles et lissées" />
+            <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles, annuelles au 1/12" />
             <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
           </Card>
         )}
