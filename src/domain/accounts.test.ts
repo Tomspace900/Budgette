@@ -3,7 +3,7 @@ import { type Account, accountOf, assignAccounts, defaultChoices, freeAccountId,
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { reconcile } from './reconcile'
-import { DEFAULT_SETTINGS, resolveCategory, SAVINGS } from './settings'
+import { DEFAULT_SETTINGS, resolveCategory, SAVINGS, withAccountRules } from './settings'
 import type { ParsedFile, Transaction } from './types'
 
 const BOURSO_ID = 'boursobank:00012345678'
@@ -96,9 +96,10 @@ describe('compte inconnu à l’import', () => {
 describe('type de compte', () => {
   const ldds: Account = { id: 'caisseepargne:555', bank: 'caisseepargne', type: 'savings', name: 'LDDS', number: '555' }
 
-  it('un livret est de l’épargne, quelle que soit sa banque', () => {
+  it('un livret reçoit sa règle d’épargne, quelle que soit sa banque', () => {
     const t = tx('versement', { account: ldds.id, amount: 10000 })
-    expect(resolveCategory(t, { ...DEFAULT_SETTINGS, accounts: [ldds] }).categoryId).toBe(SAVINGS)
+    const settings = { ...DEFAULT_SETTINGS, accounts: [ldds] }
+    expect(resolveCategory(t, { ...settings, ...withAccountRules(settings, [ldds]) }).categoryId).toBe(SAVINGS)
   })
 
   it('un virement de livret retrouve son miroir dans une autre banque, sans mon nom', () => {

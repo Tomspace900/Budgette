@@ -26,7 +26,7 @@ const RULES = `<consignes>
 Lire les données :
 - Les catégories de l'appli sont larges (« Restos et sorties » mêle bars, restaurants, cafés). Pour un type de dépense plus fin (bars, livraisons, taxis…), identifie toi-même les opérations concernées d'après le marchand, le code MCC (5813 bars, 5812 restaurants, 5814 restauration rapide), la catégorie de la banque, le montant et le jour. Parcours toute la période demandée avant de conclure.
 - Un mois cité sans année est le plus récent jusqu'à la date du jour. Si la période sort de l'historique fourni, dis-le.
-- Les virements internes entre comptes ne sont pas des dépenses ; Salaire, Intérêts, Investissement, Épargne et les catégories de revenu non plus. Les relevés n'ont pas d'heure.
+- Les virements internes entre comptes ne sont pas des dépenses ; les catégories de revenu et d'épargne non plus. Les relevés n'ont pas d'heure.
 - Pas de conseil en investissement.
 
 Outil selectionner_operations :
@@ -81,7 +81,7 @@ export function buildChatContext(
     const resolution = resolveCategory(t, settings)
     const category = names.get(resolution.categoryId) ?? ''
     const nature = natureOf(resolution.categoryId, settings)
-    if (nature === 'income') return `${category} (autre revenu, hors budget)`
+    if (nature === 'income') return `${category} (revenu)`
     if (nature !== 'expense') return category
     const planned = settings.planned.find((p) => p.id === resolution.plannedId)
     if (exceptionalIds.has(t.id)) return `${category} (exceptionnelle, hors budget)`
@@ -120,7 +120,7 @@ ${inMonth.map(row).join('\n')}`
   const system = `${ROLE}
 
 <donnees>
-Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Le salaire finance les dépenses prévues (loyer, abonnements…), le budget quotidien (toutes les dépenses ni prévues ni exceptionnelles, en deux parts selon leur catégorie : l'essentiel, comme les courses, les transports ou la santé, et le plaisir, comme les sorties, les loisirs ou le shopping) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame. Les autres revenus (cadeaux reçus, ventes, intérêts, Saveback) sont hors budget. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Chaque paiement d'une dépense prévue annuelle se lisse de lui-même sur les douze mois qui commencent au sien. Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
+Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Les revenus (le salaire, revenu prévu, et tous les autres) financent les dépenses prévues (loyer, abonnements…), le budget quotidien (toutes les dépenses ni prévues ni exceptionnelles, en deux parts selon leur catégorie : l'essentiel, comme les courses, les transports ou la santé, et le plaisir, comme les sorties, les loisirs ou le shopping) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame, tout revenu l'augmente. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Chaque paiement d'une dépense prévue annuelle se lisse de lui-même sur les douze mois qui commencent au sien. Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
 

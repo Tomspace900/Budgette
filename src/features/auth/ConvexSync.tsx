@@ -5,7 +5,7 @@ import { withSalaries } from '@/domain/salary'
 import { useAi } from '@/store/ai'
 import { Loading } from './AuthGate'
 import { useLedger } from '@/store/ledger'
-import { receiveRemoteSettings, useSettings } from '@/store/settings'
+import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/settings'
 import type { FunctionReturnType } from 'convex/server'
 import { api } from '../../../convex/_generated/api'
 
@@ -67,6 +67,12 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (loaded) useLedger.setState({ loaded: true })
   }, [loaded])
+
+  // Après les réglages du serveur, jamais avant : sinon les réglages par défaut seraient enregistrés.
+  const accounts = useSettings((s) => s.accounts)
+  useEffect(() => {
+    if (loaded && transactions) ensureAccountRules(transactions)
+  }, [loaded, transactions, accounts])
 
   if (!loaded) {
     // Hors ligne, rien n'arrivera : on le dit plutôt que d'afficher un écran qui attend.

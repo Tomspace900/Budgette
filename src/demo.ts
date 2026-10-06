@@ -7,7 +7,7 @@ import { withSalaries } from '@/domain/salary'
 import { DEFAULT_SETTINGS } from '@/domain/settings'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
-import { receiveRemoteSettings, useSettings } from '@/store/settings'
+import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/settings'
 
 const DEMO_OWNER_NAMES = ['Camille Dupont']
 
@@ -34,6 +34,7 @@ export function loadDemo(): void {
       { id: 'demo-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
       { id: 'demo-orange', categoryId: 'subscriptions', plannedId: 'telecom', contains: 'ORANGE' },
       { id: 'demo-edf', categoryId: 'housing', plannedId: 'gas', contains: 'EDF' },
+      { id: 'demo-salary', categoryId: 'salary', contains: 'ACME' },
     ],
     targetHistory: [
       {
@@ -50,6 +51,7 @@ export function loadDemo(): void {
     ],
   })
   const statements = reconcile(files.flatMap((f) => f.transactions), DEMO_OWNER_NAMES, accounts)
+  ensureAccountRules(statements)
   useLedger.setState({
     loaded: true,
     transactions: withSalaries(statements, useSettings.getState()),

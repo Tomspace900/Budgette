@@ -35,7 +35,7 @@ const all = [
   tx('bouygues', { rawLabel: 'PRLV SEPA BOUYGUES TELECOM', label: 'Bouygues Telecom' }),
   tx('bar', { account: 'tr', label: 'LE COMPTOIR', rawLabel: 'LE COMPTOIR', mcc: '7399' }),
   tx('carrefour', { account: 'tr', label: 'CARREFOUR', rawLabel: 'CARREFOUR', mcc: '5411' }),
-  tx('salary', { isSalary: true, amount: 250000, kind: 'transfer' }),
+  tx('salary', { rawLabel: 'VIR ACME', amount: 250000, kind: 'transfer' }),
   tx('internal', { flow: 'internal', kind: 'transfer' }),
 ]
 
@@ -94,6 +94,9 @@ describe('classification', () => {
     expect(prompt).toContain('"montants":[-46.89]')
     expect(prompt).toContain('outings = Restos et sorties')
     expect(prompt).toContain('giftsIn = Cadeaux reçus (revenu)')
+    expect(prompt).toContain('salary = Salaire (revenu)')
+    expect(prompt).toContain('investment = Investissement (épargne, placement)')
+    expect(prompt).not.toContain('internal =')
     expect(prompt).not.toContain('Loyer')
     expect(prompt).not.toContain('"id"')
   })

@@ -13,13 +13,14 @@ import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { reconcile } from '../src/domain/reconcile'
 import { withSalaries } from '../src/domain/salary'
+import { knownAccounts } from '../src/domain/accounts'
 import {
   DEFAULT_SETTINGS,
   fallbackCategory,
-  isRetiredRule,
   merchantKey,
-  missingBuiltinCategories,
+  normalizeSettings,
   type Settings,
+  withAccountRules,
 } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api, internal } from './_generated/api'
@@ -84,12 +85,12 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
     ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
     settingsDoc(ctx, userId),
   ])
-  const stored = saved ? (({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved) : DEFAULT_SETTINGS
+  // Comme dans le navigateur, avant même que les réglages remis au propre soient réenregistrés.
+  const stored = saved ? normalizeSettings((({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved)) : DEFAULT_SETTINGS
+  const domain = docs.map(toDomain)
   const settings: Settings = {
     ...stored,
-    // Comme dans le navigateur, avant même que les réglages nettoyés soient réenregistrés.
-    rules: stored.rules.filter((rule) => !isRetiredRule(rule)),
-    categories: [...stored.categories, ...missingBuiltinCategories(stored.categories)],
+    ...withAccountRules(stored, knownAccounts(stored.accounts, domain)),
     assignments: Object.fromEntries(annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
     plannedLinks: Object.fromEntries(
       annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
@@ -99,7 +100,7 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
     ),
   }
   return {
-    transactions: withSalaries(reconcile(docs.map(toDomain), stored.ownerNames ?? [], stored.accounts ?? []), settings),
+    transactions: withSalaries(reconcile(domain, stored.ownerNames ?? [], stored.accounts ?? []), settings),
     settings,
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
   }

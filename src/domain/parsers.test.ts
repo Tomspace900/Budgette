@@ -3,7 +3,7 @@ import { computeBase, computeMonth } from './budget'
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { nameWords, reconcile } from './reconcile'
-import { type Settings } from './settings'
+import { type Settings, withAccountRules } from './settings'
 import { TEST_SETTINGS } from './testSettings'
 
 // Comptes d'un premier import : chacun est nouveau et garde l'identifiant que le relevé lui donne.
@@ -236,10 +236,11 @@ describe('rapprochement et budget', () => {
       ...TEST_SETTINGS,
       accounts: ACCOUNTS,
       rules: [
+        { id: 'u-paie', categoryId: 'salary', contains: 'ACME' },
         { id: 'u-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
         { id: 'u-super', categoryId: 'daily', contains: 'SUPER MARCHE' },
         { id: 'u-paul', categoryId: 'daily', contains: 'BOULANGERIE' },
-        ...TEST_SETTINGS.rules,
+        ...withAccountRules(TEST_SETTINGS, ACCOUNTS)!.rules,
       ],
       targetHistory: [
         {
@@ -262,11 +263,11 @@ describe('rapprochement et budget', () => {
     // Une dépense exceptionnelle en sort, quel que soit le compte.
     const bistrot = find((t) => t.label === 'LE BISTROT')
     expect(computeMonth(all, '2026-03', settings, new Set([bistrot.id])).envelope.parts.map((p) => p.actual)).toEqual([4870, 0])
-    // Budget global : 2500 de salaire − 800 − 29,99 − 66,70 de budget quotidien, quel que soit le
-    // compte, − l'épargne à sa cible (250 de livret, 300 de PEA). Les virements entre comptes n'y
-    // changent rien.
+    // Budget global : 2500 de salaire et 0,50 d'intérêts − 800 − 29,99 − 66,70 de budget quotidien,
+    // quel que soit le compte, − l'épargne à sa cible (250 de livret, 300 de PEA). Les virements
+    // entre comptes n'y changent rien.
     expect(b.cushion.target).toBe(250000 - 80000 - 3000 - 25000 - 40000 - 30000)
-    expect(b.cushion.left).toBe(250000 - 80000 - 2999 - 6670 - 25000 - 30000)
+    expect(b.cushion.left).toBe(250000 + 50 - 80000 - 2999 - 6670 - 25000 - 30000)
     // Les dépenses prévues sont passées ; reste le budget quotidien du mois.
     expect(b.cushion.toCome).toEqual([{ id: 'envelope', name: 'Budget quotidien', amount: 40000 - 6670 }])
     expect(b.cushion.salaryToCome).toBe(0)

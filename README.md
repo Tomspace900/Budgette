@@ -54,35 +54,39 @@ Deux résultats, qui répondent à deux questions :
 
 ### Mois d'une opération
 
-Le mois de la date réelle (date d'achat pour une carte). Seule exception : un salaire reçu à
-partir du 25 finance le mois suivant. Est un salaire toute opération de catégorie Salaire, quelle
-que soit la façon dont elle l'a reçue (banque, règle ou choix manuel) : un classement modifié
-déplace aussitôt l'opération de mois.
+Le mois de la date réelle (date d'achat pour une carte). Seule exception : une opération du
+**revenu prévu** (le salaire, voir ci-dessous) reçue à partir du 25 finance le mois suivant,
+qu'elle y soit classée par une règle ou à la main : un classement modifié déplace aussitôt
+l'opération de mois. Un autre revenu reste au mois de sa date.
 
 ### Catégorie d'une opération
 
 Toutes les catégories sont dans Réglages → Catégories et se choisissent partout. Chacune a une
 **nature**, qui seule décide de sa place dans le budget :
 
-| Nature | Catégories fournies | Dans le budget |
+| Nature | Catégories standard | Dans le budget |
 | --- | --- | --- |
 | Dépense | Courses, Restos et sorties… Divers | budget quotidien ou dépense prévue (lissée ou non), ou exceptionnelle |
-| Salaire | Salaire | le revenu du budget |
-| Revenu | Intérêts, Aides et allocations, Cadeaux reçus, Autres revenus | autre revenu : bonus hors marge, dans l'épargne réelle |
+| Revenu | Salaire, Aides et allocations, Cadeaux reçus, Intérêts, Autres revenus | alimente la marge ; le salaire est en plus le revenu prévu |
 | Épargne | Épargne, Investissement | ni dépense ni revenu |
 | Virement interne | Virement interne | neutre |
 
 Une base vierge (`DEFAULT_SETTINGS` dans `src/domain/settings.ts`) ne reçoit que des catégories
 standard, à renommer ou supprimer : quatorze de dépense (logement, courses, restos, transports,
 santé, abonnements et télécoms, shopping, loisirs, voyages, enfants, impôts, banque et
-assurances, cadeaux, divers) et trois de revenu (aides et allocations, cadeaux reçus, autres
-revenus), plus deux objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue,
-aucune règle : tout cela se crée dans l'application.
+assurances, cadeaux, divers), cinq de revenu (salaire, aides et allocations, cadeaux reçus,
+intérêts, autres revenus), deux d'épargne (épargne, investissement) et Virement interne, plus deux
+objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue, aucune règle : tout
+cela se crée dans l'application.
 
-Une catégorie créée est une dépense ou un revenu. Les catégories dont l'application a besoin
-(Salaire, Intérêts, Épargne, Investissement, Virement interne, et les replis « Courses et
-quotidien », « Divers », « Autres revenus ») se renomment mais ne se suppriment pas, et gardent
-leur nature ; les autres catégories standard se suppriment comme celles qu'on crée.
+Une catégorie créée est une dépense, un revenu ou de l'épargne. Seules les catégories que le code
+désigne, les replis « Divers » et « Autres revenus » et « Virement interne », ne se suppriment pas
+et gardent leur nature ; toutes les autres, Salaire compris, se suppriment et changent de nature
+comme celles qu'on crée.
+
+Une catégorie de revenu peut alimenter le **revenu prévu** : il n'y en a qu'un, le salaire, avec
+sa cible (Réglages → Budget). Une base vierge y rattache la catégorie Salaire. Les réglages
+enregistrés avec l'ancienne nature « Salaire » passent en revenu rattaché au revenu prévu.
 
 Une catégorie de dépense a aussi une **part du budget quotidien** : **Essentiel** (par défaut :
 courses, logement, transports, santé, enfants, impôts, banque et assurances) ou **Plaisir**
@@ -93,12 +97,9 @@ courses, logement, transports, santé, enfants, impôts, banque et assurances) o
 Catégorie d'une opération, dans l'ordre :
 
 1. le **choix manuel** ;
-2. la catégorie **détectée** : Virement interne (mouvement rapproché entre mes comptes, voir
-   ci-dessous), Salaire
-   (catégorie BoursoBank « Salaire fixe » ou « Revenus du travail », ou virement du même payeur
-   qu'une opération en Salaire, même classée à la main ou par une règle, d'au moins la moitié du
-   plus petit de ses salaires), Intérêts (intérêts
-   et Saveback), Investissement (compte de placement, ordres), Épargne (livret) ;
+2. **Virement interne** pour un mouvement rapproché entre mes comptes (voir ci-dessous), seule
+   catégorie que l'application donne d'elle-même ; le salaire reconnu par la banque, les intérêts,
+   les ordres de bourse, les livrets et les placements passent par des règles ;
 3. la **règle** qui correspond, la plus précise d'abord (voir ci-dessous) ;
 4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
    d'argent (la catégorie de revenu de ce nom, à défaut « Divers »).
@@ -108,7 +109,10 @@ contient un texte, marchand exact (mémorisé à la validation d'un classement),
 (débit ou crédit), compte, code marchand. Il lui faut au moins un libellé, un marchand, un code
 marchand ou un compte : un montant seul ne désigne rien. Quand plusieurs règles correspondent,
 la plus précise (le plus de conditions) l'emporte ; à égalité, la plus récente. Une règle classe
-dans une catégorie et peut rattacher à une dépense prévue. Une base vierge n'en a aucune. Les
+dans une catégorie et peut rattacher à une dépense prévue. Une base vierge n'en a aucune.
+Chaque compte d'épargne ou de placement (découvert à l'import, ou dont le type change) reçoit
+une fois une règle « compte → Épargne » (livret) ou « compte → Investissement » (placement), en
+tête des règles : une règle comme les autres, qui se modifie ou se supprime et ne revient pas. Les
 règles s'affichent rangées par catégorie, puis par genre (« Libellé », « Libellé et montant »,
 « Montant et compte », « Marchand mémorisé »…). La fiche d'une opération liste les règles qui
 lui correspondent, avec ce que fait chacune (classe, rattache, écartée car moins précise, sans
@@ -135,7 +139,7 @@ Ce qu'un virement interne finance (un prêt prélevé sur l'autre compte) compte
 prélèvement, dans sa catégorie.
 
 Une opération qui tombe dans le repli est « à classer » : Gemini la classe mois par mois,
-marchand par marchand, parmi les dépenses et les revenus, et la validation mémorise le marchand
+marchand par marchand, parmi les dépenses, les revenus et l'épargne, et la validation mémorise le marchand
 en règle. Une opération positive dans une catégorie de dépense est un remboursement et vient en
 déduction de cette dépense.
 
@@ -146,11 +150,11 @@ compris), sinon règle, sinon la dépense prévue de sa catégorie.
 
 | Ligne | Réel | Cible |
 | --- | --- | --- |
-| Salaire | salaires reçus | salaire net |
+| Salaire (revenu prévu) | opérations des catégories rattachées au revenu prévu | salaire net |
 | Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
 | Dépenses prévues annuelles | parts du mois de ses paiements, chacun lissé sur douze mois | 1/12 du montant annuel |
 | Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles, parts des lissées comprises ; part « Essentiel » ou « Plaisir » selon la part de leur catégorie | essentiel + plaisir |
-| Objectif d'épargne, livrets | argent net entré sur ses livrets, hors intérêts | montant mensuel |
+| Objectif d'épargne, livrets | argent net entré sur ses livrets, hors revenus (intérêts classés en revenu) | montant mensuel |
 | Objectif d'épargne, placements | achats nets sur ses placements, frais compris | montant mensuel |
 
 Un **objectif d'épargne** (Réglages → Budget) a un nom, un type (livrets ou placements) et une
@@ -184,25 +188,23 @@ opérations montre les lissées et les exceptionnelles) :
   Elle garde sa catégorie (comptée dans « Dépenses par catégorie », signalée « hors mois ») et
   compte au réel dans l'épargne réelle du mois où elle passe.
 
-Les autres revenus n'entrent ni dans le budget ni dans la marge : ce sont des bonus, comptés dans
-l'épargne réelle.
-
 Les cibles sont datées : une modification vaut à partir d'un mois et ne réécrit pas les
 précédents. Dans Réglages → Budget, une modification s'enregistre aussitôt, à partir du mois
 choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
 
 ### Marge
 
-- **Cible** : salaire − dépenses prévues mensuelles − 1/12 des annuelles − budget quotidien −
-  objectifs d'épargne, toutes cibles.
-- **Réelle** : salaire reçu − dépenses prévues réelles (annuelles : parts du mois de leurs
-  paiements) − budget quotidien réel (parts des lissées comprises) − cibles des objectifs
-  d'épargne. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
-  ressent. L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas
-  la marge, la dépense se voit dans le budget quotidien.
+- **Cible** : revenu prévu (salaire) − dépenses prévues mensuelles − 1/12 des annuelles − budget
+  quotidien − objectifs d'épargne, toutes cibles.
+- **Réelle** : tous les revenus reçus (salaire et autres revenus) − dépenses prévues réelles
+  (annuelles : parts du mois de leurs paiements) − budget quotidien réel (parts des lissées
+  comprises) − cibles des objectifs d'épargne. Le salaire est le salaire réel du mois : une prime
+  s'y ajoute, un mois plus court se ressent ; un cadeau reçu, une vente ou des intérêts gonflent
+  la marge du mois. L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne
+  regonfle pas la marge, la dépense se voit dans le budget quotidien.
 - **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le
-  salaire attendu, moins les dépenses prévues mensuelles sans opération et le reste du budget
-  quotidien. Une dépense annuelle n'est jamais « à venir ».
+  salaire attendu (rien du revenu prévu reçu ce mois-ci), moins les dépenses prévues mensuelles
+  sans opération et le reste du budget quotidien. Une dépense annuelle n'est jamais « à venir ».
 - **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`), plus celle
   du mois affiché. Avant ce mois, les mois sont du rodage.
 
@@ -241,9 +243,9 @@ suit donc plus exactement la variation des soldes.
 ### Ce que les comptes déterminent encore
 
 Le classement et la marge ne dépendent que de la nature de la catégorie ; seules les lignes des
-objectifs d'épargne suivent leurs comptes. Ailleurs, le type sert à **proposer** une catégorie (livret →
-Épargne, placement → Investissement, virement rapproché → Virement interne), qu'un choix manuel
-remplace.
+objectifs d'épargne suivent leurs comptes. Ailleurs, le type sert à créer la règle de chaque
+compte d'épargne ou de placement (livret → Épargne, placement → Investissement) et à reconnaître
+les virements internes ; un choix manuel passe avant.
 
 ## Données personnelles
 

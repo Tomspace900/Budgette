@@ -76,6 +76,7 @@ export const settingsFields = {
       icon: v.optional(v.string()),
       color: v.optional(v.string()),
       nature: v.optional(
+        // « salary » : ancienne nature du salaire, lue comme un revenu (`normalizeSettings`).
         v.union(v.literal('expense'), v.literal('income'), v.literal('salary'), v.literal('savings'), v.literal('internal')),
       ),
       part: v.optional(v.union(v.literal('essential'), v.literal('pleasure'))),
@@ -114,6 +115,8 @@ export const settingsFields = {
       }),
     ),
   ),
+  /** Comptes d'épargne et de placement qui ont déjà reçu leur règle « compte → catégorie ». */
+  accountRules: v.optional(v.array(v.string())),
   projection: v.object({
     annualRate: v.number(),
     years: v.number(),

@@ -18,7 +18,6 @@ import {
   ruleCondition,
   ruleKind,
   ruleMatches,
-  type Settings,
 } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { useAi } from '@/store/ai'
@@ -71,7 +70,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const fromAi = useAi((s) => s.acceptedIds.includes(t.id))
   const resolution = resolveCategory(t, settings)
   const internal = t.flow === 'internal'
-  const detected = resolution.source === 'detected'
+  const internalCategory = resolution.source === 'internal'
   // Seule une dépense se rattache à une dépense prévue ou se lisse, quel que soit le compte.
   const isExpense = natureOf(resolution.categoryId, settings) === 'expense'
   const canFlag = isExpense
@@ -146,8 +145,8 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
       ? ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)
       : resolution.source === 'manual'
         ? 'choisie à la main'
-        : detected
-          ? detectedReason(t, settings)
+        : internalCategory
+          ? 'virement entre vos comptes'
           : 'à classer'
 
   return (
@@ -231,7 +230,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
         )}
       </div>
 
-      {!detected && (
+      {!internalCategory && (
         <Group title={matches.length > 0 ? `Règles · ${matches.length}` : 'Règles'} bare>
           <div className="divide-y">
             {matches.map(({ rule, category, planned }) => (
@@ -334,12 +333,6 @@ type Treatment = 'month' | 'smoothed' | 'exceptional'
 /** Lissage proposé par défaut, modifiable aussitôt. */
 const DEFAULT_SMOOTHING = 12
 const treatmentIcon = <CalendarRange className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-
-function detectedReason(t: Transaction, settings: Pick<Settings, 'accounts'>): string {
-  if (t.flow === 'internal') return 'virement entre vos comptes'
-  if (t.isSalary) return 'salaire reconnu'
-  return `opération ${accountOf(t.account, settings.accounts).name}`
-}
 
 /** Ce qui a déclenché la règle, pour comprendre un classement inattendu. */
 function ruleReason(rule: Rule | undefined, t: Transaction): string {

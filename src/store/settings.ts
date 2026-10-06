@@ -1,22 +1,24 @@
 import { create } from 'zustand'
-import type { Account } from '@/domain/accounts'
+import { type Account, knownAccounts } from '@/domain/accounts'
 import {
   type Category,
   DEFAULT_SETTINGS,
   goalsOf,
   type SavingsGoal,
   FALLBACK,
-  isBuiltinCategory,
-  isRetiredRule,
-  missingBuiltinCategories,
+  isRequiredCategory,
   merchantKey,
+  normalizeSettings,
   type PlannedExpense,
   type Rule,
+  type SavedSettings,
   type Settings,
   type StoredSettings,
   type Targets,
   targetsFor,
+  withAccountRules,
 } from '@/domain/settings'
+import type { Transaction } from '@/domain/types'
 import { mutate, reportSyncError } from '@/lib/convex'
 import { toastUndo } from './toast'
 import { api } from '../../convex/_generated/api'
@@ -115,8 +117,7 @@ export const useSettings = create<SettingsState>()((set) => ({
           categories: categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
         })),
       removeCategory: (id) => {
-        const category = useSettings.getState().categories.find((c) => c.id === id)
-        if (category && isBuiltinCategory(category)) return
+        if (isRequiredCategory(id)) return
         mutate(api.annotations.clearChoices, { field: 'category', id }).catch(reportSyncError)
         set(({ categories, rules, assignments }) => ({
           categories: categories.filter((c) => c.id !== id),
@@ -209,8 +210,20 @@ export const useSettings = create<SettingsState>()((set) => ({
 type SyncedSettings = StoredSettings
 
 function syncedPart(state: Settings): SyncedSettings {
-  const { startMonth, livretFloor, tranches, savingsGoals, categories, planned, rules, targetHistory, ownerNames, accounts, projection } =
-    state
+  const {
+    startMonth,
+    livretFloor,
+    tranches,
+    savingsGoals,
+    categories,
+    planned,
+    rules,
+    targetHistory,
+    ownerNames,
+    accounts,
+    accountRules,
+    projection,
+  } = state
   return {
     startMonth,
     livretFloor,
@@ -222,6 +235,7 @@ function syncedPart(state: Settings): SyncedSettings {
     targetHistory,
     ownerNames,
     accounts,
+    accountRules,
     projection,
   }
 }
@@ -266,21 +280,14 @@ const PUSH_DELAY_MS = 400
 let applyingRemote = false
 let pushTimer: ReturnType<typeof setTimeout> | undefined
 let pushing = false
-let latestRemote: SyncedSettings | null = null
+let latestRemote: SavedSettings | null = null
 
 /**
- * Remise au propre des réglages reçus : règles d'enseignes retirées de l'application, catégories
- * fournies manquantes rajoutées, identifiants de règles en double (d'anciens réglages en
- * contiennent).
+ * Remise au propre des réglages reçus : format courant (`normalizeSettings`), identifiants de
+ * règles en double (d'anciens réglages en contiennent).
  */
-function cleaned(settings: SyncedSettings): SyncedSettings {
-  const rules = settings.rules.filter((rule) => !isRetiredRule(rule))
-  const missing = missingBuiltinCategories(settings.categories)
-  const next =
-    rules.length === settings.rules.length && missing.length === 0
-      ? settings
-      : { ...settings, rules, categories: [...settings.categories, ...missing] }
-  return withUniqueRuleIds(next)
+function cleaned(settings: SavedSettings): SyncedSettings {
+  return withUniqueRuleIds(normalizeSettings(settings))
 }
 
 function withUniqueRuleIds(settings: SyncedSettings): SyncedSettings {
@@ -307,7 +314,7 @@ function applyLatestRemote(): void {
 }
 
 /** Reçoit les réglages du serveur ; `null` signifie qu'aucun n'a encore été enregistré. */
-export function receiveRemoteSettings(remote: SyncedSettings | null): void {
+export function receiveRemoteSettings(remote: SavedSettings | null): void {
   latestRemote = remote
   if (pushTimer === undefined && !pushing) applyLatestRemote()
 }
@@ -354,4 +361,15 @@ export function rememberMerchant(label: string, categoryId: string) {
   const existing = state.rules.find((r) => r.merchant !== undefined && merchantKey(r.merchant) === merchantKey(label))
   if (existing) state.updateRule(existing.id, { categoryId })
   else state.addRule({ merchant: label.trim(), categoryId })
+}
+
+/**
+ * Donne leur règle aux comptes d'épargne et de placement qui n'en ont jamais reçu, y compris ceux
+ * des premiers imports, connus par leurs opérations (`withAccountRules`). À appeler une fois les
+ * réglages du serveur reçus.
+ */
+export function ensureAccountRules(transactions: readonly Transaction[]): void {
+  const state = useSettings.getState()
+  const next = withAccountRules(state, knownAccounts(state.accounts, transactions))
+  if (next) useSettings.setState(next)
 }

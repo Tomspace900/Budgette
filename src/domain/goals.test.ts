@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { Account } from './accounts'
 import { computeBase } from './budget'
-import { cushionTarget, DEFAULT_GOALS, DEFAULT_SETTINGS, goalOf, goalTarget, type Settings, type Targets } from './settings'
+import { accountOf } from './accounts'
+import {
+  cushionTarget,
+  DEFAULT_GOALS,
+  DEFAULT_SETTINGS,
+  goalOf,
+  goalTarget,
+  type Settings,
+  type Targets,
+  withAccountRules,
+} from './settings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -20,7 +30,14 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
 })
 
 const targets: Targets = { salary: 300000, envelope: 50000, envelopeGroceries: 30000, dca: 20000, livretProvision: 10000, planned: {} }
-const base: Settings = { ...DEFAULT_SETTINGS, targetHistory: [{ from: '2026-01', targets }] }
+// Comme un utilisateur : les règles des comptes livret et PEA, et une règle pour les intérêts.
+const accountRules = withAccountRules(DEFAULT_SETTINGS, [accountOf('livretA'), accountOf('pea')])!
+const base: Settings = {
+  ...DEFAULT_SETTINGS,
+  ...accountRules,
+  rules: [{ id: 'int', categoryId: 'interest', contains: 'INTERETS' }, ...accountRules.rules],
+  targetHistory: [{ from: '2026-01', targets }],
+}
 const line = (settings: Settings, list: Transaction[], id: string) =>
   computeBase(list, '2026-03', settings, new Set()).lines.find((l) => l.id === id)!
 
@@ -45,8 +62,8 @@ describe('objectifs d’épargne', () => {
     expect(line(base, move, 'livret')).toMatchObject({ name: 'Épargne', actual: -150000, target: 10000 })
     // L'achat compte, frais compris, qu'il vienne du plan d'investissement ou non.
     expect(line(base, move, 'dca')).toMatchObject({ name: 'Investissement', actual: 150000, target: 20000 })
-    // La marge compte l'épargne à sa cible : le déplacement n'y change rien.
-    expect(computeBase(move, '2026-03', base, new Set()).cushion.left).toBe(-20000 - 10000)
+    // La marge compte l'épargne à sa cible : le déplacement n'y change rien ; les intérêts sont un revenu.
+    expect(computeBase(move, '2026-03', base, new Set()).cushion.left).toBe(900 - 20000 - 10000)
   })
 
   it('un compte rejoint l’objectif qu’il a choisi, sinon le premier de son type', () => {

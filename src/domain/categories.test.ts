@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest'
+import type { Account } from './accounts'
 import {
   DEFAULT_SETTINGS,
+  EXPECTED_INCOME,
   INTERNAL,
-  INTEREST,
   INVESTMENT,
-  isBuiltinCategory,
+  isRequiredCategory,
+  normalizeSettings,
   OTHER_INCOME,
   NOT_PLANNED,
   resolveCategory,
   SALARY,
+  type SavedSettings,
   SAVINGS,
   type Settings,
+  withAccountRules,
 } from './settings'
 import type { Transaction } from './types'
 import { TEST_SETTINGS } from './testSettings'
@@ -31,28 +35,25 @@ const tx = (over: Partial<Transaction>): Transaction => ({
 })
 
 describe('catégorie de chaque opération', () => {
-  it('toute opération en a une, détectée quand l’opération la désigne', () => {
-    const cases: [Partial<Transaction>, string][] = [
-      [{ flow: 'internal', kind: 'transfer' }, INTERNAL],
-      [{ isSalary: true, kind: 'transfer', amount: 250000 }, SALARY],
-      [{ account: 'tr', kind: 'interest', amount: 50 }, INTEREST],
-      [{ account: 'livretA', kind: 'other', rawLabel: 'INTERETS 2025', amount: 4000 }, INTEREST],
-      [{ account: 'tr', kind: 'trade', bankType: 'SAVEBACK', amount: 400 }, INTEREST],
-      [{ account: 'pea', kind: 'trade' }, INVESTMENT],
-      [{ account: 'livretA', kind: 'other' }, SAVINGS],
+  it('seul un virement entre mes comptes est classé d’office ; le reste suit les règles', () => {
+    expect(resolveCategory(tx({ flow: 'internal', kind: 'transfer' }), TEST_SETTINGS)).toEqual({ categoryId: INTERNAL, source: 'internal' })
+    // Salaire reconnu par la banque, intérêts, ordre de bourse, livret : rien sans règle.
+    const cases: Partial<Transaction>[] = [
+      { isSalary: true, kind: 'transfer', amount: 250000 },
+      { account: 'tr', kind: 'interest', amount: 50 },
+      { account: 'pea', kind: 'trade', amount: -10000 },
+      { account: 'livretA', kind: 'other', amount: -50000 },
     ]
-    for (const [over, categoryId] of cases) {
-      expect(resolveCategory(tx(over), TEST_SETTINGS)).toEqual({ categoryId, source: 'detected' })
-    }
+    for (const over of cases) expect(resolveCategory(tx(over), TEST_SETTINGS).source).toBe('default')
+    const paie = tx({ amount: 270000, kind: 'transfer', rawLabel: 'VIR ACME' })
+    const salary: Settings = { ...TEST_SETTINGS, rules: [{ id: 'paie', categoryId: SALARY, contains: 'ACME' }] }
+    expect(resolveCategory(paie, salary)).toMatchObject({ categoryId: SALARY, source: 'rule' })
   })
 
-  it('un choix manuel passe avant la détection, une règle non', () => {
-    const paie = tx({ amount: 270000, kind: 'transfer', rawLabel: 'VIR MANTRA' })
-    // La paie que la banque n'a pas reconnue se range à la main en Salaire.
-    expect(resolveCategory(paie, { ...TEST_SETTINGS, assignments: { x: SALARY } })).toMatchObject({ categoryId: SALARY, source: 'manual' })
+  it('un choix manuel passe avant le virement interne, une règle non', () => {
     const interne = tx({ flow: 'internal', kind: 'transfer', rawLabel: 'VIR DIVERS' })
     const rule: Settings = { ...TEST_SETTINGS, rules: [{ id: 'u', categoryId: 'shopping', contains: 'DIVERS' }] }
-    expect(resolveCategory(interne, rule)).toEqual({ categoryId: INTERNAL, source: 'detected' })
+    expect(resolveCategory(interne, rule)).toEqual({ categoryId: INTERNAL, source: 'internal' })
     expect(resolveCategory(interne, { ...rule, assignments: { x: 'shopping' } }).categoryId).toBe('shopping')
   })
 
@@ -98,8 +99,75 @@ describe('réglages d’une base vierge', () => {
     expect(DEFAULT_SETTINGS.rules).toEqual([])
   })
 
-  it('fournissent « Autres revenus », repli d’une rentrée d’argent, non supprimable même dans d’anciens réglages', () => {
-    expect(isBuiltinCategory({ id: OTHER_INCOME })).toBe(true)
-    expect(isBuiltinCategory({ id: 'shopping' })).toBe(false)
+  it('seules les catégories que le code désigne sont indispensables', () => {
+    expect([OTHER_INCOME, 'misc', INTERNAL].every(isRequiredCategory)).toBe(true)
+    expect([SALARY, SAVINGS, INVESTMENT, 'daily', 'shopping'].some(isRequiredCategory)).toBe(false)
+  })
+
+  it('le salaire est un revenu qui alimente le revenu prévu', () => {
+    expect(DEFAULT_SETTINGS.categories.find((c) => c.id === SALARY)).toMatchObject({ nature: 'income', plannedId: EXPECTED_INCOME })
+  })
+})
+
+describe('réglages enregistrés', () => {
+  const { assignments: _a, plannedLinks: _p, smoothing: _s, ...stored } = DEFAULT_SETTINGS
+
+  it('l’ancienne nature « salaire » devient un revenu rattaché au revenu prévu', () => {
+    const saved: SavedSettings = {
+      ...stored,
+      categories: [
+        ...stored.categories.filter((c) => c.id !== SALARY),
+        { id: SALARY, name: 'Paie', builtin: true, nature: 'salary' },
+        { id: 'prime', name: 'Primes', nature: 'salary' },
+      ],
+    }
+    const categories = normalizeSettings(saved).categories
+    expect(categories.find((c) => c.id === SALARY)).toMatchObject({ name: 'Paie', nature: 'income', plannedId: EXPECTED_INCOME })
+    expect(categories.find((c) => c.id === 'prime')).toMatchObject({ nature: 'income', plannedId: EXPECTED_INCOME })
+  })
+
+  it('une catégorie d’avant les natures reçoit la sienne', () => {
+    const saved: SavedSettings = { ...stored, categories: [{ id: SAVINGS, name: 'Épargne' }, { id: SALARY, name: 'Salaire' }] }
+    const categories = normalizeSettings(saved).categories
+    expect(categories.find((c) => c.id === SAVINGS)?.nature).toBe('savings')
+    expect(categories.find((c) => c.id === SALARY)).toMatchObject({ nature: 'income', plannedId: EXPECTED_INCOME })
+  })
+
+  it('rien à changer : le même objet', () => {
+    expect(normalizeSettings(stored)).toBe(stored)
+  })
+})
+
+describe('règles des comptes d’épargne et de placement', () => {
+  const livret: Account = { id: 'ldds', bank: 'boursobank', type: 'savings', name: 'LDDS' }
+  const pea: Account = { id: 'pea', bank: 'traderepublic', type: 'investment', name: 'PEA' }
+  const courant: Account = { id: 'bourso', bank: 'boursobank', type: 'current', name: 'BoursoBank' }
+
+  it('chaque livret ou placement reçoit une règle visible, une fois', () => {
+    const base = { ...TEST_SETTINGS, rules: [{ id: 'u', categoryId: 'shopping', contains: 'X' }] }
+    const next = withAccountRules(base, [livret, pea, courant])!
+    expect(next.rules.slice(0, 2)).toEqual([
+      { id: 'account-ldds', account: 'ldds', categoryId: SAVINGS },
+      { id: 'account-pea', account: 'pea', categoryId: INVESTMENT },
+    ])
+    expect(next.rules).toHaveLength(3)
+    expect(next.accountRules).toEqual(['ldds', 'pea'])
+    // Supprimée ensuite, elle ne revient pas.
+    expect(withAccountRules({ ...base, ...next, rules: base.rules }, [livret, pea, courant])).toBeNull()
+  })
+
+  it('classe les opérations du compte, sauf règle plus précise', () => {
+    const next = withAccountRules(TEST_SETTINGS, [livret])!
+    const interest: Settings = {
+      ...TEST_SETTINGS,
+      rules: [{ id: 'int', categoryId: 'interest', contains: 'INTERETS', account: 'ldds' }, ...next.rules],
+    }
+    expect(resolveCategory(tx({ account: 'ldds', amount: -50000 }), interest).categoryId).toBe(SAVINGS)
+    expect(resolveCategory(tx({ account: 'ldds', amount: 4000, rawLabel: 'INTERETS 2025' }), interest).categoryId).toBe('interest')
+  })
+
+  it('une règle sur ce seul compte déjà créée à la main en tient lieu', () => {
+    const mine = { ...TEST_SETTINGS, rules: [{ id: 'm', account: 'ldds', categoryId: 'giftsIn' }] }
+    expect(withAccountRules(mine, [livret])).toEqual({ rules: mine.rules, accountRules: ['ldds'] })
   })
 })
