@@ -39,10 +39,12 @@ export interface PlannedExpense {
   id: string
   name: string
   /**
-   * Absente, mensuelle. Annuelle (assurance, taxe foncière…) : sa cible est un montant par an,
-   * lissé dans la marge à 1/12 chaque mois, quel que soit le mois où elle passe.
+   * Absente, mensuelle. Annuelle (assurance, abonnement annuel, taxe foncière…) : sa cible est un
+   * montant par an, attendu à 1/12 chaque mois ; chacun de ses paiements se lisse sur douze mois.
    */
   period?: 'monthly' | 'yearly'
+  /** Paiements par an : plus utilisé, gardé pour le format enregistré. */
+  payments?: number
 }
 
 /** Part mensuelle d'une dépense prévue dans le budget : sa cible, ou 1/12 de sa cible annuelle. */

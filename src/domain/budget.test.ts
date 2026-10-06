@@ -151,30 +151,41 @@ describe('dépenses prévues annuelles', () => {
     tx('assurance', { kind: 'directDebit', amount: -36000 }),
   ]
 
-  it('pèse 1/12 par mois sur la marge, même le mois où elle passe', () => {
-    for (const m of ['2026-02', '2026-03']) {
-      const b = computeMonth(all, m, yearly, new Set())
-      expect(b.cushion.left).toBe(250000 - 3000)
-      expect(b.cushion.yearlyReserved).toBe(3000)
-      expect(b.cushion.target).toBe(250000 - 3000)
-      // Jamais « à venir » : sa part est déjà comptée.
-      expect(b.cushion.toCome.some((x) => x.id === 'insurance')).toBe(false)
+  const line = (b: ReturnType<typeof computeMonth>) => b.lines.find((l) => l.id === 'insurance')!
+
+  it("chaque paiement se lisse de lui-même sur les douze mois qui commencent au sien, partout", () => {
+    const months = ['2026-02', '2026-03', '2026-04', '2027-02', '2027-03'].map((m) => computeMonth(all, m, yearly, new Set()))
+    expect(months.map((b) => line(b).actual)).toEqual([0, 3000, 3000, 3000, 0])
+    expect(line(months[1])).toMatchObject({ target: 3000, yearly: { annual: 36000 } })
+    expect(line(months[2]).transactions).toEqual([expect.objectContaining({ id: 'assurance', share: { index: 2, count: 12 } })])
+    const [february, march] = months
+    expect(march.cushion.left).toBe(250000 - 3000)
+    expect(march.realSavings.spent).toBe(3000)
+    expect(march.categories.find((c) => c.id === 'housing')!.actual).toBe(3000)
+    // Sans paiement lissé sur le mois, rien n'est dépensé ; jamais « à venir ».
+    expect(february.cushion.left).toBe(250000)
+    expect(february.cushion.toCome.some((x) => x.id === 'insurance')).toBe(false)
+  })
+
+  it('payée en deux fois, chaque paiement garde ses douze mois : les parts se cumulent', () => {
+    // 120 € par an : 40 € en septembre, 80 € en mars.
+    const home: Settings = {
+      ...yearly,
+      targetHistory: [{ from: '2025-01', targets: { ...yearly.targetHistory[0].targets, planned: { insurance: 12000 } } }],
     }
+    const payments = [
+      tx('assurance', { date: '2025-09-10', budgetMonth: '2025-09', kind: 'directDebit', amount: -4000 }),
+      tx('assurance-2', { date: '2026-03-10', budgetMonth: '2026-03', kind: 'directDebit', amount: -8000 }),
+    ]
+    const settings = { ...home, plannedLinks: { assurance: 'insurance', 'assurance-2': 'insurance' } }
+    const actual = (m: string) => line(computeMonth(payments, m, settings, new Set())).actual
+    expect([actual('2025-09'), actual('2026-02'), actual('2026-03'), actual('2026-09')]).toEqual([333, 333, 1000, 667])
+    expect(line(computeMonth(payments, '2026-03', settings, new Set())).target).toBe(1000)
   })
 
-  it("compte au réel dans l'épargne réelle, et suit sa réserve", () => {
-    const line = (m: string) => computeMonth(all, m, yearly, new Set()).lines.find((l) => l.id === 'insurance')!
-    expect(line('2026-02')).toMatchObject({ target: 3000, actual: 0, yearly: { annual: 36000, reserve: 6000 } })
-    expect(line('2026-03')).toMatchObject({ target: 3000, actual: 36000, yearly: { annual: 36000, reserve: 9000 - 36000 } })
-    expect(computeMonth(all, '2026-03', yearly, new Set()).realSavings.spent).toBe(36000)
-  })
-
-  it('lissée, elle prend à la réserve part par part, sans peser deux fois sur la marge', () => {
-    const smoothed = { ...yearly, smoothing: { assurance: 12 } }
-    const b = computeMonth(all, '2026-03', smoothed, new Set())
-    expect(b.lines.find((l) => l.id === 'insurance')).toMatchObject({ actual: 3000, yearly: { reserve: 9000 - 3000 } })
-    expect(b.cushion.left).toBe(250000 - 3000)
-    expect(b.realSavings.spent).toBe(3000)
+  it("un lissage choisi sur l'opération passe avant celui de la dépense annuelle", () => {
+    const b = computeMonth(all, '2026-03', { ...yearly, smoothing: { assurance: 3 } }, new Set())
+    expect(line(b).actual).toBe(12000)
   })
 })
 

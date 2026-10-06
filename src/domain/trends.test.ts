@@ -45,7 +45,7 @@ describe('tendances', () => {
     expect(result[0].budget).toBe(80000 + 40000)
   })
 
-  it('compte les dépenses comme la marge : annuelles à 1/12, lissées pour leur part', () => {
+  it('compte les dépenses comme la marge : annuelles et lissées pour leur part', () => {
     const withYearly: Settings = {
       ...settings,
       planned: settings.planned.map((p) => (p.id === 'insurance' ? { ...p, period: 'yearly' } : p)),

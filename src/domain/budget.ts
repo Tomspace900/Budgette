@@ -1,4 +1,3 @@
-import { shiftMonth } from './budgetMonth'
 import {
   cushionTarget,
   goalOf,
@@ -25,11 +24,10 @@ export interface LineResult {
   /** Part de `actual` exceptionnelle, hors du mois (renseignée par catégorie). */
   exceptional?: number
   /**
-   * Dépense prévue annuelle : `target` est sa part mensuelle (1/12), et la réserve ce qui a été
-   * mis de côté pour elle moins ce qui a été payé (négative : une avance à rattraper). La réserve
-   * est renseignée par `computeMonth`.
+   * Dépense prévue annuelle : `target` est sa part mensuelle (1/12), `actual` les parts du mois de
+   * ses paiements, chacun lissé sur les douze mois qui suivent le sien.
    */
-  yearly?: { annual: number; reserve: number | null }
+  yearly?: { annual: number }
 }
 
 export interface MonthBudget {
@@ -59,8 +57,6 @@ export interface MonthBudget {
      * budget quotidien. Montants positifs, à débiter.
      */
     toCome: { id: string; name: string; amount: number }[]
-    /** Part de la marge réservée ce mois-ci aux dépenses prévues annuelles. */
-    yearlyReserved: number
     /** Salaire attendu mais pas encore arrivé (0 s'il est là). */
     salaryToCome: number
     /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
@@ -148,17 +144,14 @@ export function computeMonth(
     rate: income > 0 ? net / income : null,
     exceptional: { total: sum(exceptional), transactions: exceptional },
   }
-  const lines = base.lines.map((l) =>
-    l.yearly ? { ...l, yearly: { ...l.yearly, reserve: yearlyReserve(transactions, l.id, month, settings, exceptionalIds) } } : l,
-  )
-  return { ...base, lines, cushion: { ...base.cushion, cumulative }, realSavings: { ...base.realSavings, year } }
+  return { ...base, cushion: { ...base.cushion, cumulative }, realSavings: { ...base.realSavings, year } }
 }
 
 /**
  * Opérations du mois pour le budget. Une dépense lissée sur N mois y entre comme N petites
  * dépenses, une par mois à partir du sien : la première à sa date, les suivantes le 1er du mois.
- * Les parts sont arrondies de sorte que leur somme fasse le montant. Une exceptionnelle ne se
- * lisse pas.
+ * Les parts sont arrondies de sorte que leur somme fasse le montant. Le paiement d'une dépense
+ * prévue annuelle se lisse de lui-même sur douze mois. Une exceptionnelle ne se lisse pas.
  */
 export function budgetTransactions(
   transactions: Transaction[],
@@ -166,9 +159,10 @@ export function budgetTransactions(
   settings: Settings,
   exceptionalIds: ReadonlySet<string>,
 ): Transaction[] {
+  const smoothing = smoothingMap(transactions, settings, exceptionalIds)
   const list: Transaction[] = []
   for (const t of transactions) {
-    const n = smoothingOf(t, settings, exceptionalIds)
+    const n = smoothing.get(t.id)
     if (n === undefined) {
       if (t.budgetMonth === month) list.push(t)
       continue
@@ -179,11 +173,43 @@ export function budgetTransactions(
   return list
 }
 
-/** Nombre de mois d'une dépense lissée, ou undefined pour une opération comptée d'un bloc. */
-function smoothingOf(t: Transaction, settings: Settings, exceptionalIds: ReadonlySet<string>): number | undefined {
-  const n = settings.smoothing[t.id]
-  if (n === undefined || exceptionalIds.has(t.id) || transactionNature(t, settings) !== 'expense') return undefined
-  return n
+/** Un paiement de dépense prévue annuelle se lisse sur l'année qui commence à son mois. */
+export const YEARLY_SMOOTHING = 12
+
+/**
+ * Nombre de mois du lissage d'une dépense : choisi sur l'opération, sinon douze pour un paiement
+ * de dépense prévue annuelle ; undefined pour une dépense comptée d'un bloc.
+ */
+export function smoothingOf(t: Transaction, settings: Settings): number | undefined {
+  const { categoryId, plannedId } = resolveCategory(t, settings)
+  if (natureOf(categoryId, settings) !== 'expense') return undefined
+  if (settings.smoothing[t.id] !== undefined) return settings.smoothing[t.id]
+  const planned = plannedId ? settings.planned.find((p) => p.id === plannedId) : undefined
+  return planned?.period === 'yearly' ? YEARLY_SMOOTHING : undefined
+}
+
+/** Lissage des dépenses par opération, recalculé quand les opérations ou les réglages changent. */
+const smoothingCache = new WeakMap<
+  Transaction[],
+  { settings: Settings; exceptionalIds: ReadonlySet<string>; byId: Map<string, number> }
+>()
+
+function smoothingMap(
+  transactions: Transaction[],
+  settings: Settings,
+  exceptionalIds: ReadonlySet<string>,
+): Map<string, number> {
+  const cached = smoothingCache.get(transactions)
+  if (cached?.settings === settings && cached.exceptionalIds === exceptionalIds) return cached.byId
+  const byId = new Map<string, number>()
+  const anyYearly = settings.planned.some((p) => p.period === 'yearly')
+  for (const t of transactions) {
+    if (exceptionalIds.has(t.id) || (!anyYearly && settings.smoothing[t.id] === undefined)) continue
+    const n = smoothingOf(t, settings)
+    if (n !== undefined) byId.set(t.id, n)
+  }
+  smoothingCache.set(transactions, { settings, exceptionalIds, byId })
+  return byId
 }
 
 /** Part `k` (de 0 à n - 1) d'une dépense lissée, au mois `month`. */
@@ -201,42 +227,6 @@ function monthsBetween(from: string, to: string): number {
   const [fy, fm] = from.split('-').map(Number)
   const [ty, tm] = to.split('-').map(Number)
   return (ty - fy) * 12 + (tm - fm)
-}
-
-/**
- * Réserve d'une dépense prévue annuelle à la fin du mois : ses parts mensuelles depuis le premier
- * mois où elle a une cible (pas avant le premier mois suivi ni avant les relevés), moins ce qui
- * lui a été payé sur la même période.
- */
-function yearlyReserve(
-  transactions: Transaction[],
-  plannedId: string,
-  month: string,
-  settings: Settings,
-  exceptionalIds: ReadonlySet<string>,
-): number {
-  const planned = settings.planned.find((p) => p.id === plannedId)!
-  const firstData = transactions.reduce((min, t) => (t.budgetMonth < min ? t.budgetMonth : min), month)
-  const firstTarget = settings.targetHistory.find((h) => (h.targets.planned[plannedId] ?? 0) > 0)?.from
-  if (firstTarget === undefined) return 0
-  const start = [firstTarget, settings.startMonth, firstData].sort().at(-1)!
-  let reserve = 0
-  for (let m = start; m <= month; m = shiftMonth(m, 1)) reserve += monthlyShare(planned, targetsFor(settings, m))
-  for (const t of transactions) {
-    if (exceptionalIds.has(t.id)) continue
-    const { categoryId, plannedId: linked } = resolveCategory(t, settings)
-    if (linked !== plannedId || natureOf(categoryId, settings) !== 'expense') continue
-    // Une dépense lissée ne prend à la réserve que ses parts des mois écoulés.
-    const n = smoothingOf(t, settings, exceptionalIds)
-    if (n === undefined) {
-      if (t.budgetMonth >= start && t.budgetMonth <= month) reserve += t.amount
-      continue
-    }
-    for (let k = 0, m = t.budgetMonth; k < n && m <= month; k++, m = shiftMonth(m, 1)) {
-      if (m >= start) reserve += shareOf(t, k, n, m).amount
-    }
-  }
-  return reserve
 }
 
 /**
@@ -302,10 +292,11 @@ export function computeBase(
     actual: spentOf(list),
     transactions: list,
   })
-  const plannedLines = settings.planned.map((p) => ({
-    ...expense(p.id, p.name, monthlyShare(p, targets), byPlanned.get(p.id)!),
-    ...(p.period === 'yearly' ? { yearly: { annual: targets.planned[p.id] ?? 0, reserve: null } } : {}),
-  }))
+  const plannedLines = settings.planned.map((p): LineResult => {
+    const line = expense(p.id, p.name, monthlyShare(p, targets), byPlanned.get(p.id)!)
+    if (p.period !== 'yearly') return line
+    return { ...line, yearly: { annual: targets.planned[p.id] ?? 0 } }
+  })
 
   const lines: LineResult[] = [
     { id: 'salary', name: 'Salaire', group: 'income', target: targets.salary, actual: sum(salary), transactions: salary },
@@ -317,16 +308,15 @@ export function computeBase(
   // Marge = ce qui reste du salaire une fois les dépenses passées et l'épargne mise de côté.
   // L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas la
   // marge, la dépense se voit dans le budget quotidien.
-  // Une dépense annuelle pèse sur la marge pour son 1/12, chaque mois, même le mois où elle passe.
+  // Une dépense annuelle pèse sur la marge pour les parts du mois de ses paiements.
   const planned = plannedLines.reduce((s, l) => s + l.actual, 0)
-  const yearlyReserved = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : 0), 0)
-  const plannedCharge = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : l.actual), 0)
   const spent = spentOf(daily)
   const savingsTarget = goalLines.reduce((s, l) => s + l.target, 0)
-  const cushionLeft = sum(salary) - plannedCharge - spent - savingsTarget
+  const cushionLeft = sum(salary) - planned - spent - savingsTarget
 
   // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
-  // diffère un peu : seules celles qui n'ont rien vu passer restent attendues.
+  // diffère un peu : seules celles qui n'ont rien vu passer restent attendues. Une annuelle ne
+  // l'est jamais : ses paiements se lissent sur l'année.
   const toCome = plannedLines
     .filter((l) => !l.yearly && l.transactions.length === 0 && l.target > 0)
     .map((l) => ({ id: l.id, name: l.name, amount: l.target }))
@@ -351,7 +341,6 @@ export function computeBase(
     cushion: {
       target: cushionTarget(settings, targets),
       left: cushionLeft,
-      yearlyReserved,
       toCome,
       salaryToCome,
       projected,
