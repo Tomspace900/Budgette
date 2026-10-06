@@ -10,6 +10,8 @@ import { Picker } from '@/components/Picker'
 import { accountOf, KIND_LABEL } from '@/domain/accounts'
 import { smoothingOf } from '@/domain/budget'
 import {
+  envelopeOf,
+  envelopesOf,
   matchingRules,
   natureOf,
   NOT_PLANNED,
@@ -73,6 +75,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const internalCategory = resolution.source === 'internal'
   // Seule une dépense se rattache à une dépense prévue ou se lisse, quel que soit le compte.
   const isExpense = natureOf(resolution.categoryId, settings) === 'expense'
+  const envelopeName = envelopesOf(settings).find((e) => e.id === envelopeOf(resolution.categoryId, settings))?.name
   const canFlag = isExpense
   const smoothMonths = settings.smoothing[t.id]
   // Le paiement d'une dépense annuelle se lisse de lui-même sur les mois qu'il couvre.
@@ -182,7 +185,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
               onChange={relink}
               className="h-10 w-full"
               options={[
-                { value: NOT_PLANNED, label: 'Aucune : budget quotidien', icon: plannedIcon },
+                { value: NOT_PLANNED, label: `Aucune : ${envelopeName}`, icon: plannedIcon },
                 ...settings.planned.map((p) => ({ value: p.id, label: p.name, icon: plannedIcon })),
                 ...(plannedManual ? [backToRules] : []),
               ]}
