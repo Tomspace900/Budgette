@@ -45,6 +45,21 @@ describe('tendances', () => {
     expect(result[0].budget).toBe(80000 + 40000)
   })
 
+  it('compte les dépenses comme la marge : annuelles à 1/12, lissées pour leur part', () => {
+    const withYearly: Settings = {
+      ...settings,
+      planned: settings.planned.map((p) => (p.id === 'insurance' ? { ...p, period: 'yearly' } : p)),
+      smoothing: { velo: 10 },
+      targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, planned: { rent: 80000, insurance: 24000 } } }],
+    }
+    const ops = [
+      tx('maif', { label: 'MAIF', kind: 'directDebit', amount: -24000 }),
+      tx('velo', { label: 'BOUTIQUE', amount: -50000 }),
+    ]
+    const [march] = monthlySpending(ops, ['2026-03'], withYearly, new Set())
+    expect(march).toEqual({ month: '2026-03', spent: 2000 + 5000, budget: 80000 + 2000 + 40000 })
+  })
+
   it('fait la moyenne des mois précédents, un mois sans dépense comptant pour zéro', () => {
     const months = ['2026-01', '2026-02', '2026-03']
     const averages = categoryAverages(spending, '2026-03', months, settings, new Set())

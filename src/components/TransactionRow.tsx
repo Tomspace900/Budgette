@@ -65,10 +65,23 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
             {!exceptional && smoothMonths !== undefined && (
               <>
                 <span aria-hidden>·</span>
-                <span className="flex shrink-0 items-center gap-1 text-warn" aria-label={`Lissée sur ${smoothMonths} mois`}>
-                  <CalendarRange className="size-3 shrink-0" aria-hidden />
-                  <span className="num">{smoothMonths}</span> mois
-                </span>
+                {/* Dans le budget d'un mois, la part de ce mois : « 3/12 ». */}
+                {t.share ? (
+                  <span
+                    className="flex shrink-0 items-center gap-1 text-warn"
+                    aria-label={`Part ${t.share.index} sur ${t.share.count}`}
+                  >
+                    <CalendarRange className="size-3 shrink-0" aria-hidden />
+                    <span className="num">
+                      {t.share.index}/{t.share.count}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="flex shrink-0 items-center gap-1 text-warn" aria-label={`Lissée sur ${smoothMonths} mois`}>
+                    <CalendarRange className="size-3 shrink-0" aria-hidden />
+                    <span className="num">{smoothMonths}</span> mois
+                  </span>
+                )}
               </>
             )}
           </span>

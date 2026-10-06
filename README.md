@@ -66,7 +66,7 @@ Toutes les catégories sont dans Réglages → Catégories et se choisissent par
 
 | Nature | Catégories fournies | Dans le budget |
 | --- | --- | --- |
-| Dépense | Courses, Restos et sorties… Divers | budget quotidien, dépense prévue, lissée ou exceptionnelle |
+| Dépense | Courses, Restos et sorties… Divers | budget quotidien ou dépense prévue (lissée ou non), ou exceptionnelle |
 | Salaire | Salaire | le revenu du budget |
 | Revenu | Intérêts, Aides et allocations, Cadeaux reçus, Autres revenus | autre revenu : bonus hors marge, dans l'épargne réelle |
 | Épargne | Épargne, Investissement | ni dépense ni revenu |
@@ -142,7 +142,7 @@ Une opération peut en plus être rattachée à une **dépense prévue** (choix 
 | Salaire | salaires reçus | salaire net |
 | Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
 | Dépenses prévues annuelles | opérations rattachées ; réserve | 1/12 du montant annuel |
-| Budget quotidien | toutes les autres dépenses, ni prévues, ni lissées, ni exceptionnelles ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, avant tout le plaisir (restos, bars, loisirs, culture) | courses + hors courses |
+| Budget quotidien | toutes les autres dépenses, ni prévues ni exceptionnelles, parts des lissées comprises ; part « Courses » = catégorie Courses (l'alimentation indispensable), « Hors courses » = le reste, avant tout le plaisir (restos, bars, loisirs, culture) | courses + hors courses |
 | Objectif d'épargne, livrets | argent net entré sur ses livrets, hors intérêts | montant mensuel |
 | Objectif d'épargne, placements | achats nets sur ses placements, frais compris | montant mensuel |
 
@@ -166,14 +166,18 @@ Dans la fiche d'une dépense, « Place dans le budget » la range (le filtre « 
 opérations montre les lissées et les exceptionnelles) :
 
 - **Dans le budget du mois** (par défaut) : budget quotidien ou dépense prévue.
-- **Lissée sur N mois** (2 à 60, 12 proposé) : elle sort du budget de son mois et pèse sur la
-  marge pour 1/N de son montant pendant N mois, du mois où elle passe aux N − 1 suivants (parts
-  arrondies au centime, leur somme fait le montant).
+- **Lissée sur N mois** (2 à 60, 12 proposé) : elle compte comme N petites dépenses de 1/N de
+  son montant, une par mois du mois où elle passe aux N − 1 suivants (la première à sa date, les
+  suivantes le 1er ; parts arrondies au centime, leur somme fait le montant). Chaque part est une
+  dépense comme une autre : dans sa catégorie, son poste (budget quotidien, dépense prévue, dont
+  elle « passe » la ligne mensuelle ou entame la réserve annuelle), la marge, la tendance et
+  l'épargne réelle. Dans les listes du budget, elle s'affiche à sa part, marquée « 3/12 ».
 - **Exceptionnelle**, pour le vraiment rare (acompte de logement…) : hors budget et hors marge.
+  Elle garde sa catégorie (comptée dans « Dépenses par catégorie », signalée « hors mois ») et
+  compte au réel dans l'épargne réelle du mois où elle passe.
 
-Lissée ou exceptionnelle, elle garde sa catégorie (comptée dans « Dépenses par catégorie »,
-signalée « hors mois ») et compte au réel dans l'épargne réelle du mois où elle passe. Les autres revenus n'entrent ni dans le budget ni dans la marge : ce sont des bonus,
-comptés dans l'épargne réelle.
+Les autres revenus n'entrent ni dans le budget ni dans la marge : ce sont des bonus, comptés dans
+l'épargne réelle.
 
 Les cibles sont datées : une modification vaut à partir d'un mois et ne réécrit pas les
 précédents. Dans Réglages → Budget, une modification s'enregistre aussitôt, à partir du mois
@@ -184,7 +188,7 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
 - **Cible** : salaire − dépenses prévues mensuelles − 1/12 des annuelles − budget quotidien −
   objectifs d'épargne, toutes cibles.
 - **Réelle** : salaire reçu − dépenses prévues mensuelles réelles − 1/12 des annuelles − budget
-  quotidien réel − part du mois des dépenses lissées − cibles des objectifs d'épargne. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
+  quotidien réel (parts des lissées comprises) − cibles des objectifs d'épargne. Le salaire est le salaire réel du mois : une prime s'y ajoute, un mois plus court se
   ressent. L'épargne est comptée à sa cible : puiser dans un livret pour dépenser ne regonfle pas
   la marge, la dépense se voit dans le budget quotidien.
 - **Prévisible**, tant que les relevés ne couvrent pas tout le mois : la marge réelle, plus le
@@ -193,11 +197,24 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
 - **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`), plus celle
   du mois affiché. Avant ce mois, les mois sont du rodage.
 
+### Aperçu
+
+- **Dépensable aujourd'hui** : le reste du budget quotidien, réparti sur les jours dont la
+  dépense n'est pas encore connue, aujourd'hui compris. Ils commencent au lendemain du dernier
+  relevé quand celui-ci date d'avant aujourd'hui ; le rythme projeté en fin de mois s'arrête
+  aussi à ce relevé.
+- **Dépenses mois par mois** : comptées comme dans la marge (budget quotidien et dépenses
+  prévues mensuelles au réel, annuelles à 1/12, lissées pour leur part, hors exceptionnelles),
+  face au budget de dépenses : un mois au-dessus de la ligne a entamé la marge.
+
 ### Épargne réelle
 
 ```
-salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + budget quotidien + lissées + exceptionnelles), au réel
+salaire reçu + autres revenus − (dépenses prévues, annuelles comprises + budget quotidien + exceptionnelles), au réel
 ```
+
+Une lissée y compte pour sa part du mois, comme partout : sur sa période, l'épargne réelle ne
+suit donc plus exactement la variation des soldes.
 
 - Affichée avec le **taux d'épargne** (épargne réelle / revenus), pour le mois et depuis janvier
   de la même année, avec le total et la liste des exceptionnelles depuis janvier.

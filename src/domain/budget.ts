@@ -22,7 +22,7 @@ export interface LineResult {
   /** Réalisé, exprimé dans le même sens que la cible (une dépense est positive). */
   actual: number
   transactions: Transaction[]
-  /** Part de `actual` exceptionnelle ou lissée, hors du mois (renseignée par catégorie). */
+  /** Part de `actual` exceptionnelle, hors du mois (renseignée par catégorie). */
   exceptional?: number
   /**
    * Dépense prévue annuelle : `target` est sa part mensuelle (1/12), et la réserve ce qui a été
@@ -61,11 +61,6 @@ export interface MonthBudget {
     toCome: { id: string; name: string; amount: number }[]
     /** Part de la marge réservée ce mois-ci aux dépenses prévues annuelles. */
     yearlyReserved: number
-    /**
-     * Dépenses lissées dont la période couvre le mois : chacune pèse sur la marge pour 1/N de son
-     * montant pendant ses N mois, à partir du mois où elle passe.
-     */
-    smoothed: { charge: number; transactions: Transaction[] }
     /** Salaire attendu mais pas encore arrivé (0 s'il est là). */
     salaryToCome: number
     /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
@@ -82,16 +77,18 @@ export interface MonthBudget {
    */
   categories: LineResult[]
   exceptional: { total: number; transactions: Transaction[] }
+  /** Parts du mois des dépenses lissées, déjà comptées dans leur ligne et leur catégorie. */
+  smoothed: { total: number; transactions: Transaction[] }
   /**
-   * Épargne réelle : tous les revenus moins toutes les dépenses au réel, exceptionnelles
-   * comprises. Les virements vers les livrets et les placements n'y figurent pas : l'argent reste
-   * à soi.
+   * Épargne réelle : tous les revenus moins toutes les dépenses, exceptionnelles comprises et
+   * lissées pour leur part du mois. Les virements vers les livrets et les placements n'y figurent
+   * pas : l'argent reste à soi.
    */
   realSavings: {
     salary: number
     /** Autres revenus : catégories de revenu, intérêts, Saveback. Hors marge. */
     otherIncome: { total: number; transactions: Transaction[] }
-    /** Dépenses prévues, budget quotidien et exceptionnelles, en positif. */
+    /** Dépenses prévues, budget quotidien (parts des lissées comprises) et exceptionnelles, en positif. */
     spent: number
     net: number
     /** Part des revenus épargnée, ou null sans revenu. */
@@ -158,24 +155,46 @@ export function computeMonth(
 }
 
 /**
- * Part du mois des dépenses lissées : une dépense passée au mois `m` et lissée sur N mois pèse sur
- * les mois `m` à `m + N - 1`. Les parts sont arrondies de sorte que leur somme fasse le montant.
+ * Opérations du mois pour le budget. Une dépense lissée sur N mois y entre comme N petites
+ * dépenses, une par mois à partir du sien : la première à sa date, les suivantes le 1er du mois.
+ * Les parts sont arrondies de sorte que leur somme fasse le montant. Une exceptionnelle ne se
+ * lisse pas.
  */
-function smoothedCharge(transactions: Transaction[], month: string, settings: Settings): MonthBudget['cushion']['smoothed'] {
-  const ids = Object.keys(settings.smoothing)
-  if (ids.length === 0) return { charge: 0, transactions: [] }
+export function budgetTransactions(
+  transactions: Transaction[],
+  month: string,
+  settings: Settings,
+  exceptionalIds: ReadonlySet<string>,
+): Transaction[] {
   const list: Transaction[] = []
-  let charge = 0
   for (const t of transactions) {
-    const n = settings.smoothing[t.id]
-    if (n === undefined || t.budgetMonth > month) continue
-    const k = monthsBetween(t.budgetMonth, month)
-    if (k >= n || transactionNature(t, settings) !== 'expense') continue
-    const spent = -t.amount
-    charge += Math.round((spent * (k + 1)) / n) - Math.round((spent * k) / n)
-    list.push(t)
+    const n = smoothingOf(t, settings, exceptionalIds)
+    if (n === undefined) {
+      if (t.budgetMonth === month) list.push(t)
+      continue
+    }
+    const k = t.budgetMonth > month ? -1 : monthsBetween(t.budgetMonth, month)
+    if (k >= 0 && k < n) list.push(shareOf(t, k, n, month))
   }
-  return { charge, transactions: list }
+  return list
+}
+
+/** Nombre de mois d'une dépense lissée, ou undefined pour une opération comptée d'un bloc. */
+function smoothingOf(t: Transaction, settings: Settings, exceptionalIds: ReadonlySet<string>): number | undefined {
+  const n = settings.smoothing[t.id]
+  if (n === undefined || exceptionalIds.has(t.id) || transactionNature(t, settings) !== 'expense') return undefined
+  return n
+}
+
+/** Part `k` (de 0 à n - 1) d'une dépense lissée, au mois `month`. */
+function shareOf(t: Transaction, k: number, n: number, month: string): Transaction {
+  return {
+    ...t,
+    amount: Math.round((t.amount * (k + 1)) / n) - Math.round((t.amount * k) / n),
+    date: k === 0 ? t.date : `${month}-01`,
+    budgetMonth: month,
+    share: { index: k + 1, count: n },
+  }
 }
 
 function monthsBetween(from: string, to: string): number {
@@ -204,9 +223,18 @@ function yearlyReserve(
   let reserve = 0
   for (let m = start; m <= month; m = shiftMonth(m, 1)) reserve += monthlyShare(planned, targetsFor(settings, m))
   for (const t of transactions) {
-    if (t.budgetMonth < start || t.budgetMonth > month || exceptionalIds.has(t.id) || settings.smoothing[t.id] !== undefined) continue
+    if (exceptionalIds.has(t.id)) continue
     const { categoryId, plannedId: linked } = resolveCategory(t, settings)
-    if (linked === plannedId && natureOf(categoryId, settings) === 'expense') reserve += t.amount
+    if (linked !== plannedId || natureOf(categoryId, settings) !== 'expense') continue
+    // Une dépense lissée ne prend à la réserve que ses parts des mois écoulés.
+    const n = smoothingOf(t, settings, exceptionalIds)
+    if (n === undefined) {
+      if (t.budgetMonth >= start && t.budgetMonth <= month) reserve += t.amount
+      continue
+    }
+    for (let k = 0, m = t.budgetMonth; k < n && m <= month; k++, m = shiftMonth(m, 1)) {
+      if (m >= start) reserve += shareOf(t, k, n, m).amount
+    }
   }
   return reserve
 }
@@ -222,14 +250,13 @@ export function computeBase(
   exceptionalIds: ReadonlySet<string>,
 ): MonthBudget {
   const targets = targetsFor(settings, month)
-  const inMonth = transactions.filter((t) => t.budgetMonth === month)
+  const inMonth = budgetTransactions(transactions, month, settings, exceptionalIds)
 
   const byPlanned = new Map<string, Transaction[]>(settings.planned.map((p) => [p.id, []]))
   const byCategory = new Map<string, Transaction[]>(settings.categories.map((c) => [c.id, []]))
   const salary: Transaction[] = []
   const otherIncome: Transaction[] = []
   const exceptional: Transaction[] = []
-  const smoothedNow: Transaction[] = []
   const daily: Transaction[] = []
 
   // Seule la nature de la catégorie compte, quel que soit le compte qui a payé : le salaire, un
@@ -242,13 +269,13 @@ export function computeBase(
     if (nature === 'salary') salary.push(t)
     else if (nature === 'income') otherIncome.push(t)
     if (nature !== 'expense') continue
-    // Une dépense exceptionnelle ou lissée garde sa catégorie ; elle sort seulement du budget du
-    // mois (la lissée revient dans la marge par parts).
+    // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois. La
+    // part d'une lissée est une dépense comme une autre.
     if (exceptionalIds.has(t.id)) exceptional.push(t)
-    else if (settings.smoothing[t.id] !== undefined) smoothedNow.push(t)
     else if (plannedId) byPlanned.get(plannedId)!.push(t)
     else daily.push(t)
   }
+  const shares = inMonth.filter((t) => t.share !== undefined)
   const isDaily = new Set(daily)
   const groceries = byCategory.get(GROCERIES)!.filter((t) => isDaily.has(t))
   const isGroceries = new Set(groceries)
@@ -295,9 +322,8 @@ export function computeBase(
   const yearlyReserved = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : 0), 0)
   const plannedCharge = plannedLines.reduce((s, l) => s + (l.yearly ? l.target : l.actual), 0)
   const spent = spentOf(daily)
-  const smoothed = smoothedCharge(transactions, month, settings)
   const savingsTarget = goalLines.reduce((s, l) => s + l.target, 0)
-  const cushionLeft = sum(salary) - plannedCharge - spent - smoothed.charge - savingsTarget
+  const cushionLeft = sum(salary) - plannedCharge - spent - savingsTarget
 
   // Une dépense prévue qui a déjà une opération ce mois-ci est passée, même si son montant
   // diffère un peu : seules celles qui n'ont rien vu passer restent attendues.
@@ -326,7 +352,6 @@ export function computeBase(
       target: cushionTarget(settings, targets),
       left: cushionLeft,
       yearlyReserved,
-      smoothed,
       toCome,
       salaryToCome,
       projected,
@@ -336,13 +361,14 @@ export function computeBase(
       .filter((c) => natureOf(c.id, settings) === 'expense')
       .map((c): LineResult => {
         const list = byCategory.get(c.id)!
-        const outside = list.filter((t) => exceptionalIds.has(t.id) || settings.smoothing[t.id] !== undefined)
+        const outside = list.filter((t) => exceptionalIds.has(t.id))
         return { ...expense(c.id, c.name, 0, list), exceptional: spentOf(outside) }
       })
       .filter((c) => c.transactions.length > 0)
       .sort((a, b) => b.actual - a.actual),
     exceptional: { total: sum(exceptional), transactions: exceptional },
-    realSavings: realSavingsOf(sum(salary), otherIncome, planned + spent - sum(exceptional) - sum(smoothedNow)),
+    smoothed: { total: sum(shares), transactions: shares },
+    realSavings: realSavingsOf(sum(salary), otherIncome, planned + spent - sum(exceptional)),
     saveback: sum(inMonth.filter((t) => t.bankType?.includes('SAVEBACK'))),
   }
 }
