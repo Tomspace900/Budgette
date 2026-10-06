@@ -195,12 +195,6 @@ export function OverviewView({
               </dl>
             )}
 
-            {cushion.yearlyReserved > 0 && (
-              <p className="flex items-baseline justify-between gap-3 text-xs">
-                <span className="text-muted-foreground">Mis de côté pour les dépenses annuelles</span>
-                <Amount cents={cushion.yearlyReserved} />
-              </p>
-            )}
             {margin < 0 && (
               <p className="flex items-start gap-2 text-xs text-loss">
                 <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
@@ -400,7 +394,10 @@ function LineRow({ line, upcoming, onOpen }: { line: LineResult; upcoming: boole
   )
 }
 
-/** Dépense annuelle : sa part du mois, ce qui est payé, et sa réserve (négative : une avance). */
+/**
+ * Dépense annuelle : la part du mois de ses paiements face à sa part prévue, et jusqu'où ils
+ * couvrent. Sans paiement qui couvre le mois, la marge compte la part prévue : une provision.
+ */
 function YearlyRow({
   line,
   yearly,
@@ -410,7 +407,7 @@ function YearlyRow({
   yearly: NonNullable<LineResult['yearly']>
   onOpen: () => void
 }) {
-  const reserve = yearly.reserve ?? 0
+  const gap = line.actual - line.target
   return (
     <li>
       <button
@@ -420,20 +417,28 @@ function YearlyRow({
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate">{line.name}</span>
-          <span className="text-xs text-muted-foreground">
-            <Amount cents={line.target} /> par mois sur <Amount cents={yearly.annual} /> par an
-            {line.actual !== 0 && (
+          <span className="block truncate text-xs text-muted-foreground">
+            {yearly.coveredUntil ? (
               <>
-                {' '}
-                · <Amount cents={line.actual} className="text-foreground" /> payés ce mois
+                <Amount cents={line.actual} className="text-foreground" /> sur <Amount cents={line.target} /> · jusqu'en{' '}
+                {formatMonth(yearly.coveredUntil).toLowerCase()}
+              </>
+            ) : (
+              <>
+                <Amount cents={line.target} /> par mois sur <Amount cents={yearly.annual} /> par an
               </>
             )}
           </span>
         </span>
-        <span className="text-right">
-          <Amount cents={reserve} sign className={cn('block text-sm', reserve < 0 ? 'text-loss' : 'text-muted-foreground')} />
-          <span className="block text-[11px] text-muted-foreground">{reserve < 0 ? 'avance' : 'réserve'}</span>
-        </span>
+        {yearly.coveredUntil ? (
+          <Amount
+            cents={gap}
+            sign
+            className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : gap > 0 ? 'text-loss' : 'text-gain')}
+          />
+        ) : (
+          <span className="text-xs text-muted-foreground">provision</span>
+        )}
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>
     </li>
