@@ -56,20 +56,11 @@ export interface MonthBudget {
    */
   cushion: {
     target: number
+    /** Marge à ce jour : ce qui est passé, rien d'anticipé. */
     left: number
     /**
-     * Ce qui doit encore passer ce mois-ci : le reste attendu de chaque dépense prévue mensuelle
-     * (sa cible moins ce qui est passé, `started` dès une opération) et de chaque enveloppe.
-     * Montants positifs, à débiter.
-     */
-    toCome: { id: string; name: string; amount: number; kind: 'planned' | 'envelope'; started: boolean }[]
-    /** Revenus prévus attendus : ceux qui n'ont encore rien reçu ce mois-ci, à leur cible. */
-    incomeToCome: { id: string; name: string; amount: number }[]
-    /** Marge prévisible en fin de mois : la marge actuelle, une fois passé ce qui est attendu. */
-    projected: number
-    /**
      * Marge cumulée des mois précédents depuis le démarrage, ou null pendant le rodage. Celle du
-     * mois s'y ajoute à l'affichage : réelle s'il est clos, prévisible s'il est en cours.
+     * mois, à ce jour, s'y ajoute à l'affichage.
      */
     cumulative: number | null
   }
@@ -322,26 +313,6 @@ export function computeBase(
   const spent = spentOf(daily)
   const savingsTarget = goalLines.reduce((s, l) => s + l.target, 0)
   const cushionLeft = received + sum(otherIncome) - planned - spent - savingsTarget
-
-  // Reste attendu : la cible de chaque dépense prévue mensuelle et de chaque enveloppe, moins ce
-  // qui est déjà passé. Une annuelle ne l'est jamais : ses paiements se lissent sur l'année.
-  const remaining = (l: LineResult, kind: 'planned' | 'envelope') => ({
-    id: l.id,
-    name: l.name,
-    amount: l.target - l.actual,
-    kind,
-    started: l.transactions.length > 0,
-  })
-  const toCome = [
-    ...plannedLines.filter((l) => !l.yearly).map((l) => remaining(l, 'planned')),
-    ...envelopeLines.map((l) => remaining(l, 'envelope')),
-  ].filter((x) => x.amount > 0)
-  // Un revenu prévu qui a reçu quelque chose ce mois-ci est arrivé, même d'un montant différent.
-  const incomeToCome = incomeLines
-    .filter((l) => l.transactions.length === 0 && l.target > 0)
-    .map((l) => ({ id: l.id, name: l.name, amount: l.target }))
-  const projected =
-    cushionLeft + incomeToCome.reduce((s, x) => s + x.amount, 0) - toCome.reduce((s, x) => s + x.amount, 0)
   const dailyTarget = envelopeLines.reduce((s, l) => s + l.target, 0)
 
   return {
@@ -358,9 +329,6 @@ export function computeBase(
     cushion: {
       target: cushionTarget(settings, targets),
       left: cushionLeft,
-      toCome,
-      incomeToCome,
-      projected,
       cumulative: null,
     },
     categories: settings.categories

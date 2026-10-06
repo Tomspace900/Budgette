@@ -9,7 +9,7 @@ codée.
 | # | Question | Réponse |
 | --- | --- | --- |
 | Q1 | Combien je peux encore dépenser aujourd'hui ? | Budget quotidien, rythme du mois |
-| Q2 | Est-ce que je finis le mois dans les clous de mon budget ? | Marge prévisible |
+| Q2 | Est-ce que je finis le mois dans les clous de mon budget ? | Marge à ce jour face à la marge prévue |
 | Q3 | Où part mon argent, qu'est-ce qui dérape par rapport à d'habitude ? | Dépenses par catégorie et moyenne |
 | Q4 | Combien j'ai réellement mis de côté ce mois-ci, et cette année ? | Épargne réelle, taux, depuis janvier |
 | Q5 | Mes dépenses annuelles tiennent-elles leur budget ? | Ligne de chaque annuelle : parts du mois de ses paiements face à 1/12 de sa cible |
