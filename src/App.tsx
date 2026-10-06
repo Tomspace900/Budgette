@@ -86,6 +86,9 @@ export default function App() {
   const month =
     selectedMonth && months.includes(selectedMonth) ? selectedMonth : (months[months.length - 1] ?? '')
   const empty = transactions.length === 0
+  // Onglets de la barre. Sur ordinateur, Import y est seul tant qu'il n'y a rien, puis disparaît :
+  // il reste accessible par la palette, le dépôt de fichiers et la touche I.
+  const bar = isDesktop ? nav.filter((n) => (n.view === 'import') === empty) : nav
   // Un écran gardé dans l'historique peut ne plus exister sur cet appareil (Import sur téléphone).
   const current: View = empty ? 'import' : nav.some((n) => n.view === view) ? view : 'overview'
   // Sans aucune opération sur téléphone : un écran d'accueil propose l'import.
@@ -93,9 +96,9 @@ export default function App() {
   const latestMonth = months.at(-1) ?? ''
 
   // Onglets atteignables d'un balayage, dans l'ordre de la barre.
-  const tabs = empty ? [] : nav.map((n) => n.view)
+  const tabs = empty ? [] : bar.map((n) => n.view)
   const tabIndex = tabs.indexOf(current)
-  const navIndex = nav.findIndex((n) => n.view === current)
+  const navIndex = bar.findIndex((n) => n.view === current)
   const rootRef = useRef<HTMLDivElement>(null)
   const columnRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
@@ -265,7 +268,7 @@ export default function App() {
       <nav
         aria-label="Navigation principale"
         hidden={welcome}
-        className="fixed inset-x-0 bottom-0 z-20 flex border-t bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:static md:w-52 md:shrink-0 md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
+        className="fixed inset-x-0 bottom-0 z-20 flex border-t bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:sticky md:top-0 md:bottom-auto md:h-dvh md:w-52 md:shrink-0 md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
       >
         <p className="hidden items-center gap-2.5 px-3 pt-2 pb-5 text-sm font-semibold tracking-tight md:flex">
           <AppLogo />
@@ -273,7 +276,7 @@ export default function App() {
         </p>
         <div
           className="relative flex flex-1 md:flex-none md:flex-col md:gap-1"
-          style={{ '--tab': navIndex, '--tabs': nav.length } as CSSProperties}
+          style={{ '--tab': navIndex, '--tabs': bar.length } as CSSProperties}
         >
           {/* L'onglet actif est marqué par une pastille qui glisse de l'un à l'autre, et suit le
               doigt pendant un balayage. */}
@@ -282,15 +285,14 @@ export default function App() {
               <span className="mx-auto mt-2 block h-7 w-12 rounded-full bg-secondary md:m-0 md:size-full md:rounded-lg" />
             </span>
           )}
-          {nav.map(({ view: target, label, icon: Icon }) => (
+          {bar.map(({ view: target, label, icon: Icon }) => (
             <button
               key={target}
               type="button"
-              disabled={empty && target !== 'import'}
               aria-current={current === target ? 'page' : undefined}
               onClick={() => setView(target)}
               className={cn(
-                'relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground transition-colors duration-300 active:scale-[0.97] disabled:opacity-40 md:h-9 md:flex-none md:flex-row md:gap-2.5 md:rounded-lg md:px-3 md:py-0 md:text-sm',
+                'relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] text-muted-foreground transition-colors duration-300 active:scale-[0.97] md:h-9 md:flex-none md:flex-row md:gap-2.5 md:rounded-lg md:px-3 md:py-0 md:text-sm',
                 current === target ? 'text-foreground' : 'enabled:hover:text-foreground',
               )}
             >
