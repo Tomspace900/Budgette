@@ -163,9 +163,17 @@ effet face à un choix manuel) ; on y ouvre une règle ou on en crée une, prér
 Ce qu'un virement interne finance (un prêt prélevé sur l'autre compte) compte au moment du
 prélèvement, dans sa catégorie.
 
-Une opération qui tombe dans le repli est « à classer » : Gemini la classe mois par mois,
-libellé affiché par libellé affiché, parmi les dépenses, les revenus et l'épargne, et la
-validation crée pour chacun une règle « libellé est exactement ». Une opération positive dans une catégorie de dépense est un remboursement et vient en
+Une opération qui tombe dans le repli est « à classer ». Gemini classe ces opérations mois par
+mois, une à une, parmi les dépenses, les revenus et l'épargne, avec au besoin leur ligne du
+budget de même nature, et propose des règles sur le libellé (et le montant, pour distinguer deux
+virements). Il voit en exemple les règles sur le libellé et les derniers choix manuels. Une règle
+proposée est vérifiée sur tout l'historique : elle n'est gardée que si elle classe des opérations
+de la revue comme Gemini les a classées une à une, sans en disputer une à une autre règle
+proposée, et sans changer le classement d'une opération déjà rangée ; les opérations encore à
+classer ailleurs qu'elle attrape font sa portée, affichée. La revue liste toutes les opérations,
+regroupées sous leur règle. À la validation, une règle cochée est créée et classe ses opérations ;
+une opération qu'elle ne classe pas comme choisi (une exception), ou qu'aucune règle ne couvre,
+reçoit un choix manuel, même laissée dans sa catégorie de repli : elle n'est plus « à classer ». Une opération positive dans une catégorie de dépense est un remboursement et vient en
 déduction de cette dépense.
 
 Une opération peut en plus être rattachée à une **dépense prévue** : choix manuel (« aucune »

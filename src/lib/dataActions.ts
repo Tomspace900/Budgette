@@ -25,6 +25,6 @@ export async function restoreBackup(file: File): Promise<number> {
   const { assignments, plannedLinks, smoothing, ...rest } = settings
   await useLedger.getState().restore(ledger, { assignments, plannedLinks, smoothing })
   useSettings.setState(rest)
-  useAi.getState().setSuggestions([])
+  useAi.getState().setReview({ suggestions: [], rules: [] })
   return ledger.transactions.length
 }

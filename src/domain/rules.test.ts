@@ -68,8 +68,8 @@ describe('affichage des règles', () => {
   })
 
   it('lit la condition sur le libellé selon son mode', () => {
-    expect(ruleCondition({ categoryId: 'outings', contains: 'CAFE' })).toBe('« CAFE »')
-    expect(ruleCondition({ categoryId: 'outings', merchant: 'Café Dupont' })).toBe('« Café Dupont » exactement')
+    expect(ruleCondition({ contains: 'CAFE' })).toBe('« CAFE »')
+    expect(ruleCondition({ merchant: 'Café Dupont' })).toBe('« Café Dupont » exactement')
   })
 
   it('range les règles par catégorie, dans l’ordre des catégories, puis par genre', () => {

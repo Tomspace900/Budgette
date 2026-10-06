@@ -490,7 +490,7 @@ export function rulesInOrder(rules: Rule[]): Rule[] {
 }
 
 /** Condition principale d'une règle, telle qu'on la lit ; montant et compte s'affichent à part. */
-export function ruleCondition(rule: Omit<Rule, 'id'>, accounts: readonly Account[] = []): string {
+export function ruleCondition(rule: Pick<Rule, 'merchant' | 'mcc' | 'contains' | 'account'>, accounts: readonly Account[] = []): string {
   if (rule.merchant !== undefined) return `« ${rule.merchant} » exactement`
   if (rule.mcc) return `Code marchand ${rule.mcc.join(', ')}`
   if (rule.contains?.trim()) return `« ${rule.contains} »`
