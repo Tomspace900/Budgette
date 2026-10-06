@@ -52,6 +52,8 @@ const targetFields = {
   dca: v.number(),
   livretProvision: v.number(),
   goals: v.optional(v.record(v.string(), v.number())),
+  incomes: v.optional(v.record(v.string(), v.number())),
+  envelopes: v.optional(v.record(v.string(), v.number())),
 }
 const ruleFields = {
   id: v.string(),
@@ -79,7 +81,8 @@ export const settingsFields = {
         // « salary » : ancienne nature du salaire, lue comme un revenu (`normalizeSettings`).
         v.union(v.literal('expense'), v.literal('income'), v.literal('salary'), v.literal('savings'), v.literal('internal')),
       ),
-      part: v.optional(v.union(v.literal('essential'), v.literal('pleasure'))),
+      // Identifiant de l'enveloppe (autrefois « essential » ou « pleasure », devenues des enveloppes).
+      part: v.optional(v.string()),
       plannedId: v.optional(v.string()),
     }),
   ),
@@ -117,6 +120,11 @@ export const settingsFields = {
   ),
   /** Comptes d'épargne et de placement qui ont déjà reçu leur règle « compte → catégorie ». */
   accountRules: v.optional(v.array(v.string())),
+  /** Enveloppes, au même format que `Envelope` dans `src/domain/settings.ts`. */
+  envelopes: v.optional(v.array(v.object({ id: v.string(), name: v.string() }))),
+  /** Revenus prévus, au même format que `ExpectedIncome` dans `src/domain/settings.ts`. */
+  incomes: v.optional(v.array(v.object({ id: v.string(), name: v.string() }))),
+  referenceIncome: v.optional(v.string()),
   projection: v.object({
     annualRate: v.number(),
     years: v.number(),

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { Account } from './accounts'
 import {
   DEFAULT_SETTINGS,
-  EXPECTED_INCOME,
   INTERNAL,
   INVESTMENT,
   isRequiredCategory,
@@ -105,7 +104,7 @@ describe('réglages d’une base vierge', () => {
   })
 
   it('le salaire est un revenu qui alimente le revenu prévu', () => {
-    expect(DEFAULT_SETTINGS.categories.find((c) => c.id === SALARY)).toMatchObject({ nature: 'income', plannedId: EXPECTED_INCOME })
+    expect(DEFAULT_SETTINGS.categories.find((c) => c.id === SALARY)).toMatchObject({ nature: 'income', plannedId: 'salary' })
   })
 })
 
@@ -122,15 +121,49 @@ describe('réglages enregistrés', () => {
       ],
     }
     const categories = normalizeSettings(saved).categories
-    expect(categories.find((c) => c.id === SALARY)).toMatchObject({ name: 'Paie', nature: 'income', plannedId: EXPECTED_INCOME })
-    expect(categories.find((c) => c.id === 'prime')).toMatchObject({ nature: 'income', plannedId: EXPECTED_INCOME })
+    expect(categories.find((c) => c.id === SALARY)).toMatchObject({ name: 'Paie', nature: 'income', plannedId: 'salary' })
+    expect(categories.find((c) => c.id === 'prime')).toMatchObject({ nature: 'income', plannedId: 'salary' })
   })
 
   it('une catégorie d’avant les natures reçoit la sienne', () => {
     const saved: SavedSettings = { ...stored, categories: [{ id: SAVINGS, name: 'Épargne' }, { id: SALARY, name: 'Salaire' }] }
     const categories = normalizeSettings(saved).categories
     expect(categories.find((c) => c.id === SAVINGS)?.nature).toBe('savings')
-    expect(categories.find((c) => c.id === SALARY)).toMatchObject({ nature: 'income', plannedId: EXPECTED_INCOME })
+    expect(categories.find((c) => c.id === SALARY)).toMatchObject({ nature: 'income', plannedId: 'salary' })
+  })
+
+  it('avant les enveloppes : Essentiel et Plaisir deviennent des enveloppes, chaque dépense reçoit la sienne', () => {
+    const { envelopes: _e, incomes: _i, referenceIncome: _r, ...before } = stored
+    const saved: SavedSettings = {
+      ...before,
+      categories: [
+        { id: 'housing', name: 'Logement' },
+        { id: 'outings', name: 'Restos' },
+        { id: 'mine', name: 'Sport' },
+        { id: 'transport', name: 'Transports', part: 'pleasure' },
+        { id: 'travel', name: 'Voyages', plannedId: 'holidays' },
+        { id: SALARY, name: 'Salaire', nature: 'salary' },
+        { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income', plannedId: 'unknown' },
+      ],
+    }
+    const next = normalizeSettings(saved)
+    expect(next.envelopes).toEqual([
+      { id: 'essential', name: 'Essentiel' },
+      { id: 'pleasure', name: 'Plaisir' },
+    ])
+    expect(next).toMatchObject({ incomes: [{ id: 'salary', name: 'Salaire' }], referenceIncome: 'salary' })
+    const byId = (id: string) => next.categories.find((c) => c.id === id)
+    expect(byId('housing')?.part).toBe('essential')
+    expect(byId('outings')?.part).toBe('pleasure')
+    expect(byId('mine')?.part).toBe('pleasure')
+    // Une part choisie reste ; une dépense ne rattache plus à une dépense prévue.
+    expect(byId('transport')?.part).toBe('pleasure')
+    expect(byId('travel')).toEqual({ id: 'travel', name: 'Voyages', part: 'pleasure' })
+    expect(byId(SALARY)).toMatchObject({ nature: 'income', plannedId: 'salary' })
+    expect(byId(SALARY)?.part).toBeUndefined()
+    expect(byId('giftsIn')?.plannedId).toBeUndefined()
+    // Une seconde fois, rien ne change.
+    expect(normalizeSettings(next)).toBe(next)
   })
 
   it('rien à changer : le même objet', () => {

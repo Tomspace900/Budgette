@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeMonth } from './budget'
-import { DEFAULT_SETTINGS, NOT_PLANNED, type Settings } from './settings'
+import { DEFAULT_SETTINGS, type Settings } from './settings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -117,7 +117,7 @@ describe('autres revenus et épargne réelle', () => {
   it("l'épargne réelle compte tous les revenus et toutes les dépenses", () => {
     const income = 260000 + 14100
     const spent = 14500 + 90000
-    expect(b.realSavings).toMatchObject({ salary: 260000, spent, net: income - spent })
+    expect(b.realSavings).toMatchObject({ expectedIncome: 260000, spent, net: income - spent })
     expect(b.realSavings.rate).toBeCloseTo((income - spent) / income)
   })
 
@@ -199,11 +199,11 @@ describe('le budget suit la nature de la catégorie', () => {
       tx('interne', { amount: -5000, kind: 'transfer', flow: 'internal' }),
     ]
     const before = computeMonth(ops, '2026-03', settings, new Set())
-    expect(before.realSavings.salary).toBe(0)
+    expect(before.realSavings.expectedIncome).toBe(0)
     expect(before.realSavings.otherIncome.total).toBe(270000)
     expect(before.envelope.spent).toBe(0)
     const after = computeMonth(ops, '2026-03', { ...settings, assignments: { paie: 'salary', interne: 'shopping' } }, new Set())
-    expect(after.realSavings.salary).toBe(270000)
+    expect(after.realSavings.expectedIncome).toBe(270000)
     expect(after.realSavings.otherIncome.total).toBe(0)
     expect(after.envelope.spent).toBe(5000)
   })
@@ -215,9 +215,9 @@ describe('le budget suit la nature de la catégorie', () => {
       categories: settings.categories.map((c) => (c.id === 'salary' ? { ...c, plannedId: undefined } : c)),
     }
     const b = computeMonth(ops, '2026-03', detached, new Set())
-    expect(b.realSavings).toMatchObject({ salary: 0, otherIncome: { total: 270000 } })
+    expect(b.realSavings).toMatchObject({ expectedIncome: 0, otherIncome: { total: 270000 } })
     expect(b.cushion.left).toBe(270000 - 30000)
-    expect(b.cushion.salaryToCome).toBe(250000)
+    expect(b.cushion.incomeToCome).toEqual([{ id: 'salary', name: 'Salaire', amount: 250000 }])
   })
 })
 
@@ -244,25 +244,81 @@ describe('essentiel et plaisir', () => {
   })
 })
 
-describe('dépense prévue d’une catégorie', () => {
-  const holidays: Settings = {
+describe('dépenses prévues', () => {
+  const withPlanned: Settings = {
     ...settings,
-    planned: [{ id: 'holidays', name: 'Vacances', period: 'yearly' }],
-    categories: settings.categories.map((c) => (c.id === 'travel' ? { ...c, plannedId: 'holidays' } : c)),
-    assignments: { avion: 'travel', train: 'travel' },
-    targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, planned: { holidays: 120000 } } }],
+    planned: [{ id: 'transports', name: 'Transports' }],
+    // Un lien d'avant laissé sur la catégorie n'a plus d'effet.
+    categories: settings.categories.map((c) => (c.id === 'travel' ? { ...c, plannedId: 'transports' } : c)),
+    rules: [...settings.rules, { id: 'tgv', categoryId: 'transport', plannedId: 'transports', contains: 'TGV' }],
+    assignments: { tgv: 'transport', avion: 'travel' },
+    targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, planned: { transports: 10000 } } }],
   }
-  const ops = [tx('avion', { amount: -60000 }), tx('train', { amount: -6000 })]
 
-  it('rattache ses opérations sans rattachement, lissées sur douze mois comme toute annuelle', () => {
-    const b = computeMonth(ops, '2026-03', holidays, new Set())
-    expect(b.lines.find((l) => l.id === 'holidays')).toMatchObject({ actual: 5500, target: 10000 })
-    expect(b.envelope.spent).toBe(0)
+  it('ne reçoivent que ce que les règles et les choix manuels y rattachent', () => {
+    const ops = [tx('tgv', { amount: -7900, rawLabel: 'TGV MAX' }), tx('avion', { amount: -60000 })]
+    const b = computeMonth(ops, '2026-03', withPlanned, new Set())
+    expect(b.lines.find((l) => l.id === 'transports')).toMatchObject({ actual: 7900, target: 10000 })
+    expect(b.envelope.spent).toBe(60000)
   })
 
-  it('un rattachement manuel, même « aucune », passe avant', () => {
-    const b = computeMonth(ops, '2026-03', { ...holidays, plannedLinks: { train: NOT_PLANNED } }, new Set())
-    expect(b.lines.find((l) => l.id === 'holidays')!.actual).toBe(5000)
-    expect(b.envelope.spent).toBe(6000)
+  it('reste attendu : la cible moins ce qui est déjà passé', () => {
+    const b = computeMonth([tx('tgv', { amount: -7900, rawLabel: 'TGV MAX' })], '2026-03', withPlanned, new Set())
+    expect(b.cushion.toCome).toContainEqual({ id: 'transports', name: 'Transports', amount: 2100, kind: 'planned', started: true })
+    const none = computeMonth([], '2026-03', withPlanned, new Set())
+    expect(none.cushion.toCome).toContainEqual({ id: 'transports', name: 'Transports', amount: 10000, kind: 'planned', started: false })
+  })
+})
+
+describe('enveloppes', () => {
+  const ops = [tx('courses', { amount: -12000 }), tx('essence', { amount: -6000 }), tx('resto', { amount: -25000 })]
+  const three: Settings = {
+    ...settings,
+    envelopes: [...DEFAULT_SETTINGS.envelopes!, { id: 'car', name: 'Voiture' }],
+    categories: [...settings.categories, { id: 'fuel', name: 'Carburant', part: 'car' }],
+    assignments: { courses: 'daily', essence: 'fuel', resto: 'outings' },
+    targetHistory: [
+      { from: '2026-01', targets: { ...settings.targetHistory[0].targets, envelopes: { car: 8000, pleasure: 20000 } } },
+    ],
+  }
+
+  it('chaque catégorie de dépense va dans son enveloppe ; le budget quotidien est leur somme', () => {
+    const b = computeMonth(ops, '2026-03', three, new Set())
+    expect(b.envelope.parts).toMatchObject([
+      { id: 'essential', actual: 12000, target: 30000 },
+      { id: 'pleasure', actual: 25000, target: 20000 },
+      { id: 'car', name: 'Voiture', actual: 6000, target: 8000 },
+    ])
+    expect(b.envelope).toMatchObject({ target: 58000, spent: 43000 })
+    expect(b.cushion.target).toBe(250000 - 58000 - 20000 - 10000)
+  })
+
+  it('le reste attendu se compte enveloppe par enveloppe : un dépassement ne mange pas les autres', () => {
+    const b = computeMonth(ops, '2026-03', three, new Set())
+    expect(b.cushion.toCome.filter((x) => x.kind === 'envelope').map((x) => [x.id, x.amount])).toEqual([
+      ['essential', 18000],
+      ['car', 2000],
+    ])
+  })
+})
+
+describe('revenus prévus', () => {
+  const two: Settings = {
+    ...settings,
+    incomes: [...DEFAULT_SETTINGS.incomes!, { id: 'caf', name: 'CAF' }],
+    categories: settings.categories.map((c) => (c.id === 'benefits' ? { ...c, plannedId: 'caf' } : c)),
+    assignments: { alloc: 'benefits' },
+    targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, incomes: { caf: 20000 } } }],
+  }
+
+  it('chacun a sa ligne, sa cible et son « attendu » ; la marge cible les compte tous', () => {
+    const b = computeMonth([tx('alloc', { amount: 19500, kind: 'transfer' })], '2026-03', two, new Set())
+    expect(b.lines.filter((l) => l.group === 'income')).toMatchObject([
+      { id: 'salary', actual: 0, target: 250000 },
+      { id: 'caf', name: 'CAF', actual: 19500, target: 20000 },
+    ])
+    expect(b.cushion.incomeToCome).toEqual([{ id: 'salary', name: 'Salaire', amount: 250000 }])
+    expect(b.cushion.target).toBe(250000 + 20000 - 50000 - 20000 - 10000)
+    expect(b.realSavings.expectedIncome).toBe(19500)
   })
 })
