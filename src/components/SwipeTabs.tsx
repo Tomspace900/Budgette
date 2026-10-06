@@ -64,33 +64,29 @@ export function SwipeTabs<T extends string>({
     placeRef.current = placePill
     centerRef.current = centerActive
   })
-  // Les onglets changent de largeur après coup (police chargée après le premier rendu, fenêtre
-  // redimensionnée) : la pastille et le défilement sont recalés sans animation.
-  useLayoutEffect(() => {
-    placeRef.current()
-    // Le premier rappel ne fait que donner les tailles actuelles : déjà en place.
-    let initial = true
-    const observer = new ResizeObserver(() => {
-      if (initial) {
-        initial = false
-        return
-      }
-      placeRef.current()
-      centerRef.current('instant')
-    })
-    if (list.current) {
-      observer.observe(list.current)
-      list.current.querySelectorAll('[role="tab"]').forEach((tab) => observer.observe(tab))
-    }
-    return () => observer.disconnect()
-  }, [index, tabs.length])
-
   // Changement d'onglet : défilement animé, sauf à l'ouverture.
   const scrolled = useRef(false)
   useLayoutEffect(() => {
+    placeRef.current()
     centerRef.current(scrolled.current ? 'smooth' : 'instant')
     scrolled.current = true
   }, [index, scrollable])
+
+  // À l'ouverture, les onglets peuvent encore changer de largeur après ce premier placement
+  // (police chargée entre-temps, y compris avant le premier rappel ci-dessous), comme plus tard
+  // si la fenêtre change : chaque rappel recale pastille et défilement, sans animation.
+  // L'observateur n'est pas recréé à chaque changement d'onglet, ce qui couperait le défilement animé.
+  useLayoutEffect(() => {
+    const strip = list.current
+    if (!strip) return
+    const observer = new ResizeObserver(() => {
+      placeRef.current()
+      centerRef.current('instant')
+    })
+    observer.observe(strip)
+    strip.querySelectorAll('[role="tab"]').forEach((tab) => observer.observe(tab))
+    return () => observer.disconnect()
+  }, [tabs.length])
 
   const isDesktop = useIsDesktop()
   const root = useRef<HTMLDivElement>(null)
