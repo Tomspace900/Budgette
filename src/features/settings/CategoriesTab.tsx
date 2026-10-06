@@ -1,8 +1,9 @@
-import { Trash2 } from 'lucide-react'
+import { CalendarClock, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { CategoryIcon, ICON_COMPONENTS } from '@/components/CategoryIcon'
 import { inputClass } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
+import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
 import {
   CATEGORY_COLORS,
@@ -12,7 +13,15 @@ import {
   categoryColor,
   categoryStyle,
 } from '@/domain/categoryStyle'
-import { CATEGORY_GROUPS, type Category, isBuiltinCategory, natureOf } from '@/domain/settings'
+import {
+  CATEGORY_GROUPS,
+  type Category,
+  type DailyPart,
+  isBuiltinCategory,
+  NOT_PLANNED,
+  natureOf,
+  partOf,
+} from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AddRow, Field, ListRow, Section } from './parts'
@@ -20,6 +29,7 @@ import { AddRow, Field, ListRow, Section } from './parts'
 export function CategoriesTab() {
   const categories = useSettings((s) => s.categories)
   const rules = useSettings((s) => s.rules)
+  const planned = useSettings((s) => s.planned)
   const [edit, setEdit] = useState<{ category: Category | null } | null>(null)
   const [open, setOpen] = useState(false)
   const openEdit = (category: Category | null) => {
@@ -28,12 +38,18 @@ export function CategoriesTab() {
   }
   const row = (c: Category) => {
     const count = rules.filter((r) => r.categoryId === c.id).length
+    // Une dépense dit sa place dans le budget : sa part du quotidien, ou sa dépense prévue.
+    const linked = planned.find((p) => p.id === c.plannedId)
+    const place =
+      natureOf(c.id, { categories }) !== 'expense'
+        ? ''
+        : ` · ${linked ? linked.name : PART_LABEL[partOf(c.id, { categories })]}`
     return (
       <ListRow
         key={c.id}
         icon={<CategoryIcon category={c} className="size-4" />}
         label={c.name}
-        detail={`${count} règle${count > 1 ? 's' : ''}${isBuiltinCategory(c) ? ' · fournie avec l’app' : ''}`}
+        detail={`${count} règle${count > 1 ? 's' : ''}${place}${isBuiltinCategory(c) ? ' · fournie avec l’app' : ''}`}
         onClick={() => openEdit(c)}
       />
     )
@@ -53,22 +69,35 @@ export function CategoriesTab() {
   )
 }
 
+const PART_LABEL: Record<DailyPart, string> = { essential: 'Essentiel', pleasure: 'Plaisir' }
+
 function CategoryForm({ category, onDone }: { category: Category | null; onDone: () => void }) {
   const settings = useSettings()
   const initial = categoryStyle(category ?? undefined)
   const [name, setName] = useState(category?.name ?? '')
   const [color, setColor] = useState<CategoryColor>(initial.color)
   const [icon, setIcon] = useState<IconName>(initial.icon)
-  const [nature, setNature] = useState<'expense' | 'income'>(category?.nature === 'income' ? 'income' : 'expense')
+  const [nature, setNature] = useState<'expense' | 'income'>(
+    category && natureOf(category.id, settings) === 'income' ? 'income' : 'expense',
+  )
+  const [part, setPart] = useState<DailyPart>(category ? partOf(category.id, settings) : 'pleasure')
+  const [plannedId, setPlannedId] = useState(
+    settings.planned.some((p) => p.id === category?.plannedId) ? category!.plannedId! : NOT_PLANNED,
+  )
   // Les catégories fournies (Courses, Divers, Salaire, Épargne…) gardent leur nature.
   const fixedNature = !!category && isBuiltinCategory(category)
   const valid = name.trim() !== ''
+  const isExpense = (fixedNature && category ? natureOf(category.id, settings) : nature) === 'expense'
   const save = () => {
     if (!valid) return
     const id = category?.id ?? settings.addCategory(name.trim())
-    useSettings
-      .getState()
-      .updateCategory(id, { name: name.trim(), color, icon, ...(fixedNature ? {} : { nature }) })
+    useSettings.getState().updateCategory(id, {
+      name: name.trim(),
+      color,
+      icon,
+      ...(fixedNature ? {} : { nature }),
+      ...(isExpense ? { part, plannedId: plannedId === NOT_PLANNED ? undefined : plannedId } : {}),
+    })
     onDone()
   }
   const Preview = ICON_COMPONENTS[icon]
@@ -113,6 +142,41 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
               </Button>
             ))}
           </div>
+        </Field>
+      )}
+      {isExpense && (
+        <Field label="Budget quotidien">
+          <div className="flex gap-2" role="group" aria-label="Part du budget quotidien">
+            {(Object.keys(PART_LABEL) as DailyPart[]).map((value) => (
+              <Button
+                key={value}
+                type="button"
+                variant={part === value ? 'secondary' : 'ghost'}
+                aria-pressed={part === value}
+                onClick={() => setPart(value)}
+              >
+                {PART_LABEL[value]}
+              </Button>
+            ))}
+          </div>
+        </Field>
+      )}
+      {isExpense && settings.planned.length > 0 && (
+        <Field label="Dépense prévue">
+          <Picker
+            label="Dépense prévue de la catégorie"
+            value={plannedId}
+            onChange={setPlannedId}
+            className="h-10 w-full"
+            options={[
+              { value: NOT_PLANNED, label: 'Aucune : budget quotidien' },
+              ...settings.planned.map((p) => ({
+                value: p.id,
+                label: p.name,
+                icon: <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+              })),
+            ]}
+          />
         </Field>
       )}
       <Field label="Couleur">

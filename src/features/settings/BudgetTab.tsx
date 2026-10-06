@@ -53,8 +53,8 @@ export function BudgetTab() {
 
   const cushion = cushionTarget(settings, targets)
   const plannedTotal = settings.planned.reduce((s, p) => s + monthlyShare(p, targets), 0)
-  const groceries = targets.envelopeGroceries
-  const outings = targets.envelope - targets.envelopeGroceries
+  const essential = targets.envelopeGroceries
+  const pleasure = targets.envelope - targets.envelopeGroceries
 
   const [edit, setEdit] = useState<PlannedEdit | null>(null)
   const [editOpen, setEditOpen] = useState(false)
@@ -133,15 +133,15 @@ export function BudgetTab() {
           </ul>
         </div>
 
-        <Step sign="−" label="Courses">
+        <Step sign="−" label="Essentiel">
           <MoneyInput
-            label="Courses"
-            value={groceries}
-            onChange={(v) => setTarget((t) => ({ ...t, envelopeGroceries: v, envelope: v + outings }))}
+            label="Essentiel"
+            value={essential}
+            onChange={(v) => setTarget((t) => ({ ...t, envelopeGroceries: v, envelope: v + pleasure }))}
           />
         </Step>
-        <Step sign="−" label="Hors courses">
-          <MoneyInput label="Hors courses" value={outings} onChange={(v) => setTarget((t) => ({ ...t, envelope: groceries + v }))} />
+        <Step sign="−" label="Plaisir">
+          <MoneyInput label="Plaisir" value={pleasure} onChange={(v) => setTarget((t) => ({ ...t, envelope: essential + v }))} />
         </Step>
         <div>
           <Step sign="−" label="Objectifs d'épargne">

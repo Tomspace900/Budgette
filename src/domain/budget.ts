@@ -3,9 +3,9 @@ import {
   goalOf,
   goalsOf,
   goalTarget,
-  GROCERIES,
   monthlyShare,
   natureOf,
+  partOf,
   resolveCategory,
   type Settings,
   targetsFor,
@@ -41,7 +41,7 @@ export interface MonthBudget {
     left: number
     /** Dépenses courantes, tous comptes : ni prévues, ni exceptionnelles. */
     transactions: Transaction[]
-    /** Les deux parts du budget quotidien : courses, puis tout le reste. */
+    /** Les deux parts du budget quotidien : l'essentiel, puis le plaisir. */
     parts: LineResult[]
   }
   /**
@@ -248,6 +248,7 @@ export function computeBase(
   const otherIncome: Transaction[] = []
   const exceptional: Transaction[] = []
   const daily: Transaction[] = []
+  const categoryOf = new Map<Transaction, string>()
 
   // Seule la nature de la catégorie compte, quel que soit le compte qui a payé : le salaire, un
   // autre revenu, de l'épargne ou un virement interne (neutres), sinon une dépense prévue, une
@@ -255,6 +256,7 @@ export function computeBase(
   for (const t of inMonth) {
     const { plannedId, categoryId } = resolveCategory(t, settings)
     byCategory.get(categoryId)?.push(t)
+    categoryOf.set(t, categoryId)
     const nature = natureOf(categoryId, settings)
     if (nature === 'salary') salary.push(t)
     else if (nature === 'income') otherIncome.push(t)
@@ -266,10 +268,9 @@ export function computeBase(
     else daily.push(t)
   }
   const shares = inMonth.filter((t) => t.share !== undefined)
-  const isDaily = new Set(daily)
-  const groceries = byCategory.get(GROCERIES)!.filter((t) => isDaily.has(t))
-  const isGroceries = new Set(groceries)
-  const others = daily.filter((t) => !isGroceries.has(t))
+  const essential = daily.filter((t) => partOf(categoryOf.get(t)!, settings) === 'essential')
+  const isEssential = new Set(essential)
+  const pleasure = daily.filter((t) => !isEssential.has(t))
 
   // Objectifs d'épargne : ce qui est entré sur les livrets (hors intérêts, un autre revenu), ou
   // ce qui a été investi sur les placements (achats nets, frais compris). Un déplacement d'un
@@ -334,8 +335,8 @@ export function computeBase(
       left: targets.envelope - spent,
       transactions: daily,
       parts: [
-        expense('groceries', 'Courses', targets.envelopeGroceries, groceries),
-        expense('others', 'Hors courses', targets.envelope - targets.envelopeGroceries, others),
+        expense('essential', 'Essentiel', targets.envelopeGroceries, essential),
+        expense('pleasure', 'Plaisir', targets.envelope - targets.envelopeGroceries, pleasure),
       ],
     },
     cushion: {
