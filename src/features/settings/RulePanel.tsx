@@ -48,7 +48,7 @@ export function RulePanel({
     <Panel open={open} onClose={onClose} title={rule ? ruleCondition(rule, accounts) : 'Nouvelle règle'}>
       {/* La clé remet le formulaire à zéro pour chaque règle ouverte. */}
       <RuleForm
-        key={rule?.id ?? `new:${initial?.contains ?? ''}`}
+        key={rule?.id ?? `new:${initial?.merchant ?? initial?.contains ?? ''}`}
         rule={rule}
         initial={initial}
         onDone={(saved) => {
@@ -61,6 +61,7 @@ export function RulePanel({
 }
 
 type AmountMode = 'any' | 'debit' | 'credit'
+type LabelMode = 'contains' | 'exact'
 const ANY_ACCOUNT = ''
 
 function RuleForm({
@@ -75,7 +76,8 @@ function RuleForm({
   const settings = useSettings()
   const accounts = useAccounts()
   const start = rule ?? initial
-  const [contains, setContains] = useState(start?.contains ?? '')
+  const [labelMode, setLabelMode] = useState<LabelMode>(start?.merchant !== undefined ? 'exact' : 'contains')
+  const [label, setLabel] = useState(start?.merchant ?? start?.contains ?? '')
   const [amountMode, setAmountMode] = useState<AmountMode>(
     start?.amount === undefined ? 'any' : start.amount < 0 ? 'debit' : 'credit',
   )
@@ -90,10 +92,12 @@ function RuleForm({
   // Un poste d'une autre nature que la catégorie ne compte pas : la règle ne le garde pas.
   const poste = plannedPoste(plannedId, settings)
   const keptPoste = poste && POSTE_NATURE[poste.kind] === nature ? poste.id : NOT_PLANNED
-  // Le marchand mémorisé et le code marchand ne se modifient pas ; le reste, si.
-  const fixed = !!rule?.mcc || rule?.merchant !== undefined
+  // Le code marchand ne se modifie pas ; le reste, si.
+  const text = label.trim()
   const draft: Omit<Rule, 'id'> = {
-    ...(fixed ? { merchant: rule?.merchant, mcc: rule?.mcc } : { contains: contains.trim() || undefined }),
+    contains: labelMode === 'contains' && text ? text : undefined,
+    merchant: labelMode === 'exact' && text ? text : undefined,
+    mcc: rule?.mcc,
     amount: amountMode === 'any' ? undefined : amountMode === 'debit' ? -amount : amount,
     account: account === ANY_ACCOUNT ? undefined : account,
     categoryId,
@@ -114,27 +118,32 @@ function RuleForm({
         save()
       }}
     >
-      {rule?.merchant !== undefined ? (
-        <Field label="Condition">
-          <p className="text-sm">Le marchand s'appelle exactement « {rule.merchant} »</p>
-        </Field>
-      ) : fixed ? (
-        <Field label="Condition">
-          <p className="text-sm">
-            Code marchand <span className="num">{rule!.mcc!.join(', ')}</span>
-          </p>
-        </Field>
-      ) : (
-        <Field label="Si le libellé contient">
-          <input
-            aria-label="Le libellé contient"
-            value={contains}
-            onChange={(e) => setContains(e.target.value)}
-            placeholder="CARREFOUR, SNCF…"
-            className={cn(inputClass, 'h-10 w-full')}
-          />
+      {rule?.mcc && (
+        <Field label="Code marchand">
+          <p className="num text-sm">{rule.mcc.join(', ')}</p>
         </Field>
       )}
+      <Field label="Libellé">
+        <div className="flex items-center gap-2">
+          <Picker
+            label="Condition sur le libellé"
+            value={labelMode}
+            onChange={(v) => setLabelMode(v as LabelMode)}
+            className="h-10 w-36 shrink-0"
+            options={[
+              { value: 'contains', label: 'Contient' },
+              { value: 'exact', label: 'Est exactement' },
+            ]}
+          />
+          <input
+            aria-label={labelMode === 'exact' ? 'Le libellé est exactement' : 'Le libellé contient'}
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="CARREFOUR, SNCF…"
+            className={cn(inputClass, 'h-10 min-w-0 flex-1')}
+          />
+        </div>
+      </Field>
       <Field label="Montant">
         <div className="flex items-center gap-2">
           <Picker

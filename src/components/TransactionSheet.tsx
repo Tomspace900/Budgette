@@ -343,8 +343,9 @@ const treatmentIcon = <CalendarRange className="size-3.5 shrink-0 text-muted-for
 
 /** Ce qui a déclenché la règle, pour comprendre un classement inattendu. */
 function ruleReason(rule: Rule | undefined, t: Transaction): string {
-  if (rule?.merchant !== undefined) return 'classement mémorisé pour ce marchand'
-  if (rule?.contains) return `règle « ${rule.contains} »${rule.amount !== undefined || rule.account !== undefined ? ` (${ruleKind(rule).toLowerCase()})` : ''}`
+  const detail = rule && (rule.amount !== undefined || rule.account !== undefined) ? ` (${ruleKind(rule).toLowerCase()})` : ''
+  if (rule?.merchant !== undefined) return `règle « ${rule.merchant} » exactement${detail}`
+  if (rule?.contains) return `règle « ${rule.contains} »${detail}`
   if (rule?.mcc && t.mcc) return `code marchand ${t.mcc}`
   return rule ? `règle ${ruleKind(rule).toLowerCase()}` : 'par une règle'
 }

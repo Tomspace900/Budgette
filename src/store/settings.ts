@@ -412,8 +412,8 @@ function schedulePush(): void {
 }
 
 /**
- * Mémorise le classement validé d'un marchand : une règle « marchand exact », visible et
- * supprimable dans Réglages, remplace celle qu'il avait déjà. « Divers » se mémorise aussi :
+ * Mémorise le classement validé d'un libellé : une règle « libellé est exactement », visible et
+ * modifiable dans Réglages, remplace celle qu'il avait déjà. « Divers » se mémorise aussi :
  * c'est une décision, et l'opération ne doit plus apparaître « à classer ».
  */
 export function rememberMerchant(label: string, categoryId: string) {
