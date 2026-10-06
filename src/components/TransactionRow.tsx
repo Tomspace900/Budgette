@@ -62,7 +62,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
                 <span className="shrink-0 text-warn">Exceptionnelle</span>
               </>
             )}
-            {!exceptional && (t.share || smoothMonths !== undefined) && (
+            {!exceptional && smoothMonths !== undefined && (
               <>
                 <span aria-hidden>·</span>
                 {/* Dans le budget d'un mois, la part de ce mois : « 3/12 ». */}

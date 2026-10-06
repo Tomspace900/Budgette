@@ -8,7 +8,6 @@ import { CategoryPicker } from '@/components/CategoryPicker'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { accountOf, KIND_LABEL } from '@/domain/accounts'
-import { smoothingOf } from '@/domain/budget'
 import {
   matchingRules,
   natureOf,
@@ -76,17 +75,14 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const isExpense = natureOf(resolution.categoryId, settings) === 'expense'
   const canFlag = isExpense
   const smoothMonths = settings.smoothing[t.id]
-  // Le paiement d'une dépense annuelle se lisse de lui-même sur les mois qu'il couvre.
-  const autoMonths = smoothMonths === undefined ? smoothingOf(t, settings) : undefined
-  const shownMonths = smoothMonths ?? autoMonths
-  const treatment: Treatment = exceptional ? 'exceptional' : shownMonths !== undefined ? 'smoothed' : 'month'
+  const treatment: Treatment = exceptional ? 'exceptional' : smoothMonths !== undefined ? 'smoothed' : 'month'
   // Exceptionnelle et lissée s'excluent : passer de l'une à l'autre retire la première.
   const setTreatment = (next: Treatment) => {
     if (next === treatment) return
     if (exceptional) toggleExceptional(t.id)
     if (smoothMonths !== undefined && next !== 'smoothed') settings.smooth(t.id, null)
     if (next === 'exceptional') toggleExceptional(t.id)
-    if (next === 'smoothed' && autoMonths === undefined) settings.smooth(t.id, DEFAULT_SMOOTHING)
+    if (next === 'smoothed') settings.smooth(t.id, DEFAULT_SMOOTHING)
   }
   const plannedManual = settings.plannedLinks[t.id] !== undefined
 
@@ -199,9 +195,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
                 onChange={(next) => setTreatment(next as Treatment)}
                 className="h-10 min-w-0 flex-1"
                 options={[
-                  ...(autoMonths === undefined
-                    ? [{ value: 'month', label: 'Dans le budget du mois', icon: treatmentIcon }]
-                    : []),
+                  { value: 'month', label: 'Dans le budget du mois', icon: treatmentIcon },
                   { value: 'smoothed', label: 'Lissée sur plusieurs mois', icon: treatmentIcon },
                   { value: 'exceptional', label: 'Exceptionnelle, hors budget', icon: treatmentIcon },
                 ]}
@@ -209,16 +203,14 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
               {treatment === 'smoothed' && (
                 <label className="flex shrink-0 items-center gap-1.5 text-sm">
                   <input
-                    key={shownMonths}
+                    key={smoothMonths}
                     aria-label="Nombre de mois du lissage"
                     inputMode="numeric"
-                    defaultValue={shownMonths}
+                    defaultValue={smoothMonths}
                     onBlur={(e) => {
                       const n = Math.round(Number(e.target.value))
-                      if (!Number.isInteger(n) || n < 2 || n > 60) e.target.value = String(shownMonths)
-                      // Revenir à la durée de la dépense annuelle efface le choix fait sur l'opération.
-                      else if (n === smoothingOf(t, { ...settings, smoothing: {} })) settings.smooth(t.id, null)
-                      else if (n !== smoothMonths) settings.smooth(t.id, n)
+                      if (Number.isInteger(n) && n >= 2 && n <= 60) settings.smooth(t.id, n)
+                      else e.target.value = String(smoothMonths)
                     }}
                     onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                     className={cn(inputClass, 'num h-10 w-14 text-right')}

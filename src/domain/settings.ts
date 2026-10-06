@@ -43,16 +43,6 @@ export interface PlannedExpense {
    * lissé dans la marge à 1/12 chaque mois, quel que soit le mois où elle passe.
    */
   period?: 'monthly' | 'yearly'
-  /**
-   * Annuelle : nombre de paiements par an (1 par défaut). Chaque paiement couvre 12 / N mois et
-   * s'y lisse de lui-même.
-   */
-  payments?: number
-}
-
-/** Mois couverts par un paiement d'une dépense prévue annuelle ; undefined pour une mensuelle. */
-export function coverageOf(planned: PlannedExpense): number | undefined {
-  return planned.period === 'yearly' ? Math.max(Math.round(12 / (planned.payments ?? 1)), 1) : undefined
 }
 
 /** Part mensuelle d'une dépense prévue dans le budget : sa cible, ou 1/12 de sa cible annuelle. */
