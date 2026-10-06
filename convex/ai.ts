@@ -6,10 +6,9 @@ import {
   classifySystem,
   classificationOrder,
   dropRareNewCategories,
-  type ManualExample,
-  manualExamples,
+  type LabelHistory,
+  labelHistory,
   parseClassification,
-  type RuleSuggestion,
   type Suggestion,
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
@@ -114,11 +113,8 @@ export const classifyInput = internalQuery({
   handler: async (ctx, { month }) => {
     const data = await snapshot(ctx)
     if (!data) return null
-    return {
-      settings: data.settings,
-      candidates: classificationCandidates(data.transactions, month, data.settings),
-      manual: manualExamples(data.transactions, data.settings),
-    }
+    const candidates = classificationCandidates(data.transactions, month, data.settings)
+    return { settings: data.settings, candidates, history: labelHistory(data.transactions, candidates, data.settings) }
   },
 })
 
@@ -132,63 +128,54 @@ export const chatContext = internalQuery({
   },
 })
 
-const target = {
-  categoryId: v.union(v.string(), v.null()),
-  newCategory: v.optional(v.string()),
-  plannedId: v.optional(v.string()),
-  reason: v.string(),
-}
-
 /**
- * Soumet à Gemini les opérations du mois restées en repli : un avis par opération, y compris
- * celles qu'il laisse en place, et les règles qu'il propose (vérifiées ensuite par l'appli).
+ * Soumet à Gemini les opérations du mois restées en repli et renvoie un avis par opération, y
+ * compris celles qu'il laisse en place.
  */
 export const classify = action({
   args: { month: v.string(), allowNewCategories: v.boolean() },
   returns: v.object({
-    suggestions: v.array(v.object({ transactionId: v.string(), ...target })),
-    rules: v.array(
+    suggestions: v.array(
       v.object({
-        condition: v.object({ contains: v.optional(v.string()), merchant: v.optional(v.string()), amount: v.optional(v.number()) }),
-        ...target,
+        transactionId: v.string(),
+        categoryId: v.union(v.string(), v.null()),
+        newCategory: v.optional(v.string()),
+        plannedId: v.optional(v.string()),
+        reason: v.string(),
       }),
     ),
   }),
-  handler: async (ctx, { month, allowNewCategories }): Promise<{ suggestions: Suggestion[]; rules: RuleSuggestion[] }> => {
-    const input: { settings: Settings; candidates: Transaction[]; manual: ManualExample[] } | null = await ctx.runQuery(
+  handler: async (ctx, { month, allowNewCategories }): Promise<{ suggestions: Suggestion[] }> => {
+    const input: { settings: Settings; candidates: Transaction[]; history: LabelHistory } | null = await ctx.runQuery(
       internal.ai.classifyInput,
       { month },
     )
     if (!input) throw new ConvexError('Accès refusé.')
-    const { settings, manual } = input
+    const { settings, history } = input
     const candidates = classificationOrder(input.candidates)
-    if (candidates.length === 0) return { suggestions: [], rules: [] }
+    if (candidates.length === 0) return { suggestions: [] }
 
     const config = { apiKey: apiKey(), model: models().classify }
-    const suggestions: Suggestion[] = []
-    const rules: RuleSuggestion[] = []
+    const found: Suggestion[] = []
     for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
       const batch = candidates.slice(i, i + BATCH_SIZE)
       const raw = await generateJson<unknown>(config, {
         system: classifySystem(allowNewCategories),
-        prompt: buildClassifyPrompt(batch, settings, manual),
+        prompt: buildClassifyPrompt(batch, settings, history),
         schema: CLASSIFY_SCHEMA,
       }).catch((error: unknown) => {
         throw new ConvexError(error instanceof Error ? error.message : String(error))
       })
-      const parsed = parseClassification(raw, batch, settings, allowNewCategories)
-      suggestions.push(...parsed.suggestions)
-      rules.push(...parsed.rules)
+      found.push(...parseClassification(raw, batch, settings, allowNewCategories))
     }
     const merchant = new Map(candidates.map((t) => [t.id, merchantKey(t.label)]))
     const byId = new Map(candidates.map((t) => [t.id, t]))
     return {
       suggestions: dropRareNewCategories(
-        suggestions,
+        found,
         (id) => merchant.get(id)!,
         (id) => fallbackCategory(byId.get(id)!, settings),
       ),
-      rules,
     }
   },
 })

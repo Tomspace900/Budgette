@@ -1,11 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { RuleProposal, Suggestion } from '@/domain/ai/classify'
-
-/** Règle proposée dans la revue ; décochée, elle ne sera pas créée. */
-export interface ReviewRule extends RuleProposal {
-  declined?: boolean
-}
+import type { Suggestion } from '@/domain/ai/classify'
 
 interface AiState {
   /** Autorise Gemini à proposer des catégories qui n'existent pas encore. */
@@ -14,10 +9,8 @@ interface AiState {
   acceptedIds: string[]
   /** Avis par opération en attente de décision, le temps de la session. */
   suggestions: Suggestion[]
-  /** Règles proposées en attente de décision, vérifiées à leur arrivée. */
-  rules: ReviewRule[]
   setAllowNewCategories: (allow: boolean) => void
-  setReview: (review: { suggestions: Suggestion[]; rules: ReviewRule[] }) => void
+  setSuggestions: (suggestions: Suggestion[]) => void
 }
 
 export const useAi = create<AiState>()(
@@ -26,9 +19,8 @@ export const useAi = create<AiState>()(
       allowNewCategories: false,
       acceptedIds: [],
       suggestions: [],
-      rules: [],
       setAllowNewCategories: (allowNewCategories) => set({ allowNewCategories }),
-      setReview: ({ suggestions, rules }) => set({ suggestions, rules }),
+      setSuggestions: (suggestions) => set({ suggestions }),
     }),
     // Seule la préférence d'affichage reste sur l'appareil ; la clé Gemini vit sur le serveur.
     { name: 'budgette-ai-prefs', partialize: ({ allowNewCategories }) => ({ allowNewCategories }) },
