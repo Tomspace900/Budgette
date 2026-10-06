@@ -51,27 +51,44 @@ export function SwipeTabs<T extends string>({
     pill.current.style.width = `${lerp(active.offsetWidth, neighbor.offsetWidth)}px`
     pill.current.style.transform = `translateX(${lerp(active.offsetLeft, neighbor.offsetLeft)}px)`
   }
-  const placeRef = useRef(placePill)
-  useLayoutEffect(() => {
-    placeRef.current = placePill
-  })
-  useLayoutEffect(() => {
-    placeRef.current()
-    const observer = new ResizeObserver(() => placeRef.current())
-    if (list.current) observer.observe(list.current)
-    return () => observer.disconnect()
-  }, [index, tabs.length])
-
-  // Rangée qui défile : l'onglet actif est ramené au centre, sans animation à l'ouverture.
-  const scrolled = useRef(false)
-  useLayoutEffect(() => {
+  // Rangée qui défile : l'onglet actif est ramené au centre.
+  const centerActive = (behavior: ScrollBehavior) => {
     const strip = list.current
     const active = strip?.querySelectorAll<HTMLElement>('[role="tab"]')[index]
     if (!scrollable || !strip || !active) return
-    strip.scrollTo({
-      left: active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2,
-      behavior: scrolled.current ? 'smooth' : 'instant',
+    strip.scrollTo({ left: active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2, behavior })
+  }
+  const placeRef = useRef(placePill)
+  const centerRef = useRef(centerActive)
+  useLayoutEffect(() => {
+    placeRef.current = placePill
+    centerRef.current = centerActive
+  })
+  // Les onglets changent de largeur après coup (police chargée après le premier rendu, fenêtre
+  // redimensionnée) : la pastille et le défilement sont recalés sans animation.
+  useLayoutEffect(() => {
+    placeRef.current()
+    // Le premier rappel ne fait que donner les tailles actuelles : déjà en place.
+    let initial = true
+    const observer = new ResizeObserver(() => {
+      if (initial) {
+        initial = false
+        return
+      }
+      placeRef.current()
+      centerRef.current('instant')
     })
+    if (list.current) {
+      observer.observe(list.current)
+      list.current.querySelectorAll('[role="tab"]').forEach((tab) => observer.observe(tab))
+    }
+    return () => observer.disconnect()
+  }, [index, tabs.length])
+
+  // Changement d'onglet : défilement animé, sauf à l'ouverture.
+  const scrolled = useRef(false)
+  useLayoutEffect(() => {
+    centerRef.current(scrolled.current ? 'smooth' : 'instant')
     scrolled.current = true
   }, [index, scrollable])
 
