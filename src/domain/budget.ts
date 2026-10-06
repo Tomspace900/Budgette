@@ -3,10 +3,8 @@ import {
   envelopeOf,
   envelopesOf,
   envelopeTarget,
-  goalOf,
   goalsOf,
   goalTarget,
-  incomeOf,
   incomesOf,
   incomeTarget,
   monthlyShare,
@@ -14,7 +12,6 @@ import {
   resolveCategory,
   type Settings,
   targetsFor,
-  transactionNature,
 } from './settings'
 import type { Transaction } from './types'
 
@@ -247,22 +244,21 @@ export function computeBase(
   const exceptional: Transaction[] = []
   const daily: Transaction[] = []
 
-  // Seule la catégorie compte, quel que soit le compte qui a payé : un revenu (prévu ou autre),
-  // de l'épargne ou un virement interne (neutres), sinon une dépense prévue (par une règle ou un
-  // choix), une exceptionnelle ou l'enveloppe de sa catégorie.
+  // Quel que soit le compte qui a payé : un revenu (rattaché à un revenu prévu par une règle ou
+  // un choix, sinon un autre revenu), de l'épargne ou un virement interne (neutres), sinon une
+  // dépense prévue (par une règle ou un choix), une exceptionnelle ou l'enveloppe de sa catégorie.
   for (const t of inMonth) {
     const { plannedId, categoryId } = resolveCategory(t, settings)
     byCategory.get(categoryId)?.push(t)
     const nature = natureOf(categoryId, settings)
-    if (nature === 'income') {
-      const incomeId = incomeOf(categoryId, settings)
-      ;(incomeId === undefined ? otherIncome : byIncome.get(incomeId)!).push(t)
-    }
+    // Un rattachement ne compte que vers un poste de même sens : un revenu vers un revenu prévu,
+    // une dépense vers une dépense prévue.
+    if (nature === 'income') (byIncome.get(plannedId ?? '') ?? otherIncome).push(t)
     if (nature !== 'expense') continue
     // Une dépense exceptionnelle garde sa catégorie ; elle sort seulement du budget du mois. La
     // part d'une lissée est une dépense comme une autre.
     if (exceptionalIds.has(t.id)) exceptional.push(t)
-    else if (plannedId) byPlanned.get(plannedId)!.push(t)
+    else if (plannedId && byPlanned.has(plannedId)) byPlanned.get(plannedId)!.push(t)
     else {
       daily.push(t)
       byEnvelope.get(envelopeOf(categoryId, settings))!.push(t)
@@ -270,15 +266,15 @@ export function computeBase(
   }
   const shares = inMonth.filter((t) => t.share !== undefined)
 
-  // Objectifs d'épargne : ce qui est entré sur les livrets (hors intérêts, un autre revenu), ou
-  // ce qui a été investi sur les placements (achats nets, frais compris). Un déplacement d'un
-  // objectif à l'autre se lit en moins sur l'un, en plus sur l'autre.
+  // Objectifs d'épargne : les opérations d'épargne qu'une règle ou un choix y rattache (la règle
+  // d'un livret ou d'un placement le fait d'office) : ce qui est entré sur les livrets, ou ce qui
+  // a été investi (achats nets, frais compris). Un déplacement d'un objectif à l'autre se lit en
+  // moins sur l'un, en plus sur l'autre.
   const goalLines = goalsOf(settings).map((goal): LineResult => {
-    const list = inMonth.filter(
-      (t) =>
-        goalOf(t.account, settings)?.id === goal.id &&
-        (goal.type === 'investment' ? t.kind === 'trade' : transactionNature(t, settings) !== 'income'),
-    )
+    const list = inMonth.filter((t) => {
+      const { categoryId, plannedId } = resolveCategory(t, settings)
+      return plannedId === goal.id && natureOf(categoryId, settings) === 'savings'
+    })
     const actual = goal.type === 'investment' ? list.reduce((s, t) => s - t.amount - (t.fee ?? 0), 0) : sum(list)
     return { id: goal.id, name: goal.name, group: 'savings', target: goalTarget(goal.id, targets), actual, transactions: list }
   })

@@ -103,15 +103,15 @@ describe('réglages d’une base vierge', () => {
     expect([SALARY, SAVINGS, INVESTMENT, 'daily', 'shopping'].some(isRequiredCategory)).toBe(false)
   })
 
-  it('le salaire est un revenu qui alimente le revenu prévu', () => {
-    expect(DEFAULT_SETTINGS.categories.find((c) => c.id === SALARY)).toMatchObject({ nature: 'income', plannedId: 'salary' })
+  it('le salaire est une catégorie de revenu comme une autre ; seules les règles rattachent au revenu prévu', () => {
+    expect(DEFAULT_SETTINGS.categories.find((c) => c.id === SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
   })
 })
 
 describe('réglages enregistrés', () => {
   const { assignments: _a, plannedLinks: _p, smoothing: _s, ...stored } = DEFAULT_SETTINGS
 
-  it('l’ancienne nature « salaire » devient un revenu rattaché au revenu prévu', () => {
+  it('l’ancienne nature « salaire » devient un revenu, sans rattachement de catégorie', () => {
     const saved: SavedSettings = {
       ...stored,
       categories: [
@@ -121,15 +121,15 @@ describe('réglages enregistrés', () => {
       ],
     }
     const categories = normalizeSettings(saved).categories
-    expect(categories.find((c) => c.id === SALARY)).toMatchObject({ name: 'Paie', nature: 'income', plannedId: 'salary' })
-    expect(categories.find((c) => c.id === 'prime')).toMatchObject({ nature: 'income', plannedId: 'salary' })
+    expect(categories.find((c) => c.id === SALARY)).toEqual({ id: SALARY, name: 'Paie', builtin: true, nature: 'income' })
+    expect(categories.find((c) => c.id === 'prime')).toEqual({ id: 'prime', name: 'Primes', nature: 'income' })
   })
 
   it('une catégorie d’avant les natures reçoit la sienne', () => {
     const saved: SavedSettings = { ...stored, categories: [{ id: SAVINGS, name: 'Épargne' }, { id: SALARY, name: 'Salaire' }] }
     const categories = normalizeSettings(saved).categories
     expect(categories.find((c) => c.id === SAVINGS)?.nature).toBe('savings')
-    expect(categories.find((c) => c.id === SALARY)).toMatchObject({ nature: 'income', plannedId: 'salary' })
+    expect(categories.find((c) => c.id === SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
   })
 
   it('avant les enveloppes : Essentiel et Plaisir deviennent des enveloppes, chaque dépense reçoit la sienne', () => {
@@ -156,14 +156,18 @@ describe('réglages enregistrés', () => {
     expect(byId('housing')?.part).toBe('essential')
     expect(byId('outings')?.part).toBe('pleasure')
     expect(byId('mine')?.part).toBe('pleasure')
-    // Une part choisie reste ; une dépense ne rattache plus à une dépense prévue.
+    // Une part choisie reste ; une catégorie ne rattache plus à aucune ligne prévue.
     expect(byId('transport')?.part).toBe('pleasure')
     expect(byId('travel')).toEqual({ id: 'travel', name: 'Voyages', part: 'pleasure' })
-    expect(byId(SALARY)).toMatchObject({ nature: 'income', plannedId: 'salary' })
-    expect(byId(SALARY)?.part).toBeUndefined()
-    expect(byId('giftsIn')?.plannedId).toBeUndefined()
+    expect(byId(SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
+    expect(byId('giftsIn')).toEqual({ id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' })
     // Une seconde fois, rien ne change.
     expect(normalizeSettings(next)).toBe(next)
+  })
+
+  it('une règle de compte d’avant reçoit l’objectif de son compte', () => {
+    const saved: SavedSettings = { ...stored, rules: [{ id: 'account-livretA', account: 'livretA', categoryId: SAVINGS }] }
+    expect(normalizeSettings(saved).rules).toEqual([{ id: 'account-livretA', account: 'livretA', categoryId: SAVINGS, plannedId: 'livret' }])
   })
 
   it('rien à changer : le même objet', () => {
@@ -179,9 +183,10 @@ describe('règles des comptes d’épargne et de placement', () => {
   it('chaque livret ou placement reçoit une règle visible, une fois', () => {
     const base = { ...TEST_SETTINGS, rules: [{ id: 'u', categoryId: 'shopping', contains: 'X' }] }
     const next = withAccountRules(base, [livret, pea, courant])!
+    // Elles rattachent aussi à l'objectif d'épargne du compte.
     expect(next.rules.slice(0, 2)).toEqual([
-      { id: 'account-ldds', account: 'ldds', categoryId: SAVINGS },
-      { id: 'account-pea', account: 'pea', categoryId: INVESTMENT },
+      { id: 'account-ldds', account: 'ldds', categoryId: SAVINGS, plannedId: 'livret' },
+      { id: 'account-pea', account: 'pea', categoryId: INVESTMENT, plannedId: 'dca' },
     ])
     expect(next.rules).toHaveLength(3)
     expect(next.accountRules).toEqual(['ldds', 'pea'])

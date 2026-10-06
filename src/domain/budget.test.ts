@@ -22,7 +22,7 @@ const settings: Settings = {
   ...DEFAULT_SETTINGS,
   startMonth: '2026-01',
   assignments: { courses: 'daily', resto: 'outings', mamie: 'giftsIn', vinted: 'otherIncome', canape: 'shopping', remb: 'outings' },
-  rules: [{ id: 'paie', categoryId: 'salary', contains: 'paie' }],
+  rules: [{ id: 'paie', categoryId: 'salary', plannedId: 'salary', contains: 'paie' }],
   targetHistory: [
     {
       from: '2026-01',
@@ -191,7 +191,7 @@ describe('dépenses prévues annuelles', () => {
 })
 
 describe('le budget suit la nature de la catégorie', () => {
-  it('une paie rangée à la main en Salaire compte au revenu prévu, un virement rangé en dépense comme dépense', () => {
+  it('une paie rangée à la main en Salaire et rattachée au revenu prévu y compte, un virement rangé en dépense comme dépense', () => {
     const ops = [
       tx('paie', { amount: 270000, kind: 'transfer', label: 'MANTRA', rawLabel: 'VIR MANTRA' }),
       tx('interne', { amount: -5000, kind: 'transfer', flow: 'internal' }),
@@ -200,7 +200,10 @@ describe('le budget suit la nature de la catégorie', () => {
     expect(before.realSavings.expectedIncome).toBe(0)
     expect(before.realSavings.otherIncome.total).toBe(270000)
     expect(before.envelope.spent).toBe(0)
-    const after = computeMonth(ops, '2026-03', { ...settings, assignments: { paie: 'salary', interne: 'shopping' } }, new Set())
+    const classified = { ...settings, assignments: { paie: 'salary', interne: 'shopping' } }
+    // La catégorie seule ne rattache à aucun revenu prévu.
+    expect(computeMonth(ops, '2026-03', classified, new Set()).realSavings.expectedIncome).toBe(0)
+    const after = computeMonth(ops, '2026-03', { ...classified, plannedLinks: { paie: 'salary' } }, new Set())
     expect(after.realSavings.expectedIncome).toBe(270000)
     expect(after.realSavings.otherIncome.total).toBe(0)
     expect(after.envelope.spent).toBe(5000)
@@ -208,10 +211,7 @@ describe('le budget suit la nature de la catégorie', () => {
 
   it('un revenu non rattaché au revenu prévu reste un autre revenu, et compte quand même dans la marge', () => {
     const ops = [tx('paie', { amount: 270000, kind: 'transfer' })]
-    const detached: Settings = {
-      ...settings,
-      categories: settings.categories.map((c) => (c.id === 'salary' ? { ...c, plannedId: undefined } : c)),
-    }
+    const detached: Settings = { ...settings, rules: [{ id: 'paie', categoryId: 'salary', contains: 'paie' }] }
     const b = computeMonth(ops, '2026-03', detached, new Set())
     expect(b.realSavings).toMatchObject({ expectedIncome: 0, otherIncome: { total: 270000 } })
     expect(b.cushion.left).toBe(270000 - 30000)
@@ -289,8 +289,8 @@ describe('revenus prévus', () => {
   const two: Settings = {
     ...settings,
     incomes: [...DEFAULT_SETTINGS.incomes!, { id: 'caf', name: 'CAF' }],
-    categories: settings.categories.map((c) => (c.id === 'benefits' ? { ...c, plannedId: 'caf' } : c)),
     assignments: { alloc: 'benefits' },
+    plannedLinks: { alloc: 'caf' },
     targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, incomes: { caf: 20000 } } }],
   }
 

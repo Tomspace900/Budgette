@@ -2,7 +2,7 @@ import { CalendarClock, CalendarRange } from 'lucide-react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { accountOf, BANK_DOT } from '@/domain/accounts'
-import { FALLBACK, resolveCategory } from '@/domain/settings'
+import { FALLBACK, plannedPoste, resolveCategory } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
@@ -19,7 +19,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
   const settings = useSettings()
   const resolution = resolveCategory(t, settings)
   const category = settings.categories.find((c) => c.id === resolution.categoryId)
-  const planned = settings.planned.find((p) => p.id === resolution.plannedId)
+  const planned = plannedPoste(resolution.plannedId, settings)
   const unclassified = resolution.categoryId === FALLBACK
   const smoothMonths = settings.smoothing[t.id]
   const account = accountOf(t.account, settings.accounts)

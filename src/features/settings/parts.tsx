@@ -1,4 +1,4 @@
-import { Banknote, CalendarClock, ChevronRight, PiggyBank, Plus, TrendingUp, Wallet } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** Bloc titré des réglages : un titre, puis une carte. */
@@ -82,16 +82,5 @@ export function Field({ label, children, className }: { label: string; children:
   )
 }
 
-const POSTE_ICONS = {
-  income: Banknote,
-  planned: CalendarClock,
-  envelope: Wallet,
-  savings: PiggyBank,
-  investment: TrendingUp,
-}
 
-/** Icône d'un poste du budget, la même partout : revenu prévu, dépense prévue, enveloppe, objectif. */
-export function PosteIcon({ kind, className }: { kind: keyof typeof POSTE_ICONS; className?: string }) {
-  const Icon = POSTE_ICONS[kind]
-  return <Icon className={cn('size-3.5 shrink-0 text-muted-foreground', className)} aria-hidden />
-}
+export { PosteIcon } from '@/components/PostePicker'

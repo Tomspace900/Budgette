@@ -83,6 +83,15 @@ interface SettingsState extends Settings {
 const uid = () => crypto.randomUUID().slice(0, 8)
 const without = (choices: Record<string, string>, targetId: string) =>
   Object.fromEntries(Object.entries(choices).filter(([, id]) => id !== targetId))
+/** Une ligne prévue supprimée : ses règles continuent de classer dans leur catégorie, sans elle. */
+const detached = (state: Pick<Settings, 'rules' | 'plannedLinks'>, id: string) => ({
+  rules: state.rules.map((r) => {
+    if (r.plannedId !== id) return r
+    const { plannedId: _, ...rest } = r
+    return rest
+  }),
+  plannedLinks: without(state.plannedLinks, id),
+})
 const withChoice = (choices: Record<string, string>, txId: string, id: string | null) => {
   const { [txId]: _, ...rest } = choices
   return id === null ? rest : { ...rest, [txId]: id }
@@ -168,19 +177,17 @@ export const useSettings = create<SettingsState>()((set) => ({
       },
       renameIncome: (id, name) =>
         set((state) => ({ incomes: incomesOf(state).map((i) => (i.id === id ? { ...i, name } : i)) })),
-      removeIncome: (id) =>
+      removeIncome: (id) => {
+        mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
         set((state) => {
           const incomes = incomesOf(state).filter((i) => i.id !== id)
           return {
             incomes,
             referenceIncome: referenceIncomeOf({ incomes, referenceIncome: state.referenceIncome }),
-            categories: state.categories.map((c) => {
-              if (c.plannedId !== id) return c
-              const { plannedId: _, ...rest } = c
-              return rest
-            }),
+            ...detached(state, id),
           }
-        }),
+        })
+      },
       setReferenceIncome: (referenceIncome) => set({ referenceIncome }),
 
       addPlanned: (name) => {
@@ -192,16 +199,7 @@ export const useSettings = create<SettingsState>()((set) => ({
         set(({ planned }) => ({ planned: planned.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
       removePlanned: (id) => {
         mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
-        set(({ planned, rules, plannedLinks }) => ({
-          planned: planned.filter((p) => p.id !== id),
-          // Ses règles continuent de classer dans leur catégorie.
-          rules: rules.map((r) => {
-            if (r.plannedId !== id) return r
-            const { plannedId: _, ...rest } = r
-            return rest
-          }),
-          plannedLinks: without(plannedLinks, id),
-        }))
+        set((state) => ({ planned: state.planned.filter((p) => p.id !== id), ...detached(state, id) }))
       },
 
       setPlannedPeriod: (id, period) =>
@@ -243,15 +241,18 @@ export const useSettings = create<SettingsState>()((set) => ({
       },
       updateGoal: (id, patch) =>
         set((state) => ({ savingsGoals: goalsOf(state).map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
-      removeGoal: (id) =>
+      removeGoal: (id) => {
+        mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
         set((state) => ({
           savingsGoals: goalsOf(state).filter((g) => g.id !== id),
+          ...detached(state, id),
           accounts: state.accounts?.map((a) => {
             if (a.goal !== id) return a
             const { goal: _, ...rest } = a
             return rest
           }),
-        })),
+        }))
+      },
       setLivretFloor: (livretFloor) => set({ livretFloor }),
       addAccounts: (added) =>
         set(({ accounts = [] }) => ({

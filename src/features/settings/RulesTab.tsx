@@ -6,7 +6,7 @@ import { inputClass } from '@/components/MoneyInput'
 import { Button } from '@/components/ui/button'
 import { accountOf } from '@/domain/accounts'
 import { normalize } from '@/domain/search'
-import { groupRules, type Rule, ruleCondition, ruleKind } from '@/domain/settings'
+import { groupRules, plannedPoste, type Rule, ruleCondition, ruleKind } from '@/domain/settings'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { ListRow, Section } from './parts'
@@ -25,7 +25,7 @@ export function RulesTab() {
   }
 
   const category = (id: string) => settings.categories.find((c) => c.id === id)
-  const plannedName = (rule: Rule) => settings.planned.find((p) => p.id === rule.plannedId)?.name
+  const plannedName = (rule: Rule) => plannedPoste(rule.plannedId, settings)?.name
   const accountName = (rule: Rule) =>
     rule.account !== undefined && (rule.contains?.trim() || rule.merchant !== undefined || rule.mcc)
       ? accountOf(rule.account, accounts).name

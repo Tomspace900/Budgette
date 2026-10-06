@@ -160,11 +160,11 @@ describe('catégories indispensables', () => {
     await vi.runAllTimersAsync()
   })
 
-  it('l’ancienne nature « salaire » est réenregistrée en revenu du revenu prévu', async () => {
+  it('l’ancienne nature « salaire » est réenregistrée en revenu', async () => {
     const categories = defaults.categories.map((c) => (c.id === 'salary' ? { id: 'salary', name: 'Salaire', builtin: true, nature: 'salary' as const } : c))
     receiveRemoteSettings({ ...defaults, categories })
     await vi.runAllTimersAsync()
-    expect(saves().at(-1).categories.find((c: { id: string }) => c.id === 'salary')).toMatchObject({ nature: 'income', plannedId: 'salary' })
+    expect(saves().at(-1).categories.find((c: { id: string }) => c.id === 'salary')).toEqual({ id: 'salary', name: 'Salaire', builtin: true, nature: 'income' })
   })
 })
 
@@ -173,7 +173,7 @@ describe('règles des comptes', () => {
     receiveRemoteSettings(defaults)
     const livret = { id: 'x', account: 'livretA', bookedOn: '2026-03-01', date: '2026-03-01', budgetMonth: '2026-03', amount: 1000, kind: 'transfer', flow: 'external', label: 'X', rawLabel: 'X', isSalary: false } as const
     ensureAccountRules([livret])
-    expect(useSettings.getState().rules[0]).toEqual({ id: 'account-livretA', account: 'livretA', categoryId: 'savings' })
+    expect(useSettings.getState().rules[0]).toEqual({ id: 'account-livretA', account: 'livretA', categoryId: 'savings', plannedId: 'livret' })
     await vi.runAllTimersAsync()
     expect(saves().at(-1).accountRules).toEqual(['livretA'])
     ensureAccountRules([livret])

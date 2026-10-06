@@ -84,34 +84,41 @@ désigne, les replis « Divers » et « Autres revenus » et « Virement interne
 et gardent leur nature ; toutes les autres, Salaire compris, se suppriment et changent de nature
 comme celles qu'on crée.
 
-Le budget (Réglages → Budget) est fait de **postes**, chacun avec une cible mensuelle datée, et
-chacun alimenté d'une seule façon :
+Le budget (Réglages → Budget) est fait de **lignes** : chacune un nom, une périodicité pour une
+dépense prévue, et une cible mensuelle datée. Rien ne s'y règle d'autre. Une opération rejoint
+une ligne de deux façons seulement :
 
-| Poste | Combien | Alimenté par |
+| Ligne | Combien | Une opération y va par |
 | --- | --- | --- |
-| Revenu prévu (Salaire…) | autant qu'on veut | les catégories de revenu qui y sont rattachées (facultatif : sinon un autre revenu) |
-| Dépense prévue (Loyer…) | autant qu'on veut, mensuelle ou annuelle | les règles et les choix manuels seulement, jamais une catégorie |
-| Enveloppe (Essentiel, Plaisir…) | une au moins | ses catégories : chaque catégorie de dépense est dans exactement une enveloppe |
-| Objectif d'épargne | autant qu'on veut | ses comptes (Réglages → Données → Comptes) |
+| Revenu prévu (Salaire…) | autant qu'on veut | une règle ou un choix manuel (« rattacher à ») ; sinon c'est un autre revenu |
+| Dépense prévue (Loyer…) | autant qu'on veut, mensuelle ou annuelle | une règle ou un choix manuel |
+| Objectif d'épargne | autant qu'on veut | une règle ou un choix manuel ; la règle créée pour un livret ou un placement y rattache d'office |
+| Enveloppe (Essentiel, Plaisir…) | une au moins | sa catégorie : chaque catégorie de dépense dit à quelle enveloppe elle participe |
+
+Une règle classe dans une catégorie et rattache, au besoin, à une ligne de même nature : une
+dépense à une dépense prévue (sinon à l'enveloppe de sa catégorie), un revenu à un revenu prévu,
+une opération d'épargne à un objectif. Un rattachement vers une ligne d'une autre nature ne
+compte pas.
 
 Un seul revenu prévu est le **revenu de référence** : celui qui décide du mois d'une opération
-(voir ci-dessus). Une base vierge a le revenu prévu Salaire, de référence, nourri par la catégorie
-Salaire, et deux enveloppes : **Essentiel** (logement, courses, transports, santé, enfants,
-impôts, banque et assurances) et **Plaisir** (les autres, « Divers » compris). Une catégorie créée
-rejoint l'enveloppe de « Divers » tant qu'on ne lui en choisit pas une autre. Supprimer une
-enveloppe confie ses catégories à la première restante ; supprimer un revenu prévu laisse ses
-catégories en autres revenus.
+(voir ci-dessus). Une base vierge a le revenu prévu Salaire, de référence, et deux enveloppes :
+**Essentiel** (logement, courses, transports, santé, enfants, impôts, banque et assurances) et
+**Plaisir** (les autres, « Divers » compris). Une catégorie créée rejoint l'enveloppe de
+« Divers » tant qu'on ne lui en choisit pas une autre. Supprimer une enveloppe confie ses
+catégories à la première restante ; supprimer une ligne prévue laisse ses règles classer dans
+leur catégorie, sans rattachement.
 
-Les réglages enregistrés avant les postes sont repris sans perte : Essentiel et Plaisir deviennent
-des enveloppes (cibles reprises des anciens montants), chaque catégorie de dépense reçoit son
-enveloppe explicitement (celle choisie, sinon celle d'avant), l'ancienne nature « Salaire »
-devient un revenu rattaché au salaire, et une catégorie ne rattache plus à une dépense prévue.
+Les réglages enregistrés avant les lignes sont repris sans perte : Essentiel et Plaisir
+deviennent des enveloppes (cibles reprises des anciens montants), chaque catégorie de dépense
+reçoit son enveloppe explicitement (celle choisie, sinon celle d'avant), l'ancienne nature
+« Salaire » devient un revenu, une catégorie ne rattache plus à aucune ligne prévue, et la règle
+d'un livret ou d'un placement reçoit l'objectif de son compte.
 
 Catégorie d'une opération, dans l'ordre :
 
 1. le **choix manuel** ;
-2. **Virement interne** pour un mouvement rapproché entre mes comptes (voir ci-dessous), seule
-   catégorie que l'application donne d'elle-même ; le salaire reconnu par la banque, les intérêts,
+2. **Virement interne** pour un mouvement rapproché entre mes comptes (voir ci-dessous), hors
+   côté livret, seule catégorie que l'application donne d'elle-même ; le salaire reconnu par la banque, les intérêts,
    les ordres de bourse, les livrets et les placements passent par des règles ;
 3. la **règle** qui correspond, la plus précise d'abord (voir ci-dessous) ;
 4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
@@ -163,18 +170,18 @@ compris), sinon règle.
 
 | Ligne | Réel | Cible |
 | --- | --- | --- |
-| Chaque revenu prévu | opérations de ses catégories | montant mensuel |
+| Chaque revenu prévu | revenus qui y sont rattachés | montant mensuel |
 | Dépenses prévues mensuelles | opérations rattachées | montant de chacune |
 | Dépenses prévues annuelles | parts du mois de ses paiements, chacun lissé sur douze mois | 1/12 du montant annuel |
 | Chaque enveloppe | les dépenses de ses catégories, ni prévues ni exceptionnelles, parts des lissées comprises | montant mensuel ; leur somme est le budget quotidien |
-| Objectif d'épargne, livrets | argent net entré sur ses livrets, hors revenus (intérêts classés en revenu) | montant mensuel |
-| Objectif d'épargne, placements | achats nets sur ses placements, frais compris | montant mensuel |
+| Objectif d'épargne, livrets | opérations d'épargne rattachées : argent net entré (les intérêts, classés en revenu, n'y vont pas) | montant mensuel |
+| Objectif d'épargne, placements | opérations d'épargne rattachées : achats nets, frais compris (le versement sur le placement est un virement interne) | montant mensuel |
 
 Un **objectif d'épargne** (Réglages → Budget) a un nom, un type (livrets ou placements) et une
-cible mensuelle datée. Chaque compte d'épargne ou de placement en rejoint un : celui choisi dans
-Réglages → Données → Comptes, sinon le premier de son type ; sans objectif de son type, il ne
-compte dans aucun. Une base vierge en a deux, « Investissement » et « Épargne », qui reprennent
-les cibles d'avant les objectifs. Un déplacement d'un objectif à l'autre (Livret A → compte
+cible mensuelle datée. La règle créée pour un compte d'épargne ou de placement y rattache ses
+opérations : l'objectif choisi pour le compte dans Réglages → Données → Comptes, sinon le premier
+de son type. Une base vierge en a deux, « Investissement » et « Épargne », qui reprennent les
+cibles d'avant les objectifs. Un déplacement d'un objectif à l'autre (Livret A → compte
 courant → Trade Republic → PEA) se lit en moins sur l'un et en plus sur l'autre : le total mis de
 côté ne bouge pas, la marge non plus.
 
@@ -254,10 +261,10 @@ suit donc plus exactement la variation des soldes.
 
 ### Ce que les comptes déterminent encore
 
-Le classement et la marge ne dépendent que de la nature de la catégorie ; seules les lignes des
-objectifs d'épargne suivent leurs comptes. Ailleurs, le type sert à créer la règle de chaque
-compte d'épargne ou de placement (livret → Épargne, placement → Investissement) et à reconnaître
-les virements internes ; un choix manuel passe avant.
+Le classement et la marge ne dépendent que des catégories et des rattachements. Le type d'un
+compte sert à créer la règle de chaque compte d'épargne ou de placement (livret → Épargne,
+placement → Investissement, et l'objectif du compte) et à reconnaître les virements internes ; le
+côté livret d'un virement reste de l'épargne, classé par sa règle. Un choix manuel passe avant.
 
 ## Données personnelles
 
