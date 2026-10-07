@@ -2,8 +2,9 @@ import { useAuthActions } from '@convex-dev/auth/react'
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser'
 import { useConvexAuth, useQuery } from 'convex/react'
 import { Fingerprint, WifiOff } from 'lucide-react'
+import { AppLogo } from '@/components/AppLogo'
 import { Loader } from '@/components/Loader'
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { inputClass } from '@/components/MoneyInput'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -77,100 +78,142 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 function SignIn({ setup }: { setup: boolean }) {
   const canUsePasskey = browserSupportsWebAuthn()
   const passkeys = usePasskeys(!setup && canUsePasskey ? 'authentication' : undefined)
+  // La clé d'accès est tentée d'office ; le mot de passe prend le relais si elle échoue.
   const [withPassword, setWithPassword] = useState(setup || !canUsePasskey)
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState<'passkey' | 'password' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const autoTried = useRef(false)
 
-  const attempt = async (run: () => Promise<unknown>) => {
-    setPending(true)
+  const signInWithPasskey = async () => {
+    setPending('passkey')
     setError(null)
     try {
-      await run()
+      await passkeys.signIn()
+    } catch (e) {
+      // Fenêtre fermée : pas d'erreur à afficher, le mot de passe suffit.
+      if (!(e instanceof Error && e.name === 'NotAllowedError')) setError(authErrorMessage(e))
+      setWithPassword(true)
+      setPending(null)
+    }
+  }
+
+  useEffect(() => {
+    if (withPassword || autoTried.current) return
+    autoTried.current = true
+    void signInWithPasskey()
+  })
+
+  const signInWithPassword = async (params: { email: string; password: string; flow: 'signIn' | 'signUp' }) => {
+    setPending('password')
+    setError(null)
+    try {
+      await passkeys.signInWithPassword(params)
     } catch (e) {
       setError(authErrorMessage(e))
-      setPending(false)
+      setPending(null)
     }
   }
 
   return (
     <Screen>
-      <h1 className="text-xl font-semibold tracking-tight">Budgette</h1>
+      <Brand />
       {setup && (
-        <p className="mt-2 max-w-xs text-sm text-muted-foreground">
+        <p className="mt-3 max-w-xs text-sm text-muted-foreground">
           Créez votre compte. Il sera le seul à pouvoir accéder à ce budget.
         </p>
       )}
 
-      {!setup && canUsePasskey && (
-        <Button className="mt-6 w-64" size="lg" disabled={pending} onClick={() => attempt(passkeys.signIn)}>
-          {pending && !withPassword ? <Loader /> : <Fingerprint />}
-          Se connecter avec une clé d'accès
-        </Button>
-      )}
-
-      {withPassword ? (
-        <form
-          className="mt-6 flex w-64 flex-col gap-2 text-left"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const form = new FormData(e.currentTarget)
-            void attempt(() =>
-              passkeys.signInWithPassword({
+      <div className="mt-10 flex w-full max-w-xs flex-col gap-3">
+        {withPassword ? (
+          <form
+            className="flex flex-col gap-3 text-left"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const form = new FormData(e.currentTarget)
+              void signInWithPassword({
                 email: String(form.get('email')).trim().toLowerCase(),
                 password: String(form.get('password')),
                 flow: setup ? 'signUp' : 'signIn',
-              }),
-            )
-          }}
-        >
-          <label className="text-xs text-muted-foreground">
-            E-mail
-            <input
-              name="email"
-              type="email"
-              required
-              autoComplete="username"
-              className={cn(inputClass, 'mt-1 h-10 w-full text-foreground')}
-            />
-          </label>
-          <label className="text-xs text-muted-foreground">
-            Mot de passe
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete={setup ? 'new-password' : 'current-password'}
-              className={cn(inputClass, 'mt-1 h-10 w-full text-foreground')}
-            />
-          </label>
-          {setup && (
-            <p className="text-xs text-muted-foreground">
-              8 caractères minimum. Il sert de secours : au quotidien, vous utiliserez une clé
-              d'accès.
-            </p>
-          )}
-          <Button type="submit" size="lg" variant={setup ? 'default' : 'secondary'} disabled={pending} className="mt-2">
-            {pending && <Loader />}
-            {setup ? 'Créer mon compte' : 'Se connecter'}
+              })
+            }}
+          >
+            <label className="text-xs text-muted-foreground">
+              E-mail
+              <input
+                name="email"
+                type="email"
+                required
+                autoComplete="username"
+                className={cn(inputClass, 'mt-1.5 h-11 w-full text-base text-foreground')}
+              />
+            </label>
+            <label className="text-xs text-muted-foreground">
+              Mot de passe
+              <input
+                name="password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete={setup ? 'new-password' : 'current-password'}
+                className={cn(inputClass, 'mt-1.5 h-11 w-full text-base text-foreground')}
+              />
+            </label>
+            {setup && (
+              <p className="text-xs text-muted-foreground">
+                8 caractères minimum. Il sert de secours : au quotidien, vous utiliserez une clé
+                d'accès.
+              </p>
+            )}
+            <Button type="submit" disabled={pending !== null} className="mt-2 h-11 px-5">
+              {pending === 'password' && <Loader />}
+              {setup ? 'Créer mon compte' : 'Se connecter'}
+            </Button>
+          </form>
+        ) : (
+          <Button disabled={pending !== null} onClick={() => void signInWithPasskey()} className="h-11 px-5">
+            {pending === 'passkey' ? <Loader /> : <Fingerprint />}
+            Se connecter avec une clé d'accès
           </Button>
-        </form>
-      ) : (
-        <button
-          type="button"
-          className="mt-4 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          onClick={() => setWithPassword(true)}
-        >
-          Utiliser le mot de passe
-        </button>
-      )}
+        )}
 
-      {error && (
-        <p role="alert" className="mt-4 max-w-xs text-xs text-loss">
-          {error}
-        </p>
-      )}
+        {!setup && canUsePasskey && withPassword && (
+          <Button
+            variant="secondary"
+            disabled={pending !== null}
+            onClick={() => void signInWithPasskey()}
+            className="h-11 px-5"
+          >
+            {pending === 'passkey' ? <Loader /> : <Fingerprint />}
+            Réessayer avec la clé d'accès
+          </Button>
+        )}
+        {!withPassword && (
+          <button
+            type="button"
+            className="mt-1 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            onClick={() => setWithPassword(true)}
+          >
+            Utiliser le mot de passe
+          </button>
+        )}
+
+        {error && (
+          <p role="alert" className="text-xs text-loss">
+            {error}
+          </p>
+        )}
+      </div>
     </Screen>
+  )
+}
+
+/** Logo et nom, en tête des écrans de connexion. */
+function Brand() {
+  return (
+    <>
+      <AppLogo className="h-14" />
+      <h1 className="mt-5 text-2xl font-semibold tracking-tight">Budgette</h1>
+    </>
   )
 }
 
@@ -180,41 +223,42 @@ function PasskeyPrompt({ onSkip, onDone }: { onSkip: () => void; onDone: () => v
   const [error, setError] = useState<string | null>(null)
   return (
     <Screen>
-      <Fingerprint className="size-8 text-muted-foreground" aria-hidden />
-      <h1 className="mt-4 text-xl font-semibold tracking-tight">Ajouter une clé d'accès</h1>
-      <Button
-        className="mt-6 w-64"
-        size="lg"
-        disabled={pending}
-        onClick={async () => {
-          setPending(true)
-          setError(null)
-          try {
-            await passkeys.add()
-            onDone()
-          } catch (e) {
-            // Une clé existe déjà sur cet appareil : rien à faire, on entre dans l'application.
-            if (e instanceof Error && e.name === 'InvalidStateError') return onDone()
-            setError(authErrorMessage(e))
-            setPending(false)
-          }
-        }}
-      >
-        {pending ? <Loader /> : <Fingerprint />}
-        Créer la clé d'accès
-      </Button>
-      <button
-        type="button"
-        className="mt-4 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        onClick={onSkip}
-      >
-        Plus tard
-      </button>
-      {error && (
-        <p role="alert" className="mt-4 max-w-xs text-xs text-loss">
-          {error}
-        </p>
-      )}
+      <Brand />
+      <p className="mt-3 text-sm text-muted-foreground">Ajouter une clé d'accès sur cet appareil</p>
+      <div className="mt-10 flex w-full max-w-xs flex-col gap-3">
+        <Button
+          className="h-11 px-5"
+          disabled={pending}
+          onClick={async () => {
+            setPending(true)
+            setError(null)
+            try {
+              await passkeys.add()
+              onDone()
+            } catch (e) {
+              // Une clé existe déjà sur cet appareil : rien à faire, on entre dans l'application.
+              if (e instanceof Error && e.name === 'InvalidStateError') return onDone()
+              setError(authErrorMessage(e))
+              setPending(false)
+            }
+          }}
+        >
+          {pending ? <Loader /> : <Fingerprint />}
+          Créer la clé d'accès
+        </Button>
+        <button
+          type="button"
+          className="mt-1 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          onClick={onSkip}
+        >
+          Plus tard
+        </button>
+        {error && (
+          <p role="alert" className="text-xs text-loss">
+            {error}
+          </p>
+        )}
+      </div>
     </Screen>
   )
 }
