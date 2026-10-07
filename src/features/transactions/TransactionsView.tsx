@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Flag, Landmark, PenLine, Search, Sparkles, Tag } from 'lucide-react'
+import { ArrowLeftRight, Flag, Landmark, Search, Sparkles, Tag } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
@@ -6,12 +6,10 @@ import { Picker } from '@/components/Picker'
 import { TransactionRow } from '@/components/TransactionRow'
 import { knownAccounts } from '@/domain/accounts'
 import { classificationCandidates } from '@/domain/ai/classify'
-import { namingCandidates } from '@/domain/ai/naming'
 import { formatMonth } from '@/domain/budgetMonth'
 import { searchTransactions } from '@/domain/search'
 import { resolveCategory } from '@/domain/settings'
 import { Classifier } from '@/features/copilot/Classifier'
-import { Namer } from '@/features/copilot/Namer'
 import type { AccountId, Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
@@ -70,13 +68,6 @@ export function TransactionsView({
   useEffect(() => {
     if (toClassify && !reviewing && unclassified.size === 0) onToClassify(false)
   }, [toClassify, reviewing, unclassified, onToClassify])
-  // « À nommer » : les opérations classées sans libellé choisi ni description. Exclusif d'« À classer ».
-  const [toName, setToName] = useState(false)
-  const unnamed = useMemo(
-    () => new Set(namingCandidates(transactions, undefined, settings).map((t) => t.id)),
-    [transactions, settings],
-  )
-  const naming = toName && !searching && !classifying && unnamed.size > 0
 
   const scope = useMemo(
     () => (searching ? searchTransactions(transactions, settings, query) : transactions),
@@ -92,7 +83,6 @@ export function TransactionsView({
       .filter((t) => categoryId === 'all' || resolveCategory(t, settings).categoryId === categoryId)
       .filter((t) => !hideInternal || t.flow !== 'internal')
       .filter((t) => !classifying || unclassified.has(t.id))
-      .filter((t) => !naming || unnamed.has(t.id))
       .filter((t) => !onlyOutside || isOutside(t))
       // Par mois budgétaire d'abord : le salaire de fin de mois ouvre le mois qu'il finance,
       // comme dans l'Aperçu, et les totaux de chaque mois sont les mêmes.
@@ -105,7 +95,7 @@ export function TransactionsView({
       groups.set(key, day)
     }
     return [...groups.values()]
-  }, [scope, account, categoryId, hideInternal, classifying, unclassified, naming, unnamed, onlyOutside, isOutside, settings])
+  }, [scope, account, categoryId, hideInternal, classifying, unclassified, onlyOutside, isOutside, settings])
 
   const visible = useMemo(() => days.flatMap((d) => d.list), [days])
   const count = visible.length
@@ -113,7 +103,7 @@ export function TransactionsView({
   const into = visible.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0)
   const hasOutside = scope.some(isOutside)
   // Sur tout l'historique, la somme n'apprend rien ; sur une recherche ou un filtre, si.
-  const narrowed = searching || account !== 'all' || categoryId !== 'all' || onlyOutside || classifying || naming
+  const narrowed = searching || account !== 'all' || categoryId !== 'all' || onlyOutside || classifying
 
   // Totaux de chaque mois, sur toutes ses opérations visibles et pas seulement celles affichées.
   const monthTotals = useMemo(() => {
@@ -129,7 +119,7 @@ export function TransactionsView({
 
   // Affichage progressif : les jours jusqu'à `WINDOW_DAYS` × `pages` avant la plus récente.
   // Une autre recherche ou un autre filtre repart de la première tranche.
-  const filterKey = [query, account, categoryId, hideInternal, classifying, naming, onlyOutside].join('|')
+  const filterKey = [query, account, categoryId, hideInternal, classifying, onlyOutside].join('|')
   const [paging, setPaging] = useState({ key: filterKey, pages: 1 })
   const pages = paging.key === filterKey ? paging.pages : 1
   const newest = days.reduce((max, d) => (d.date > max ? d.date : max), '')
@@ -169,27 +159,9 @@ export function TransactionsView({
       <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
         {/* Tâche de l'IA en premier, quand il reste de quoi classer. */}
         {!searching && unclassified.size > 0 && (
-          <Chip
-            active={toClassify}
-            onClick={() => {
-              onToClassify(!toClassify)
-              setToName(false)
-            }}
-          >
+          <Chip active={toClassify} onClick={() => onToClassify(!toClassify)}>
             <Sparkles className="size-3 text-ai" aria-hidden />À classer ·{' '}
             <span className="num">{unclassified.size}</span>
-          </Chip>
-        )}
-        {!searching && unnamed.size > 0 && (
-          <Chip
-            active={naming}
-            onClick={() => {
-              setToName(!naming)
-              onToClassify(false)
-            }}
-          >
-            <PenLine className="size-3 text-ai" aria-hidden />À nommer ·{' '}
-            <span className="num">{unnamed.size}</span>
           </Chip>
         )}
         <Picker
@@ -232,7 +204,6 @@ export function TransactionsView({
       </div>
 
       {(classifying || reviewing) && <Classifier available={geminiAvailable} autoRun={autoClassify} />}
-      {naming && !reviewing && <Namer available={geminiAvailable} />}
 
       {/* Pendant une revue, la liste ferait doublon : la revue montre déjà chaque opération. */}
       {!reviewing && (

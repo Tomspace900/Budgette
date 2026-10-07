@@ -127,12 +127,17 @@ Catégorie d'une opération, dans l'ordre :
 Une opération a deux libellés : le **libellé brut** de la banque et le **libellé du relevé**,
 nettoyé à l'import (« CB SNCF CONNECT 04/10 » devient « SNCF CONNECT »). Il n'y a pas d'autre
 notion de marchand. Elle peut recevoir en plus un **libellé choisi** et une **description** («
-salle d'escalade »), à la main dans sa fiche, ou proposés par Gemini : au classement, ou un mois
-à la fois depuis « À nommer » dans Opérations, pour les opérations déjà classées qui n'ont ni
-libellé choisi ni description, hors virements internes (leur catégorie et leur place dans le
-budget, vérifiées, aident à les décrire ; « Annuler » retire ce qui vient d'être nommé). Le
-libellé choisi s'affiche partout à la place de celui du relevé, la recherche lit les deux et la
-description. Les règles et l'historique du classement lisent toujours le libellé du relevé.
+salle d'escalade »), à la main dans sa fiche, ou proposés par Gemini : au classement, ou en
+arrière-plan pour les opérations classées autrement (par une règle, à la main). Le nommage de
+fond part après chaque import et chaque classement par Gemini ; il soumet les opérations
+classées qui n'ont ni libellé choisi ni description, hors virements internes, les plus récentes
+d'abord, par lots de 40, avec leur catégorie et leur place dans le budget, et enregistre
+directement ses propositions sans remplacer ce qui a été posé à la main entre-temps. Chaque
+opération à laquelle Gemini répond est marquée regardée (`named` dans ses annotations), qu'il
+change son libellé ou non, et ne lui est plus soumise ; une opération oubliée est redemandée une
+fois, puis au passage suivant. Le classement redemande aussi une fois les opérations oubliées.
+Le libellé choisi s'affiche partout à la place de celui du relevé, la recherche lit les deux et
+la description. Les règles et l'historique du classement lisent toujours le libellé du relevé.
 
 **Règles.** Une règle (Réglages → Règles) combine des conditions, toutes à remplir : libellé
 (qui **contient** un texte, cherché dans le libellé brut, le libellé affiché et la note, ou qui
@@ -184,14 +189,14 @@ celles qu'on crée soi-même (« Toujours » dans la fiche, Réglages → Règle
 
 Le **copilote** (le chat) répond à partir des données des douze derniers mois et peut, à la
 demande, proposer des modifications : sur des opérations (catégorie, ligne du budget, lissage,
-exceptionnelle, libellé, description), créer des règles et des lignes prévues. Le serveur vérifie
-chaque proposition (opération, catégorie et ligne connues, ligne de la nature de la catégorie,
-lissage de 2 à 60 mois et seulement pour une dépense, lissée ou exceptionnelle mais pas les deux)
-et renvoie les erreurs au modèle. Rien n'est appliqué sans la carte affichée sous la réponse :
-« Appliquer », puis « Annuler » remet tout comme avant ; une carte déjà appliquée l'indique. Une
-ligne prévue créée prend sa cible à partir du mois affiché pendant la demande. Le copilote sait dire ce
-qu'il fait et ne fait pas : il renvoie vers « À classer » et « À nommer » pour tout un mois, et vers
-l'application pour les réglages, les suppressions et les imports.
+exceptionnelle, libellé, description), créer des règles et des lignes prévues. Le serveur
+vérifie chaque proposition (opération, catégorie et ligne connues, ligne de la nature de la
+catégorie, lissage de 2 à 60 mois et seulement pour une dépense, lissée ou exceptionnelle mais
+pas les deux) et renvoie les erreurs au modèle. Rien n'est appliqué sans la carte affichée sous
+la réponse : « Appliquer », puis « Annuler » remet tout comme avant ; une carte déjà appliquée
+l'indique. Une ligne prévue créée prend sa cible à partir du mois affiché pendant la demande. Le
+copilote sait dire ce qu'il fait et ne fait pas : il renvoie vers « À classer » pour tout un
+mois, et vers l'application pour les réglages, les suppressions et les imports.
 
 Une opération positive dans une catégorie de dépense est un remboursement et vient en déduction
 de cette dépense.

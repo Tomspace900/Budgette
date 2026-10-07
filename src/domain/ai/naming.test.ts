@@ -24,7 +24,7 @@ const bistrot = tx('bistrot', { label: 'LE BISTROT', amount: -1800 })
 const classified = { ...TEST_SETTINGS, assignments: { steam: 'leisure', bistrot: 'outings', nomme: 'outings', decrite: 'outings', aout: 'outings' } }
 
 describe('nommage du mois', () => {
-  it('ne reprend que les opérations déjà classées du mois, sans libellé choisi ni description, hors virements internes', () => {
+  it('ne reprend que les opérations déjà classées, sans libellé choisi ni description, hors virements internes, pas encore regardées', () => {
     const list = [
       steam,
       bistrot,
@@ -34,8 +34,8 @@ describe('nommage du mois', () => {
       tx('interne', { flow: 'internal' }),
       tx('aout', { budgetMonth: '2026-08' }),
     ]
-    expect(namingCandidates(list, '2026-09', classified).map((t) => t.id)).toEqual(['steam', 'bistrot'])
-    expect(namingCandidates(list, undefined, classified).map((t) => t.id)).toEqual(['steam', 'bistrot', 'aout'])
+    expect(namingCandidates(list, classified).map((t) => t.id)).toEqual(['steam', 'bistrot', 'aout'])
+    expect(namingCandidates(list, classified, new Set(['bistrot'])).map((t) => t.id)).toEqual(['steam', 'aout'])
   })
 
   it('donne à Gemini les indices de chaque opération, dont sa catégorie et sa place dans le budget', () => {
@@ -59,9 +59,11 @@ describe('nommage du mois', () => {
       { ref: 'o1', nom: 'LE BISTROT', description: '' },
       { ref: 'o9', nom: 'inconnu', description: 'référence inconnue' },
     ]
-    expect(parseNaming(raw, [steam, bistrot])).toEqual([
-      { transactionId: 'steam', label: 'Steam', description: 'boutique de jeux vidéo en ligne' },
-    ])
-    expect(parseNaming({ oops: true }, [steam])).toEqual([])
+    // LE BISTROT a reçu une réponse sans rien à changer : il compte comme regardé.
+    expect(parseNaming(raw, [steam, bistrot])).toEqual({
+      suggestions: [{ transactionId: 'steam', label: 'Steam', description: 'boutique de jeux vidéo en ligne' }],
+      answered: ['steam', 'bistrot'],
+    })
+    expect(parseNaming({ oops: true }, [steam])).toEqual({ suggestions: [], answered: [] })
   })
 })

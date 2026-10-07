@@ -39,7 +39,7 @@ interface LedgerState {
   /** Libellé choisi et description : absent, inchangé ; `null` ou vide, effacé. */
   name: (id: string, change: { label?: string | null; description?: string | null }) => void
   /** Plusieurs opérations à la fois, en un seul envoi. */
-  nameMany: (items: { txId: string; label?: string | null; description?: string | null }[]) => void
+  nameMany: (items: { txId: string; label?: string | null; description?: string | null; named?: boolean }[]) => void
   importFiles: (files: File[]) => Promise<{ records: ImportRecord[]; failures: ImportFailure[] }>
   /** Remplace les relevés et annotations du serveur par ceux d'une sauvegarde. */
   restore: (
@@ -79,7 +79,7 @@ export const useLedger = create<LedgerState>()((set, get) => ({
   },
 
   nameMany: (items) => {
-    const changes = new Map(items.map(({ txId, ...change }) => [txId, change]))
+    const changes = new Map(items.map(({ txId, named: _named, ...change }) => [txId, change]))
     set(({ transactions }) => ({
       transactions: transactions.map((t) => (changes.has(t.id) ? renamed(t, changes.get(t.id)!) : t)),
     }))

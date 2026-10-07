@@ -16,6 +16,7 @@ import type * as flows from "../flows.js";
 import type * as http from "../http.js";
 import type * as ledger from "../ledger.js";
 import type * as lib from "../lib.js";
+import type * as naming from "../naming.js";
 import type * as passkeys from "../passkeys.js";
 import type * as settings from "../settings.js";
 import type * as users from "../users.js";
@@ -35,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   ledger: typeof ledger;
   lib: typeof lib;
+  naming: typeof naming;
   passkeys: typeof passkeys;
   settings: typeof settings;
   users: typeof users;

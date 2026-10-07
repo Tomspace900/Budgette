@@ -6,13 +6,13 @@ import {
   classifySystem,
   classificationOrder,
   dropRareNewCategories,
+  NO_ANSWER,
   type LabelHistory,
   labelHistory,
   parseClassification,
   type Suggestion,
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
-import { buildNamingPrompt, NAMING_SCHEMA, NAMING_SYSTEM, namingCandidates, type NamingSuggestion, parseNaming } from '../src/domain/ai/naming'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { withNaming } from '../src/domain/labels'
 import { reconcile } from '../src/domain/reconcile'
@@ -27,6 +27,7 @@ import {
   withAccountRules,
 } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
+import type { Id } from './_generated/dataModel'
 import { api, internal } from './_generated/api'
 import { action, internalQuery, query, type QueryCtx } from './_generated/server'
 import { toDomain } from './flows'
@@ -34,7 +35,7 @@ import { ownerId, requireOwner } from './lib'
 import { settingsDoc } from './settings'
 
 /** Opérations par lot de classification : assez peu pour une réponse JSON fiable. */
-const BATCH_SIZE = 60
+const BATCH_SIZE = 40
 
 /**
  * Modèles utilisés ; chacun se remplace par une variable d'environnement du déploiement. Le
@@ -74,15 +75,17 @@ export const status = query({
   },
 })
 
-interface Snapshot {
+export interface Snapshot {
   transactions: Transaction[]
   settings: Settings
   exceptionalIds: string[]
+  /** Opérations que Gemini a déjà regardées pour les nommer. */
+  lookedIds: string[]
 }
 
 /** Tout ce dont l'IA a besoin, lu côté serveur : le navigateur ne fournit aucune donnée. */
-async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
-  const userId = await ownerId(ctx)
+export async function snapshot(ctx: QueryCtx, owner?: Id<'users'>): Promise<Snapshot | null> {
+  const userId = owner ?? (await ownerId(ctx))
   if (!userId) return null
   const [docs, annotations, saved] = await Promise.all([
     ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
@@ -110,6 +113,7 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
     transactions: withNaming(withSalaries(reconcile(domain, stored.ownerNames ?? [], stored.accounts ?? []), settings), naming),
     settings,
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
+    lookedIds: annotations.filter((a) => a.named).map((a) => a.txId),
   }
 }
 
@@ -135,23 +139,6 @@ export const classifyInput = internalQuery({
 function withoutChoices(settings: Settings): Settings {
   return { ...settings, assignments: {}, plannedLinks: {}, smoothing: {} }
 }
-
-export const nameInput = internalQuery({
-  args: { month: v.string() },
-  handler: async (ctx, { month }) => {
-    const data = await snapshot(ctx)
-    if (!data) return null
-    // Les demandes sont écrites ici, avec les réglages complets, qui ne quittent pas la requête.
-    const candidates = classificationOrder(namingCandidates(data.transactions, month, data.settings))
-    const exceptional = new Set(data.exceptionalIds)
-    const batches = []
-    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
-      const batch = candidates.slice(i, i + BATCH_SIZE)
-      batches.push({ candidates: batch, prompt: buildNamingPrompt(batch, data.settings, exceptional) })
-    }
-    return batches
-  },
-})
 
 /** Consigne du copilote : état et opérations du mois, calculés à partir des données du serveur. */
 export const chatContext = internalQuery({
@@ -197,14 +184,23 @@ export const classify = action({
     const found: Suggestion[] = []
     for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
       const batch = candidates.slice(i, i + BATCH_SIZE)
-      const raw = await generateJson<unknown>(config, {
-        system: classifySystem(allowNewCategories),
-        prompt: buildClassifyPrompt(batch, settings, history),
-        schema: CLASSIFY_SCHEMA,
-      }).catch((error: unknown) => {
-        throw new ConvexError(error instanceof Error ? error.message : String(error))
-      })
-      found.push(...parseClassification(raw, batch, settings, allowNewCategories))
+      const ask = async (list: Transaction[]) => {
+        const raw = await generateJson<unknown>(config, {
+          system: classifySystem(allowNewCategories),
+          prompt: buildClassifyPrompt(list, settings, history),
+          schema: CLASSIFY_SCHEMA,
+        }).catch((error: unknown) => {
+          throw new ConvexError(error instanceof Error ? error.message : String(error))
+        })
+        return parseClassification(raw, list, settings, allowNewCategories)
+      }
+      const answers = await ask(batch)
+      // Les opérations oubliées sont redemandées une fois, à part.
+      const forgotten = batch.filter((_, k) => answers[k].reason === NO_ANSWER)
+      if (forgotten.length > 0) {
+        const again = new Map((await ask(forgotten)).map((s) => [s.transactionId, s]))
+        found.push(...answers.map((s) => again.get(s.transactionId) ?? s))
+      } else found.push(...answers)
     }
     const merchant = new Map(candidates.map((t) => [t.id, merchantKey(t.label)]))
     const byId = new Map(candidates.map((t) => [t.id, t]))
@@ -215,34 +211,6 @@ export const classify = action({
         (id) => fallbackCategory(byId.get(id)!, settings),
       ),
     }
-  },
-})
-
-/**
- * Fait nommer et décrire par Gemini les opérations déjà classées du mois qui n'ont encore ni
- * libellé choisi ni description ; rien n'est enregistré ici.
- */
-export const name = action({
-  args: { month: v.string() },
-  returns: v.object({
-    suggestions: v.array(
-      v.object({ transactionId: v.string(), label: v.optional(v.string()), description: v.optional(v.string()) }),
-    ),
-  }),
-  handler: async (ctx, { month }): Promise<{ suggestions: NamingSuggestion[] }> => {
-    const batches: { candidates: Transaction[]; prompt: string }[] | null = await ctx.runQuery(internal.ai.nameInput, { month })
-    if (!batches) throw new ConvexError('Accès refusé.')
-    const config = { apiKey: apiKey(), model: models().classify }
-    const suggestions: NamingSuggestion[] = []
-    for (const { candidates, prompt } of batches) {
-      const raw = await generateJson<unknown>(config, { system: NAMING_SYSTEM, prompt, schema: NAMING_SCHEMA }).catch(
-        (error: unknown) => {
-          throw new ConvexError(error instanceof Error ? error.message : String(error))
-        },
-      )
-      suggestions.push(...parseNaming(raw, candidates))
-    }
-    return { suggestions }
   },
 })
 

@@ -25,9 +25,9 @@ codée.
 
 ## IA : le chat plutôt que des boutons
 
-Décision : plus de nouveaux boutons ni d'écrans IA. Deux traitements en masse et routiniers
-restent des boutons, « À classer » (classement des opérations à classer, aussi après import) et
-« À nommer » (libellés et descriptions des opérations classées) : une réponse au format strict,
+Décision : plus de nouveaux boutons ni d'écrans IA. Le classement des opérations à classer reste
+un bouton, « À classer » (aussi lancé après import), et le nommage des opérations classées se
+fait en arrière-plan, après chaque import et chaque classement : une réponse au format strict,
 par lots, est plus fiable, moins chère et plus lisible en liste qu'une conversation. Tout le
 reste passe par le chat.
 

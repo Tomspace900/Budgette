@@ -68,6 +68,9 @@ export const CLASSIFY_SCHEMA = {
 const NONE = 'none'
 const NEW = 'new'
 
+/** Raison d'un avis pour une opération que Gemini a oubliée : elle lui est redemandée une fois. */
+export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
+
 /** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
 export const NAMING_RULES = `"nom" : le libellé lisible de l'opération, qui dit d'un coup d'œil ce que c'était. Mets devant le nom du commerce ou du tiers ce qu'il est, quand le nom seul ne le dit pas : « APRR » → « Péage APRR », « LE BRIXTON » → « Bar Le Brixton », « LA PETITE TABLE » → « Restaurant La Petite Table », « SNCF CONNECT » → « Train SNCF ». Une enseigne connue de tous se suffit : « MCDONALDS 1234 » → « McDonald's », « CARREFOURMARKET » → « Carrefour Market », « PAYPAL *STEAMGAMES » → « Steam ». Majuscules usuelles, sans bruit bancaire (CB, PRLV, VIR, numéros, références, dates, villes, intermédiaire de paiement quand le commerce réel est connu) ; un virement à un particulier porte son nom (« VIR INST M MARTIN LEA » → « Léa Martin »). Court : quatre mots au plus. Laisse vide si tu ne reconnais rien.
 "description" : facultative. Laisse-la vide quand le nom est explicite (« Péage APRR », « McDonald's », « Carrefour Market ») ; sinon quelques mots, trois au plus si possible, qui précisent le commerce ou le tiers sans répéter le nom : « société d'autoroute », « fast-food », « supermarché », « bar à cocktails », « salle d'escalade », « trottinettes en libre-service », « part d'un repas remboursée ». Vide si tu ne reconnais rien.`
@@ -227,7 +230,7 @@ export function parseClassification(
   return candidates.map((t, i): Suggestion => {
     const current = resolveCategory(t, settings).categoryId
     const item = answers.get(i)
-    if (!item) return { transactionId: t.id, categoryId: current, reason: "Gemini n'a pas répondu pour cette opération." }
+    if (!item) return { transactionId: t.id, categoryId: current, reason: NO_ANSWER }
     const reason = String(item.reason ?? '').trim()
     // Le libellé et la description valent même quand la catégorie reste en place.
     const naming = readNaming(item, t)
