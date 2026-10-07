@@ -179,6 +179,15 @@ opérations ; à la validation, chacune reçoit un choix manuel, même laissée 
 repli, et n'est plus « à classer ». Les règles restent celles qu'on crée soi-même (« Toujours »
 dans la fiche, Réglages → Règles).
 
+Le **copilote** (le chat) répond à partir des données des douze derniers mois et peut, à la
+demande, proposer des modifications : sur des opérations (catégorie, ligne du budget, lissage,
+exceptionnelle, libellé, description), créer des règles et des lignes prévues. Le serveur vérifie
+chaque proposition (opération, catégorie et ligne connues, ligne de la nature de la catégorie,
+lissage de 2 à 60 mois et seulement pour une dépense, lissée ou exceptionnelle mais pas les deux)
+et renvoie les erreurs au modèle. Rien n'est appliqué sans la carte affichée sous la réponse :
+« Appliquer », puis « Annuler » remet tout comme avant ; une carte déjà appliquée l'indique. Une
+ligne prévue créée prend sa cible à partir du mois affiché pendant la demande.
+
 Une opération positive dans une catégorie de dépense est un remboursement et vient en déduction
 de cette dépense.
 

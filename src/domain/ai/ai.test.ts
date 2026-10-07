@@ -227,7 +227,17 @@ describe('blocs du copilote', () => {
     const { system, rows } = buildChatContext(all, '2026-09', TEST_SETTINGS, new Set(), '2026-09-30')
     const n = rows.findIndex((r) => r.id === 'cafe') + 1
     expect(system).toContain(`#${n} | 2026-09-10 jeu | BoursoBank | Café Dupont`)
-    expect(rows[n - 1]).toEqual({ id: 'cafe', date: '2026-09-10', label: 'Café Dupont', amount: -4689 })
+    expect(rows[n - 1]).toEqual({ id: 'cafe', date: '2026-09-10', label: 'Café Dupont', amount: -4689, categoryId: 'misc' })
+  })
+
+  it('donne au chat les identifiants des catégories, des lignes et les règles', () => {
+    const { system, catalog } = buildChatContext(all, '2026-09', TEST_SETTINGS, new Set(), '2026-09-30')
+    expect(system).toContain('outings = Restos et sorties (dépense)')
+    expect(system).toContain('salary = Salaire (revenu)')
+    expect(system).toContain('rent = Loyer (dépense prévue)')
+    expect(system).toContain('« EDF » → housing, gas')
+    expect(system).toContain('Outil proposer_modifications')
+    expect(catalog.lines.find((l) => l.id === 'rent')).toEqual({ id: 'rent', name: 'Loyer', nature: 'expense' })
   })
 
   it('compte une sélection à la place du modèle et en fait un bloc stable', () => {
