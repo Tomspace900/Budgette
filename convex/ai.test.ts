@@ -131,6 +131,22 @@ describe('classification', () => {
     expect(calls[0].body.contents[0].parts[0].text).toContain('"historique":"outings ×1"')
   })
 
+  it('redemande une fois les opérations que Gemini a oubliées', async () => {
+    const { owner } = await setup()
+    const replies = [
+      [{ ref: 'o0', category: 'outings', line: 'none', nom: 'Café Dupont', description: '' }],
+      [{ ref: 'o0', category: 'shopping', line: 'none', nom: 'Kiosque Martin', description: '' }],
+    ]
+    const calls = stubGemini(() => json(JSON.stringify(replies.shift() ?? [])))
+    const result = await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })
+    expect(calls).toHaveLength(2)
+    expect(result.suggestions.map((s) => [s.transactionId, s.categoryId])).toEqual([
+      ['cafe', 'outings'],
+      ['kiosque', 'shopping'],
+      ['retrait', 'misc'],
+    ])
+  })
+
   it("une erreur Gemini remonte lisiblement et n'écrit rien", async () => {
     const { owner } = await setup()
     stubGemini(() => new Response(JSON.stringify({ error: { message: 'quota' } }), { status: 429 }))
@@ -149,33 +165,6 @@ describe('classification', () => {
     const calls = stubGemini(() => json('[]'))
     await expect(other.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })).rejects.toThrow('Accès refusé')
     expect(calls).toEqual([])
-  })
-})
-
-describe('nommage du mois', () => {
-  it('propose libellés et descriptions des opérations classées, sans rien enregistrer, et refuse un autre compte', async () => {
-    const { owner, other } = await setup()
-    // Le retrait reste à classer : il n'est pas nommé.
-    await owner.mutation(api.annotations.assign, { txId: 'cafe', categoryId: 'outings' })
-    await owner.mutation(api.annotations.assign, { txId: 'kiosque', categoryId: 'shopping' })
-    const calls = stubGemini(() =>
-      json(JSON.stringify([
-        { ref: 'o0', nom: 'Café Dupont', description: 'café' },
-        { ref: 'o1', nom: 'Kiosque Martin', description: 'marchand de journaux' },
-      ])),
-    )
-    const result = await owner.action(api.ai.name, { month: '2026-09' })
-    expect(result.suggestions).toEqual([
-      { transactionId: 'cafe', description: 'café' },
-      { transactionId: 'kiosque', description: 'marchand de journaux' },
-    ])
-    const prompt = calls[0].body.contents[0].parts[0].text as string
-    expect(prompt).toContain('"categorie":"Restos et sorties","budget":"enveloppe Plaisir"')
-    expect(prompt).not.toContain('Retrait PARIS')
-    expect(calls[0].body.systemInstruction.parts[0].text).toContain('Tu rends lisibles')
-    const annotations = await owner.query(api.annotations.list, {})
-    expect(annotations.every((a) => a.label === undefined && a.description === undefined)).toBe(true)
-    await expect(other.action(api.ai.name, { month: '2026-09' })).rejects.toThrow('Accès refusé')
   })
 })
 

@@ -26,16 +26,21 @@ ${NAMING_RULES}`
 
 /**
  * Opérations à nommer : déjà classées (leur catégorie et leur place dans le budget aident à les
- * décrire), sans libellé choisi ni description, hors virements entre mes comptes. Celles qui
- * restent à classer le seront d'abord : le classement les nomme en même temps.
+ * décrire), sans libellé choisi ni description, hors virements entre mes comptes, et que Gemini
+ * n'a pas encore regardées (`looked`). Celles qui restent à classer le seront d'abord : le
+ * classement les nomme en même temps.
  */
-export function namingCandidates(transactions: Transaction[], month: string | undefined, settings: Settings): Transaction[] {
+export function namingCandidates(
+  transactions: Transaction[],
+  settings: Settings,
+  looked: ReadonlySet<string> = new Set(),
+): Transaction[] {
   return transactions.filter(
     (t) =>
-      (month === undefined || t.budgetMonth === month) &&
       t.flow !== 'internal' &&
       !t.customLabel &&
       !t.description &&
+      !looked.has(t.id) &&
       resolveCategory(t, settings).source !== 'default',
   )
 }
@@ -76,8 +81,12 @@ export function buildNamingPrompt(candidates: Transaction[], settings: Settings,
   return `Opérations à nommer :\n${JSON.stringify(rows)}`
 }
 
-/** Lit la réponse de Gemini : une proposition par opération pour laquelle il apporte quelque chose. */
-export function parseNaming(raw: unknown, candidates: Transaction[]): NamingSuggestion[] {
+/**
+ * Lit la réponse de Gemini : une proposition par opération pour laquelle il apporte quelque chose,
+ * et toutes celles auxquelles il a répondu, même sans rien changer. Une opération oubliée n'est
+ * pas regardée : elle sera redemandée.
+ */
+export function parseNaming(raw: unknown, candidates: Transaction[]): { suggestions: NamingSuggestion[]; answered: string[] } {
   const seen = new Set<number>()
   const found: NamingSuggestion[] = []
   for (const item of Array.isArray(raw) ? (raw as { ref?: string; nom?: string; description?: string }[]) : []) {
@@ -88,5 +97,5 @@ export function parseNaming(raw: unknown, candidates: Transaction[]): NamingSugg
     const naming = readNaming(item, t)
     if (naming.label || naming.description) found.push({ transactionId: t.id, ...naming })
   }
-  return found
+  return { suggestions: found, answered: [...seen].map((i) => candidates[i].id) }
 }

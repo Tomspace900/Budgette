@@ -1,4 +1,4 @@
-import { useAction } from 'convex/react'
+import { useAction, useMutation } from 'convex/react'
 import { CalendarDays, Check, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
@@ -61,6 +61,7 @@ export function Classifier({
   const settings = useSettings()
   const ai = useAi()
   const classify = useAction(api.ai.classify)
+  const requestNaming = useMutation(api.naming.request)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -139,13 +140,18 @@ export function Classifier({
         state().addCategory(s.newCategory!)
       state().assign(s.transactionId, categoryId, { fromAi: changes(s) })
       if (s.plannedId && s.plannedId !== currentOf(s).plannedId) state().linkPlanned(s.transactionId, s.plannedId)
-      if (s.label || s.description) {
-        useLedger.getState().name(s.transactionId, {
-          ...(s.label ? { label: s.label } : {}),
-          ...(s.description ? { description: s.description } : {}),
-        })
-      }
     }
+    // Gemini a regardé chaque opération : ses noms s'enregistrent, et elle ne lui sera plus soumise
+    // pour être nommée. Le reste du classé (par les règles, à la main) se nomme en arrière-plan.
+    useLedger.getState().nameMany(
+      suggestions.map((s) => ({
+        txId: s.transactionId,
+        named: true,
+        ...(s.label ? { label: s.label } : {}),
+        ...(s.description ? { description: s.description } : {}),
+      })),
+    )
+    requestNaming().catch(() => {})
     ai.setSuggestions([])
     haptic('success')
     toast(

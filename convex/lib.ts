@@ -11,6 +11,11 @@ export async function ownerId(ctx: QueryCtx | MutationCtx): Promise<Id<'users'> 
   return first?._id === userId ? userId : null
 }
 
+/** Le propriétaire, pour une tâche de fond qui tourne sans utilisateur connecté. */
+export async function firstUserId(ctx: QueryCtx | MutationCtx): Promise<Id<'users'> | null> {
+  return (await ctx.db.query('users').order('asc').first())?._id ?? null
+}
+
 /** À appeler en tête de chaque fonction qui lit ou écrit des données. */
 export async function requireOwner(ctx: QueryCtx | MutationCtx): Promise<Id<'users'>> {
   const userId = await ownerId(ctx)

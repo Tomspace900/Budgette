@@ -161,6 +161,8 @@ export default defineSchema({
     label: v.optional(v.string()),
     /** Ce qu'est l'opération, en quelques mots. */
     description: v.optional(v.string()),
+    /** Gemini a déjà proposé un libellé pour l'opération, qu'il l'ait changé ou non. */
+    named: v.optional(v.boolean()),
   }).index('by_user_txId', ['userId', 'txId']),
 
   imports: defineTable({

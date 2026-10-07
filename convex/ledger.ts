@@ -4,6 +4,7 @@ import { type MutationCtx, mutation, query } from './_generated/server'
 import { reconciledTransactions, upsertTransactions } from './flows'
 import { requireOwner } from './lib'
 import { bank, transactionFields } from './schema'
+import { scheduleNaming } from './naming'
 
 const { txId: _txId, ...transactionInput } = transactionFields
 /** Opération telle que le navigateur la produit : `id` côté domaine, `txId` en base. */
@@ -75,6 +76,8 @@ export const importFile = mutation({
       added,
       duplicates: incoming.length - added,
     })
+    // Les opérations que les règles classent d'emblée sont nommées en arrière-plan.
+    if (added > 0) await scheduleNaming(ctx)
     return { added, duplicates: incoming.length - added }
   },
 })

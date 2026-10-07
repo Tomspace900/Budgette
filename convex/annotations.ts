@@ -1,11 +1,14 @@
 import { v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
-import { type MutationCtx, mutation, query } from './_generated/server'
+import { internalMutation, type MutationCtx, mutation, query } from './_generated/server'
 import { DESCRIPTION_MAX, LABEL_MAX } from '../src/domain/labels'
 import { requireOwner } from './lib'
 
 type Patch = Partial<
-  Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'smoothMonths' | 'aiAccepted' | 'label' | 'description'>
+  Pick<
+    Doc<'annotations'>,
+    'assignment' | 'planned' | 'exceptional' | 'smoothMonths' | 'aiAccepted' | 'label' | 'description' | 'named'
+  >
 >
 
 /**
@@ -78,6 +81,8 @@ const naming = {
   txId: v.string(),
   label: v.optional(v.union(v.string(), v.null())),
   description: v.optional(v.union(v.string(), v.null())),
+  /** Gemini a regardé l'opération : elle ne lui sera plus soumise. */
+  named: v.optional(v.boolean()),
 }
 
 export const name = mutation({
@@ -104,14 +109,45 @@ export const nameMany = mutation({
 async function rename(
   ctx: MutationCtx,
   userId: Id<'users'>,
-  { txId, label, description }: { txId: string; label?: string | null; description?: string | null },
+  { txId, label, description, named }: { txId: string; label?: string | null; description?: string | null; named?: boolean },
 ): Promise<void> {
   const clean = (text: string | null, max: number) => text?.replace(/\s+/g, ' ').trim().slice(0, max) || undefined
   await patch(ctx, userId, txId, {
     ...(label !== undefined ? { label: clean(label, LABEL_MAX) } : {}),
     ...(description !== undefined ? { description: clean(description, DESCRIPTION_MAX) } : {}),
+    ...(named !== undefined ? { named: named || undefined } : {}),
   })
 }
+
+/**
+ * Propositions du nommage de fond : chaque opération regardée est marquée, et reçoit le libellé
+ * et la description proposés, sauf ceux posés entre-temps à la main.
+ */
+export const applyNaming = internalMutation({
+  args: {
+    userId: v.id('users'),
+    looked: v.array(v.string()),
+    items: v.array(v.object({ txId: v.string(), label: v.optional(v.string()), description: v.optional(v.string()) })),
+  },
+  returns: v.null(),
+  handler: async (ctx, { userId, looked, items }) => {
+    const proposals = new Map(items.map((i) => [i.txId, i]))
+    for (const txId of looked) {
+      const doc = await ctx.db
+        .query('annotations')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId))
+        .unique()
+      const proposal = proposals.get(txId)
+      await rename(ctx, userId, {
+        txId,
+        named: true,
+        ...(proposal?.label && !doc?.label ? { label: proposal.label } : {}),
+        ...(proposal?.description && !doc?.description ? { description: proposal.description } : {}),
+      })
+    }
+    return null
+  },
+})
 
 /** Exceptionnelle : sort du budget et de la marge ; exclusive du lissage. */
 export const setExceptional = mutation({
@@ -179,7 +215,8 @@ async function write(ctx: MutationCtx, doc: Doc<'annotations'>, change: Patch): 
     next.smoothMonths === undefined &&
     !next.aiAccepted &&
     !next.label &&
-    !next.description
+    !next.description &&
+    !next.named
   if (empty) await ctx.db.delete(doc._id)
   else await ctx.db.patch(doc._id, change)
 }
