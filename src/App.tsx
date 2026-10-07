@@ -1,10 +1,12 @@
 import {
+  Download,
   FileUp,
   LayoutDashboard,
   List,
   PenLine,
   Receipt,
   type LucideIcon,
+  Save,
   Search,
   SlidersHorizontal,
   TrendingUp,
@@ -19,7 +21,7 @@ import { Toaster } from '@/components/Toaster'
 import { TransactionSheet } from '@/components/TransactionSheet'
 import { AppLogo } from '@/components/AppLogo'
 import { Button } from '@/components/ui/button'
-import { shiftMonth } from '@/domain/budgetMonth'
+import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { monthsOf } from '@/domain/months'
 import { searchTransactions } from '@/domain/search'
@@ -31,6 +33,7 @@ import { SavingsView } from '@/features/savings/SavingsView'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { TransactionsView } from '@/features/transactions/TransactionsView'
 import { isDemo } from '@/lib/convex'
+import { exportTransactionsCsv, saveBackup } from '@/lib/dataActions'
 import { haptic } from '@/lib/haptics'
 import { animateEnter, type Step, useSwipeTabs } from '@/lib/swipeTabs'
 import { navigation, type View } from '@/lib/useBackToClose'
@@ -232,9 +235,17 @@ export default function App() {
     ]
   }
 
-  // Les commandes se limitent à ce qui ne se fait pas ailleurs en un geste.
-  const commands: Command[] =
-    geminiAvailable && !empty
+  // Les commandes : ce qu'on lance souvent (import, exports, nommage), sans la navigation.
+  const commands: Command[] = [
+    { id: 'import', label: 'Importer des relevés CSV', keywords: 'fichier bourso trade republic caisse epargne', shortcut: 'I', icon: FileUp, run: () => filePicker.current?.click() },
+    ...(empty
+      ? []
+      : [
+          { id: 'csv-month', label: `Exporter les opérations de ${formatMonth(month).toLowerCase()} en CSV`, keywords: 'tableur excel', icon: Download, run: () => exportTransactionsCsv(month) },
+          { id: 'csv-all', label: 'Exporter toutes les opérations en CSV', keywords: 'tableur excel', icon: Download, run: () => exportTransactionsCsv() },
+          { id: 'backup', label: 'Enregistrer une sauvegarde complète', keywords: 'json backup', icon: Save, run: saveBackup },
+        ]),
+    ...(geminiAvailable && !empty
       ? [
           {
             id: 'name',
@@ -248,7 +259,8 @@ export default function App() {
                 .catch(() => toast("Le nommage n'a pas pu être lancé", { tone: 'error' })),
           },
         ]
-      : []
+      : []),
+  ]
 
   return (
     <div ref={rootRef} className="min-h-dvh md:flex">
