@@ -23,10 +23,17 @@ codée.
   ou une opération mal classée. Possible seulement avec un solde connu en début et en fin de
   période pour chaque compte.
 
+## IA : le chat plutôt que des boutons
+
+Décision : plus de nouveaux boutons ni d'écrans IA. Deux traitements en masse et routiniers
+restent des boutons, le classement des opérations à classer (après import) et « Nommer » le
+mois : une réponse au format strict, par lots, est plus fiable, moins chère et plus lisible en
+liste qu'une conversation. Tout le reste passe par le chat.
+
 ## Suite : autres améliorations IA
 
-- **Analyse du mois en cours** : un bouton sur l'Aperçu qui ouvre le chat sur une analyse du
-  mois (où en est la marge, ce qui dérape, ce qui reste à classer ou à lisser).
+- **Analyse du mois en cours** : une question au chat (où en est la marge, ce qui dérape, ce qui
+  reste à classer ou à lisser), au plus un raccourci qui ouvre le chat sur elle.
 - **Reclasser un libellé d'un coup** : depuis la fiche, reclasser toutes les opérations au même
   libellé, puisque Gemini ne crée pas de règle. Seulement si le besoin apparaît.
 - **Chat mieux informé** : lui envoyer davantage de contexte, par exemple les règles et leur

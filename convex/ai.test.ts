@@ -202,6 +202,27 @@ describe('copilote', () => {
     expect((await t.run((ctx) => ctx.db.query('messages').collect())).map((m) => m.archived)).toEqual([true, true])
   })
 
+  it('propose des modifications vérifiées en carte, sans rien appliquer', async () => {
+    const { owner } = await setup()
+    const parts = (list: unknown[]) => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: list } }] })}\r\n\r\n`)
+    const replies = [
+      parts([{ functionCall: { name: 'proposer_modifications', args: { titre: 'Café en sorties', operations: [{ numero: 1, categorie: 'outings', libelle: 'Café Dupont' }, { numero: 7, categorie: 'outings' }] } } }]),
+      parts([{ text: "C'est prêt, applique la carte." }]),
+    ]
+    const calls = stubGemini(() => replies.shift()!)
+    const response = await owner.fetch('/api/chat', ask({ question: 'Mets le café en sorties', month: '2026-09', today: '2026-09-30' }))
+    const text = await response.text()
+    expect(text).toContain("C'est prêt, applique la carte.")
+    expect(text).toContain('```modifications Café en sorties\n{"month":"2026-09","operations":[{"ref":')
+    expect(text).toContain('"categoryId":"outings","label":"Café Dupont"}')
+    // Le modèle reçoit le résultat de la vérification, erreurs comprises.
+    const toolResponse = calls[1].body.contents.at(-1).parts[0].functionResponse.response.resultat
+    expect(toolResponse).toMatchObject({ pret: 1, erreurs: ['Opération #7 inconnue.'] })
+    expect(calls[0].body.tools[0].functionDeclarations.map((d: { name: string }) => d.name)).toEqual(['selectionner_operations', 'proposer_modifications'])
+    // Rien n'est appliqué par le serveur.
+    expect(await owner.query(api.annotations.list, {})).toEqual([])
+  })
+
   it('refuse un visiteur, un autre compte et une demande mal formée', async () => {
     const { t, owner, other } = await setup()
     const calls = stubGemini(() => sse('x'))

@@ -1,18 +1,24 @@
 import { ChevronDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { TransactionRow } from '@/components/TransactionRow'
+import { parseChanges } from '@/domain/ai/changes'
 import { type ChartSpec, indexByRef, parseChart, parseRefs } from '@/domain/ai/refs'
+import { Changes } from './Changes'
 import { formatEur } from '@/domain/money'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { AiLoader } from './AiLoader'
 import type { FenceRenderer } from './Markdown'
 
-/** Blocs spéciaux du copilote : opérations citées et graphiques. */
+/** Blocs spéciaux du copilote : opérations citées, modifications proposées et graphiques. */
 export const renderBlock: FenceRenderer = (lang, body, closed, info) => {
-  if (lang !== 'operations' && lang !== 'chart') return null
+  if (lang !== 'operations' && lang !== 'chart' && lang !== 'modifications') return null
   if (!closed) return <Placeholder />
   if (lang === 'operations') return <Operations refs={parseRefs(body)} title={info} />
+  if (lang === 'modifications') {
+    const changes = parseChanges(body, info)
+    return changes ? <Changes changes={changes} /> : <p className="text-xs text-muted-foreground">Modifications illisibles.</p>
+  }
   const spec = parseChart(body)
   return spec ? <Chart spec={spec} /> : <p className="text-xs text-muted-foreground">Graphique illisible.</p>
 }

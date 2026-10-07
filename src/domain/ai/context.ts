@@ -2,14 +2,17 @@ import { accountOf } from '../accounts'
 import { computeBase, computeMonth } from '../budget'
 import { formatMonth, shiftMonth } from '../budgetMonth'
 import { shownLabel } from '../labels'
-import { natureOf, plannedPoste, resolveCategory, type Settings } from '../settings'
+import { type CategoryNature, natureOf, plannedPoste, resolveCategory, ruleCondition, type Settings } from '../settings'
 import type { Transaction } from '../types'
-import type { SelectionRow } from './selection'
+import { type Catalog, catalogOf, type ChangeRow } from './changes'
 
 const euros = (cents: number) => (cents / 100).toFixed(2)
 
 /** Mois d'historique fournis au copilote, mois analysé compris. */
 export const HISTORY_MONTHS = 12
+
+const NATURE_NAME: Record<CategoryNature, string> = { expense: 'dépense', income: 'revenu', savings: 'épargne', internal: 'virement interne' }
+const LINE_KIND: Partial<Record<CategoryNature, string>> = { expense: 'dépense prévue', income: 'revenu prévu', savings: "objectif d'épargne" }
 
 const WEEKDAYS = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam']
 const weekday = (date: string) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]
@@ -36,6 +39,12 @@ Outil selectionner_operations :
 - Relis les libellés qu'il renvoie ; si une opération n'a rien à faire là ou s'il en manque, rappelle-le avec la liste corrigée.
 - afficher = true quand l'utilisateur voudra voir le détail (une question sur un type de dépense, un marchand) ; false pour un calcul intermédiaire ou une comparaison. La liste affichée par l'appli suffit : n'énumère pas les opérations dans ton texte.
 
+Outil proposer_modifications :
+- Appelle-le seulement quand l'utilisateur demande de changer quelque chose : classer, rattacher à une ligne, lisser, rendre exceptionnelle (ou l'inverse), renommer, décrire, créer une règle (« toujours classer… ») ou une ligne prévue. Jamais de toi-même : propose d'abord en une phrase, et attends qu'il le demande.
+- Désigne les opérations par leur numéro #, les catégories et les lignes par leurs identifiants (section « Identifiants »). Une seule entrée par opération, avec tous ses changements. Pour une ligne prévue à créer, mets-la dans nouvelles_lignes et vise-la par son nom.
+- Une demande sur « tous les X » couvre toutes les opérations concernées de la période : parcours-la en entier. Pour les suivantes, propose aussi une règle si l'utilisateur dit « toujours ».
+- Lis le retour : s'il y a des erreurs, rappelle l'outil avec la proposition complète corrigée. Puis réponds en une phrase ce qui est prêt ; c'est l'utilisateur qui applique la carte affichée par l'appli : ne dis jamais que c'est fait.
+
 Forme de la réponse :
 - Commence par la réponse, chiffrée. En général 1 à 3 phrases ; des puces seulement s'il y a au moins trois points distincts à donner. Pas de préambule, pas de récapitulatif, pas de question de relance systématique.
 - Une touche d'humour au plus, un emoji au plus. Bienveillant, jamais moralisateur.
@@ -45,7 +54,7 @@ Forme de la réponse :
 {"type":"bar","title":"Dépenses par mois","data":[{"label":"juil.","value":812.4},{"label":"août","value":954}]}
 \`\`\`
   "bar" compare des montants, "pie" montre les parts d'un total (six au plus).
-- Les blocs \`\`\`operations de l'historique sont ajoutés par l'appli : ne les écris jamais toi-même.
+- Les blocs \`\`\`operations et \`\`\`modifications de l'historique sont ajoutés par l'appli : ne les écris jamais toi-même.
 </consignes>
 
 <exemples>
@@ -58,6 +67,9 @@ Réponse (après l'outil, afficher = true, sans graphique) : **163,50 €** en b
 Question : « Je dépense plus en restos qu'en courses ? »
 Réponse (totaux déjà fournis, sans outil) : Oui : **286 €** de restos contre **241 €** de courses ce mois-ci. Le mois dernier c'était l'inverse.
 
+Question : « Lisse l'ordi de septembre sur 3 ans. »
+Réponse (après l'outil proposer_modifications, opération lissée sur 36 mois) : C'est prêt : l'ordinateur à **1 499 €** passera à **41,64 €** par mois pendant 3 ans. Applique la carte quand tu veux.
+
 Question : « Fais-moi un graphique de mes dépenses par catégorie. »
 Réponse : une phrase qui donne le total et la catégorie principale, puis un bloc chart "pie".
 </exemples>`
@@ -65,7 +77,9 @@ Réponse : une phrase qui donne le total et la catégorie principale, puis un bl
 export interface ChatContext {
   system: string
   /** Opérations numérotées du contexte : la n-ième porte le numéro #n. */
-  rows: SelectionRow[]
+  rows: ChangeRow[]
+  /** Catégories et lignes du budget, pour vérifier les modifications proposées. */
+  catalog: Catalog
 }
 
 /** État financier du mois et historique des derniers mois, fournis au copilote comme contexte. */
@@ -77,7 +91,7 @@ export function buildChatContext(
   today: string,
 ): ChatContext {
   const { data, rows } = budgetData(transactions, month, settings, exceptionalIds, today)
-  return { system: `${ROLE}\n\n${data}\n\n${RULES}`, rows }
+  return { system: `${ROLE}\n\n${data}\n\n${RULES}`, rows, catalog: catalogOf(settings) }
 }
 
 /** Bloc <donnees> du copilote : fonctionnement du budget, état du mois et opérations numérotées des derniers mois. */
@@ -87,7 +101,7 @@ function budgetData(
   settings: Settings,
   exceptionalIds: ReadonlySet<string>,
   today: string,
-): { data: string; rows: SelectionRow[] } {
+): { data: string; rows: ChangeRow[] } {
   const b = computeMonth(transactions, month, settings, exceptionalIds)
   const names = new Map(settings.categories.map((c) => [c.id, c.name]))
   const categoryOf = (t: Transaction) => {
@@ -108,9 +122,9 @@ function budgetData(
   const hintsOf = (t: Transaction) =>
     [t.description, t.mcc && `mcc ${t.mcc}`, t.bankCategory, t.note && t.note !== t.label ? t.note : ''].filter(Boolean).join(' · ')
   // Chaque opération reçoit un numéro, facile à recopier sans erreur pour l'outil de sélection.
-  const rows: SelectionRow[] = []
+  const rows: ChangeRow[] = []
   const row = (t: Transaction) =>
-    [`#${rows.push({ id: t.id, date: t.date, label: shownLabel(t), amount: t.amount })}`, `${t.date} ${weekday(t.date)}`, accountOf(t.account, settings.accounts).name, shownLabel(t), euros(t.amount), categoryOf(t), hintsOf(t)]
+    [`#${rows.push({ id: t.id, date: t.date, label: shownLabel(t), amount: t.amount, categoryId: resolveCategory(t, settings).categoryId })}`, `${t.date} ${weekday(t.date)}`, accountOf(t.account, settings.accounts).name, shownLabel(t), euros(t.amount), categoryOf(t), hintsOf(t)]
       .join(' | ')
       .replace(/( \| )+$/, '')
 
@@ -132,6 +146,12 @@ Dépenses par catégorie : ${totals || 'aucune'}
 ${inMonth.map(row).join('\n')}`
   })
 
+  const catalog = catalogOf(settings)
+  const rules = settings.rules.map((r) => {
+    const amount = r.amount !== undefined ? ` (${euros(r.amount)})` : ''
+    const line = plannedPoste(r.plannedId, settings)
+    return `${ruleCondition(r, settings.accounts)}${amount} → ${r.categoryId}${line ? `, ${line.id}` : ''}`
+  })
   const data = `<donnees>
 Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Les revenus (les revenus prévus, comme le salaire, et tous les autres) financent les dépenses prévues (loyer, abonnements…, rattachées par des règles), le budget quotidien (toutes les dépenses ni prévues ni exceptionnelles, réparties en enveloppes selon leur catégorie, par exemple l'essentiel et le plaisir) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame, tout revenu l'augmente. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Chaque paiement d'une dépense prévue annuelle se lisse de lui-même sur les douze mois qui commencent au sien. Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
 
@@ -157,6 +177,12 @@ ${b.envelope.parts.map((p) => `- ${p.name} : ${euros(p.actual)} / ${euros(p.targ
 Marge : reste ${euros(b.cushion.left)} pour ${euros(b.cushion.target)} prévus. Exceptionnelles du mois (hors budget) : ${euros(b.exceptional.total)} ; parts du mois des dépenses lissées, déjà comptées : ${euros(b.smoothed.total)}.
 Épargne réelle du mois : ${euros(b.realSavings.net)} (revenus prévus ${euros(b.realSavings.expectedIncome)}, autres revenus ${euros(b.realSavings.otherIncome.total)}, dépenses ${euros(b.realSavings.spent)})${b.realSavings.year ? ` ; depuis janvier : ${euros(b.realSavings.year.net)}, dont ${euros(b.realSavings.year.exceptional.total)} d'exceptionnelles` : ''}.
 Matelas d'urgence sanctuarisé sur les livrets : ${euros(settings.livretFloor)}.
+
+## Identifiants pour proposer_modifications
+
+Catégories : ${catalog.categories.map((c) => `${c.id} = ${c.name} (${NATURE_NAME[c.nature]})`).join(' ; ')}
+Lignes du budget : ${catalog.lines.map((l) => `${l.id} = ${l.name} (${LINE_KIND[l.nature]})`).join(' ; ') || 'aucune'}
+Règles de classement : ${rules.join(' ; ') || 'aucune'}
 
 ## Opérations des ${HISTORY_MONTHS} derniers mois, du plus récent au plus ancien
 

@@ -1,4 +1,5 @@
 import { v } from 'convex/values'
+import { CHANGES_TOOL, type ChangeSet, changesBlock, summarizeChanges, validateChanges } from '../src/domain/ai/changes'
 import type { ChatContext } from '../src/domain/ai/context'
 import { type ChatMessage, streamChat, type ToolCall } from '../src/domain/ai/gemini'
 import { type Selection, SELECTION_TOOL, selectionBlock, summarizeSelection } from '../src/domain/ai/selection'
@@ -85,7 +86,7 @@ export const ask = httpAction(async (ctx, request) => {
 
     const context: ChatContext | null = await ctx.runQuery(internal.ai.chatContext, { month, today })
     if (context === null) return fail(403, 'Accès refusé.')
-    const { system, rows } = context
+    const { system, rows, catalog } = context
     let key: string
     try {
       key = apiKey()
@@ -108,7 +109,19 @@ export const ask = httpAction(async (ctx, request) => {
       // Sélections faites par le modèle. Une correction (même titre, ou en grande partie les mêmes
       // opérations) remplace la sélection d'avant : seule la version finale s'affiche.
       const selections = new Map<string, Selection>()
+      // Propositions de modifications : une nouvelle version (même titre, ou des opérations en commun)
+      // remplace la précédente.
+      const proposals = new Map<string, ChangeSet>()
       const onToolCall = ({ name, args }: ToolCall) => {
+        if (name === CHANGES_TOOL.name) {
+          const { changes, errors } = validateChanges(args, rows, catalog, month)
+          const refs = new Set(changes.operations.map((o) => o.ref))
+          for (const [key, previous] of proposals) {
+            if (key === changes.title || previous.operations.some((o) => refs.has(o.ref))) proposals.delete(key)
+          }
+          if (changes.operations.length + changes.rules.length + changes.lines.length > 0) proposals.set(changes.title, changes)
+          return summarizeChanges(changes, errors)
+        }
         if (name !== SELECTION_TOOL.name) return { erreur: `Outil inconnu : ${name}` }
         const title = typeof args.titre === 'string' && args.titre.trim() ? args.titre.trim() : 'Sélection'
         const numbers = [...new Set((Array.isArray(args.numeros) ? args.numeros : []).map(Number))]
@@ -123,7 +136,7 @@ export const ask = httpAction(async (ctx, request) => {
         return summarizeSelection(selection, unknown)
       }
       const stream = (model: string) =>
-        streamChat({ apiKey: key, model, thinking: chatThinking() }, { system, messages, tools: [SELECTION_TOOL], onToolCall }, emit)
+        streamChat({ apiKey: key, model, thinking: chatThinking() }, { system, messages, tools: [SELECTION_TOOL, CHANGES_TOOL], onToolCall }, emit)
       try {
         try {
           await stream(chat)
@@ -133,6 +146,8 @@ export const ask = httpAction(async (ctx, request) => {
         }
         // Les opérations retenues s'affichent sous la réponse, d'après les données et non le modèle.
         for (const selection of selections.values()) if (selection.shown && selection.rows.length) emit(selectionBlock(selection))
+        // Les modifications proposées s'affichent en carte, appliquée par l'utilisateur.
+        for (const changes of proposals.values()) emit(changesBlock(changes))
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await writer.write(encoder.encode(answer ? `\n\n[${message}]` : message))
