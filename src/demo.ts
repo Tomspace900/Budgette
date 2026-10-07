@@ -12,6 +12,13 @@ import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/
 
 const DEMO_OWNER_NAMES = ['Camille Dupont']
 
+/** Base vierge, sans réglages ni relevés : le démarrage s'affiche. */
+export function loadBlank(): void {
+  receiveRemoteSettings(null)
+  useLedger.setState({ loaded: true })
+  Object.assign(window, { budgetteDemo: { useAi, useLedger, useSettings } })
+}
+
 export function loadDemo(): void {
   const files = [
     ...[BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv)),

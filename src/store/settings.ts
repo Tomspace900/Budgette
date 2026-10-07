@@ -27,6 +27,8 @@ import { toastUndo } from './toast'
 import { api } from '../../convex/_generated/api'
 
 interface SettingsState extends Settings {
+  /** Des réglages sont enregistrés sur le serveur ; une base vierge n'en a pas avant le démarrage. */
+  saved: boolean
   /** Classe une opération à la main ; `null` rend la main aux règles. */
   assign: (transactionId: string, categoryId: string | null, options?: { fromAi?: boolean }) => void
   /**
@@ -98,6 +100,7 @@ const withChoice = (choices: Record<string, string>, txId: string, id: string | 
 
 export const useSettings = create<SettingsState>()((set) => ({
       ...DEFAULT_SETTINGS,
+      saved: false,
 
       // Les classements manuels vivent dans Convex : affichage immédiat, puis écriture serveur.
       assign: (transactionId, categoryId, options) => {
@@ -367,7 +370,7 @@ function applyLatestRemote(): void {
   const remote = latestRemote ?? syncedPart(DEFAULT_SETTINGS)
   const next = cleaned(remote)
   applyingRemote = true
-  useSettings.setState(next)
+  useSettings.setState({ ...next, saved: latestRemote !== null })
   applyingRemote = false
   // Des réglages enregistrés remis au propre sont réenregistrés tels quels, une fois.
   if (latestRemote && next !== remote) schedulePush()
@@ -377,6 +380,19 @@ function applyLatestRemote(): void {
 export function receiveRemoteSettings(remote: SavedSettings | null): void {
   latestRemote = remote
   if (pushTimer === undefined && !pushing) applyLatestRemote()
+}
+
+/**
+ * Enregistre les réglages d'un démarrage, tout de suite et en entier. Lève une erreur si le
+ * serveur les refuse : rien n'est alors changé.
+ */
+export async function completeOnboarding(settings: StoredSettings): Promise<void> {
+  clearTimeout(pushTimer)
+  pushTimer = undefined
+  const clean = JSON.parse(JSON.stringify(settings)) as SyncedSettings
+  await mutate(api.settings.save, { settings: clean })
+  latestRemote = clean
+  if (!pushing) applyLatestRemote()
 }
 
 async function push(): Promise<void> {
