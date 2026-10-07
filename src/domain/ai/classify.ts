@@ -68,6 +68,10 @@ export const CLASSIFY_SCHEMA = {
 const NONE = 'none'
 const NEW = 'new'
 
+/** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
+export const NAMING_RULES = `"nom" : le libellé lisible de l'opération, tel qu'on le dirait : le nom du commerce ou du tiers, avec ses majuscules usuelles, sans préfixe ni bruit bancaire (CB, PRLV, VIR, numéros, références, dates, villes, intermédiaire de paiement quand le commerce réel est connu). « PAYPAL *STEAMGAMES » → « Steam », « CARREFOURMARKET » → « Carrefour Market », « LE BRIXTON » → « Le Brixton », « VIR INST M MARTIN LEA » → « Léa Martin ». Reprends le libellé tel quel s'il est déjà lisible ; laisse vide si tu ne reconnais rien.
+"description" : une phrase courte et précise qui dit ce qu'est le commerce ou le tiers et ce qu'il vend, sans répéter le nom : « enseigne de supermarchés de proximité », « salle d'escalade », « terminal de paiement SumUp d'un petit commerce, ici un café », « opérateur de trottinettes en libre-service », « virement d'un particulier, part d'un repas remboursée ». Vide si tu ne reconnais rien.`
+
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {
   return `Tu classes une à une les opérations bancaires françaises d'un particulier dans les catégories de son budget.
@@ -83,8 +87,7 @@ ${
 }
 Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opération, renvoie "${NONE}". Ne devine pas.
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
-"nom" : le libellé lisible de l'opération, tel qu'on le dirait : le nom du commerce ou du tiers, avec ses majuscules usuelles, sans préfixe ni bruit bancaire (CB, PRLV, VIR, numéros, références, dates, villes, intermédiaire de paiement quand le commerce réel est connu). « PAYPAL *STEAMGAMES » → « Steam », « CARREFOURMARKET » → « Carrefour Market », « LE BRIXTON » → « Le Brixton », « VIR INST M MARTIN LEA » → « Léa Martin ». Reprends le libellé tel quel s'il est déjà lisible ; laisse vide si tu ne reconnais rien.
-"description" : une phrase courte et précise qui dit ce qu'est le commerce ou le tiers et ce qu'il vend, sans répéter le nom : « enseigne de supermarchés de proximité », « salle d'escalade », « terminal de paiement SumUp d'un petit commerce, ici un café », « opérateur de trottinettes en libre-service », « virement d'un particulier, part d'un repas remboursée ». Vide si tu ne reconnais rien.
+${NAMING_RULES}
 "reason" : seulement si tu réponds "${NONE}" : ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
 }
 
@@ -190,6 +193,19 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
 }
 
 /**
+ * Libellé lisible et description lus dans une réponse de Gemini : un libellé identique à celui du
+ * relevé n'en est pas un, et ceux déjà posés sur l'opération (à la main) ne sont pas remplacés.
+ */
+export function readNaming(item: { nom?: string; description?: string }, t: Transaction): { label?: string; description?: string } {
+  const label = String(item.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX)
+  const description = String(item.description ?? '').replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MAX)
+  return {
+    ...(label && label !== t.label && !t.customLabel ? { label } : {}),
+    ...(description && !t.description ? { description } : {}),
+  }
+}
+
+/**
  * Lit la réponse de Gemini et rend un avis par opération envoyée, dans le même ordre.
  * Une réponse inexploitable (référence inconnue, catégorie inexistante, création non autorisée)
  * laisse l'opération dans sa catégorie actuelle ; une ligne du budget d'une autre nature que la
@@ -213,14 +229,8 @@ export function parseClassification(
     const item = answers.get(i)
     if (!item) return { transactionId: t.id, categoryId: current, reason: "Gemini n'a pas répondu pour cette opération." }
     const reason = String(item.reason ?? '').trim()
-    const label = String(item.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX)
-    const description = String(item.description ?? '').replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MAX)
-    // Le libellé et la description valent même quand la catégorie reste en place ; ceux déjà
-    // posés sur l'opération ne sont pas remplacés.
-    const naming = {
-      ...(label && label !== t.label && !t.customLabel ? { label } : {}),
-      ...(description && !t.description ? { description } : {}),
-    }
+    // Le libellé et la description valent même quand la catégorie reste en place.
+    const naming = readNaming(item, t)
     const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, ...naming, reason })
 
     let target: { categoryId: string } | { categoryId: null; newCategory: string }

@@ -152,38 +152,25 @@ describe('classification', () => {
   })
 })
 
-describe('revue du mois', () => {
-  it("sans point à revoir, ne dérange pas Gemini", async () => {
-    const { owner } = await setup()
-    const calls = stubGemini(() => json('[]'))
-    expect(await owner.action(api.ai.review, { month: '2026-09', today: '2026-09-30' })).toEqual({ proposals: [] })
-    expect(calls).toEqual([])
-  })
-
-  it('soumet les points repérés avec les données du budget et rend une proposition par point', async () => {
-    const { owner } = await setup()
-    await owner.mutation(api.ledger.importFile, {
-      fileName: 'export2.csv',
-      bank: 'boursobank',
-      accounts: ['bourso'],
-      from: '2026-09-01',
-      to: '2026-09-30',
-      closingBalances: [],
-      transactions: [tx('ordi', { label: 'FNAC ORDINATEUR', rawLabel: 'CB FNAC ORDINATEUR', amount: -150000 })],
-    })
-    const calls = stubGemini(() => json(JSON.stringify([{ ref: 'p0', decision: 'lisser', mois: 36, raison: 'Ordinateur portable' }])))
-    const result = await owner.action(api.ai.review, { month: '2026-09', today: '2026-09-30' })
-    expect(result.proposals).toEqual([{ key: 'large:ordi', decision: 'smooth', months: 36, reason: 'Ordinateur portable' }])
-    expect(calls).toHaveLength(1)
-    const prompt = calls[0].body.contents[0].parts[0].text as string
-    expect(prompt).toContain('<donnees>')
-    expect(prompt).toContain('"ref":"p0","type":"grosse dépense","libelle":"FNAC ORDINATEUR"')
-    expect(calls[0].body.systemInstruction.parts[0].text).toContain('Tu relis le budget d')
-  })
-
-  it('refuse un autre compte', async () => {
-    const { other } = await setup()
-    await expect(other.action(api.ai.review, { month: '2026-09', today: '2026-09-30' })).rejects.toThrow('Accès refusé')
+describe('nommage du mois', () => {
+  it('propose libellés et descriptions sans rien enregistrer, et refuse un autre compte', async () => {
+    const { owner, other } = await setup()
+    const calls = stubGemini(() =>
+      json(JSON.stringify([
+        { ref: 'o0', nom: 'Café Dupont', description: 'café de quartier' },
+        { ref: 'o1', nom: 'Kiosque Martin', description: 'marchand de journaux' },
+        { ref: 'o2', nom: 'Retrait', description: "retrait d'espèces" },
+      ])),
+    )
+    const result = await owner.action(api.ai.name, { month: '2026-09' })
+    expect(result.suggestions).toEqual([
+      { transactionId: 'cafe', description: 'café de quartier' },
+      { transactionId: 'kiosque', description: 'marchand de journaux' },
+      { transactionId: 'retrait', label: 'Retrait', description: "retrait d'espèces" },
+    ])
+    expect(calls[0].body.systemInstruction.parts[0].text).toContain('Tu rends lisibles')
+    expect(await owner.query(api.annotations.list, {})).toEqual([])
+    await expect(other.action(api.ai.name, { month: '2026-09' })).rejects.toThrow('Accès refusé')
   })
 })
 

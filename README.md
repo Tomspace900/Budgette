@@ -127,7 +127,9 @@ Catégorie d'une opération, dans l'ordre :
 Une opération a deux libellés : le **libellé brut** de la banque et le **libellé du relevé**,
 nettoyé à l'import (« CB SNCF CONNECT 04/10 » devient « SNCF CONNECT »). Il n'y a pas d'autre
 notion de marchand. Elle peut recevoir en plus un **libellé choisi** et une **description** (« salle
-d'escalade »), à la main dans sa fiche ou proposés par Gemini au classement : le libellé choisi
+d'escalade »), à la main dans sa fiche, ou proposés par Gemini : au classement, ou pour tout un
+mois (« Nommer », à côté du mois dans Opérations, sur les opérations qui n'ont encore ni libellé
+choisi ni description, hors virements internes ; « Annuler » les retire). Le libellé choisi
 s'affiche partout à la place de celui du relevé, la recherche lit les deux et la description.
 Les règles et l'historique du classement lisent toujours le libellé du relevé.
 
@@ -176,23 +178,6 @@ chaque opération, avec les règles de l'utilisateur en exemple. La revue liste 
 opérations ; à la validation, chacune reçoit un choix manuel, même laissée dans sa catégorie de
 repli, et n'est plus « à classer ». Les règles restent celles qu'on crée soi-même (« Toujours »
 dans la fiche, Réglages → Règles).
-
-**Revue du mois** (Aperçu, avec Gemini). Le code repère les points qui demandent un jugement :
-
-- une **grosse dépense** du mois (au moins 100 €, ni lissée, ni exceptionnelle, ni rattachée à une
-  ligne prévue) qui pèse au moins la moitié de la cible mensuelle de son enveloppe, ou au moins
-  quatre fois la dépense médiane de sa catégorie sur les douze mois précédents (sans enveloppe ni
-  historique pour comparer : au moins 300 €) ;
-- une **dépense récurrente** sans ligne prévue : le même libellé au moins trois mois sur les six
-  derniers, mois revu compris, chaque paiement à 15 % au plus du montant médian ;
-- une **catégorie en hausse** : au moins une fois et demie sa moyenne des six mois précédents et
-  50 € de plus, hors exceptionnelles et hors dépenses déjà signalées.
-
-Gemini reçoit ces points avec les données du copilote et propose : lisser une grosse dépense sur
-N mois (2 à 60) ou la rendre exceptionnelle, créer la ligne prévue d'une dépense récurrente, ou
-rien ; pour une catégorie en hausse, il explique. Appliquer une ligne prévue la crée avec le
-montant habituel pour cible à partir du mois revu, et une règle « libellé est exactement » qui y
-rattache les paiements. Un point ignoré ne revient pas (`reviewDismissed` dans les réglages).
 
 Une opération positive dans une catégorie de dépense est un remboursement et vient en déduction
 de cette dépense.

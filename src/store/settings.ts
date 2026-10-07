@@ -65,8 +65,6 @@ interface SettingsState extends Settings {
   setPlannedPeriod: (id: string, period: 'monthly' | 'yearly') => void
   setProjection: (patch: Partial<Settings['projection']>) => void
   setOwnerNames: (names: string[]) => void
-  /** Écarte un point de la revue du mois pour de bon. */
-  dismissReview: (key: string) => void
   /** Renomme un compte ou change son type ; un compte des premiers imports rejoint les réglages. */
   updateAccount: (account: Account, patch: Partial<Pick<Account, 'name' | 'type' | 'goal'>>) => void
   /** Ajoute les comptes découverts par un import. */
@@ -229,8 +227,6 @@ export const useSettings = create<SettingsState>()((set) => ({
 
       setProjection: (patch) => set(({ projection }) => ({ projection: { ...projection, ...patch } })),
       setOwnerNames: (ownerNames) => set({ ownerNames }),
-      dismissReview: (key) =>
-        set(({ reviewDismissed = [] }) => (reviewDismissed.includes(key) ? {} : { reviewDismissed: [...reviewDismissed, key] })),
       updateAccount: (account, patch) =>
         set(({ accounts = [] }) => ({
           accounts: accounts.some((a) => a.id === account.id)
@@ -283,7 +279,6 @@ function syncedPart(state: Settings): SyncedSettings {
     envelopes,
     incomes,
     referenceIncome,
-    reviewDismissed,
     projection,
   } = state
   return {
@@ -301,7 +296,6 @@ function syncedPart(state: Settings): SyncedSettings {
     envelopes,
     incomes,
     referenceIncome,
-    ...(reviewDismissed ? { reviewDismissed } : {}),
     projection,
   }
 }

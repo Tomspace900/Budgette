@@ -26,8 +26,7 @@ codée.
 ## Suite : autres améliorations IA
 
 - **Analyse du mois en cours** : un bouton sur l'Aperçu qui ouvre le chat sur une analyse du
-  mois (où en est la marge, ce qui dérape, ce qui reste à classer ou à lisser), à côté de la revue
-  du mois.
+  mois (où en est la marge, ce qui dérape, ce qui reste à classer ou à lisser).
 - **Reclasser un libellé d'un coup** : depuis la fiche, reclasser toutes les opérations au même
   libellé, puisque Gemini ne crée pas de règle. Seulement si le besoin apparaît.
 - **Chat mieux informé** : lui envoyer davantage de contexte, par exemple les règles et leur

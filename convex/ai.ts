@@ -11,16 +11,8 @@ import {
   parseClassification,
   type Suggestion,
 } from '../src/domain/ai/classify'
-import { budgetData, buildChatContext, type ChatContext } from '../src/domain/ai/context'
-import {
-  buildReviewPrompt,
-  parseReview,
-  REVIEW_SCHEMA,
-  REVIEW_SYSTEM,
-  type ReviewCandidate,
-  reviewCandidates,
-  type ReviewProposal,
-} from '../src/domain/ai/review'
+import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
+import { buildNamingPrompt, NAMING_SCHEMA, NAMING_SYSTEM, namingCandidates, type NamingSuggestion, parseNaming } from '../src/domain/ai/naming'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { withNaming } from '../src/domain/labels'
 import { reconcile } from '../src/domain/reconcile'
@@ -135,17 +127,12 @@ export const classifyInput = internalQuery({
   },
 })
 
-/** Points de la revue du mois et demande à Gemini, calculés à partir des données du serveur. */
-export const reviewInput = internalQuery({
-  args: { month: v.string(), today: v.string() },
-  handler: async (ctx, { month, today }) => {
+export const nameInput = internalQuery({
+  args: { month: v.string() },
+  handler: async (ctx, { month }) => {
     const data = await snapshot(ctx)
     if (!data) return null
-    const exceptional = new Set(data.exceptionalIds)
-    const candidates = reviewCandidates(data.transactions, month, data.settings, exceptional)
-    if (candidates.length === 0) return { candidates, prompt: '' }
-    const { data: budget } = budgetData(data.transactions, month, data.settings, exceptional, today)
-    return { candidates, prompt: buildReviewPrompt(candidates, data.transactions, data.settings, budget) }
+    return { settings: data.settings, candidates: namingCandidates(data.transactions, month) }
   },
 })
 
@@ -215,36 +202,34 @@ export const classify = action({
 })
 
 /**
- * Revue du mois : soumet à Gemini les points repérés par le code (grosses dépenses, dépenses
- * récurrentes sans ligne prévue, catégories en hausse) et renvoie une proposition par point.
+ * Fait nommer et décrire par Gemini les opérations du mois qui n'ont encore ni libellé choisi ni
+ * description ; rien n'est enregistré ici.
  */
-export const review = action({
-  args: { month: v.string(), today: v.string() },
+export const name = action({
+  args: { month: v.string() },
   returns: v.object({
-    proposals: v.array(
-      v.object({
-        key: v.string(),
-        decision: v.union(v.literal('smooth'), v.literal('exceptional'), v.literal('line'), v.literal('none')),
-        months: v.optional(v.number()),
-        name: v.optional(v.string()),
-        reason: v.string(),
-      }),
+    suggestions: v.array(
+      v.object({ transactionId: v.string(), label: v.optional(v.string()), description: v.optional(v.string()) }),
     ),
   }),
-  handler: async (ctx, { month, today }): Promise<{ proposals: ReviewProposal[] }> => {
-    const input: { candidates: ReviewCandidate[]; prompt: string } | null = await ctx.runQuery(internal.ai.reviewInput, {
-      month,
-      today,
-    })
+  handler: async (ctx, { month }): Promise<{ suggestions: NamingSuggestion[] }> => {
+    const input: { settings: Settings; candidates: Transaction[] } | null = await ctx.runQuery(internal.ai.nameInput, { month })
     if (!input) throw new ConvexError('Accès refusé.')
-    if (input.candidates.length === 0) return { proposals: [] }
-    const raw = await generateJson<unknown>(
-      { apiKey: apiKey(), model: models().classify },
-      { system: REVIEW_SYSTEM, prompt: input.prompt, schema: REVIEW_SCHEMA },
-    ).catch((error: unknown) => {
-      throw new ConvexError(error instanceof Error ? error.message : String(error))
-    })
-    return { proposals: parseReview(raw, input.candidates) }
+    const candidates = classificationOrder(input.candidates)
+    const config = { apiKey: apiKey(), model: models().classify }
+    const suggestions: NamingSuggestion[] = []
+    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
+      const batch = candidates.slice(i, i + BATCH_SIZE)
+      const raw = await generateJson<unknown>(config, {
+        system: NAMING_SYSTEM,
+        prompt: buildNamingPrompt(batch, input.settings),
+        schema: NAMING_SCHEMA,
+      }).catch((error: unknown) => {
+        throw new ConvexError(error instanceof Error ? error.message : String(error))
+      })
+      suggestions.push(...parseNaming(raw, batch))
+    }
+    return { suggestions }
   },
 })
 

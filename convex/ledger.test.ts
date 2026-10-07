@@ -173,9 +173,32 @@ describe('libellés choisis', () => {
     expect(await owner.query(api.annotations.list, {})).toEqual([])
   })
 
+  it('se posent sur plusieurs opérations à la fois, et s’annulent de même', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.ledger.importFile, file([tx('a'), tx('b')]))
+    await owner.mutation(api.annotations.nameMany, {
+      items: [
+        { txId: 'a', label: 'Steam', description: 'jeux vidéo' },
+        { txId: 'b', description: 'restaurant' },
+      ],
+    })
+    expect((await owner.query(api.annotations.list, {})).sort((x, y) => x.txId.localeCompare(y.txId))).toEqual([
+      { txId: 'a', label: 'Steam', description: 'jeux vidéo' },
+      { txId: 'b', description: 'restaurant' },
+    ])
+    await owner.mutation(api.annotations.nameMany, {
+      items: [
+        { txId: 'a', label: null, description: null },
+        { txId: 'b', label: null, description: null },
+      ],
+    })
+    expect(await owner.query(api.annotations.list, {})).toEqual([])
+  })
+
   it('refuse un autre compte', async () => {
     const { other } = await setup()
     await expect(other.mutation(api.annotations.name, { txId: 'a', label: 'X' })).rejects.toThrow()
+    await expect(other.mutation(api.annotations.nameMany, { items: [{ txId: 'a', label: 'X' }] })).rejects.toThrow()
   })
 })
 

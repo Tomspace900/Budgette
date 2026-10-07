@@ -16,7 +16,6 @@ import { useSettings } from '@/store/settings'
 import { type Drill, DrillSheet } from './DrillSheet'
 import { PaceChart } from './PaceChart'
 import { TrendChart } from './TrendChart'
-import { MonthReview } from '@/features/copilot/MonthReview'
 
 /** Nombre de mois montrés par la tendance. */
 const TREND_MONTHS = 12
@@ -31,7 +30,6 @@ export function OverviewView({
   onSelectMonth,
   onImport,
   onReview,
-  geminiAvailable,
 }: {
   month: string
   /** Mois couverts par les relevés, du plus ancien au plus récent. */
@@ -41,7 +39,6 @@ export function OverviewView({
   onImport: () => void
   /** Ouvre Opérations sur les opérations à classer. */
   onReview: () => void
-  geminiAvailable: boolean
 }) {
   const transactions = useLedger((s) => s.transactions)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
@@ -123,8 +120,6 @@ export function OverviewView({
             )}
           </div>
         )}
-
-        {geminiAvailable && <MonthReview month={month} onOpen={openDrill} />}
 
         <Card>
           <div>
