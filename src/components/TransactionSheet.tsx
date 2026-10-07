@@ -156,7 +156,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
       : resolution.source === 'manual'
         ? 'choisie à la main'
         : internalCategory
-          ? 'virement entre vos comptes'
+          ? 'virement entre tes comptes'
           : 'à classer'
 
   return (

@@ -244,7 +244,7 @@ export function Classifier({
               </div>
             )
           ) : (
-            <p className="text-xs text-muted-foreground">Gemini n'est pas configuré : classez à la main ci-dessous.</p>
+            <p className="text-xs text-muted-foreground">Gemini n'est pas configuré : classe à la main ci-dessous.</p>
           )}
         </div>
       ) : (

@@ -38,7 +38,7 @@ async function call(config: GeminiConfig, path: string, init?: RequestInit): Pro
       headers: { 'content-type': 'application/json', 'x-goog-api-key': config.apiKey },
     })
   } catch {
-    throw new Error('Gemini est injoignable : vérifiez la connexion.')
+    throw new Error('Gemini est injoignable : vérifie la connexion.')
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as GeminiResponse
@@ -51,7 +51,7 @@ function describeError(status: number, message: string | undefined, model: strin
   if (status === 400 && /API key/i.test(message ?? '')) return 'Clé API Gemini invalide.'
   if (status === 401 || status === 403) return 'Clé API Gemini refusée.'
   if (status === 404) return `Modèle « ${model} » introuvable pour cette clé.`
-  if (status === 429) return 'Quota Gemini atteint : réessayez dans un instant.'
+  if (status === 429) return 'Quota Gemini atteint : réessaie dans un instant.'
   return message ? `Gemini : ${message}` : `Gemini a répondu avec une erreur ${status}.`
 }
 
