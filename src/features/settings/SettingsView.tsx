@@ -9,7 +9,9 @@ import { BackupSection, ImportHistory } from '@/features/import/ImportView'
 import { isDemo } from '@/lib/convex'
 import { hapticsSupported } from '@/lib/haptics'
 import { navigation } from '@/lib/useBackToClose'
+import { toast } from '@/store/toast'
 import { useUi } from '@/store/ui'
+import { checkForUpdate, restart, useUpdate } from '@/store/update'
 import { AccountsSection } from './AccountsSection'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
@@ -67,15 +69,18 @@ function DataTab({ onImport }: { onImport: () => void }) {
 function AccountTab() {
   const ui = useUi()
   const { signOut } = useAuthActions()
-  const [updating, setUpdating] = useState(false)
-  // Récupère la dernière version publiée et recharge l'app dessus.
-  const checkForUpdate = async () => {
-    setUpdating(true)
+  const [checking, setChecking] = useState(false)
+  const waiting = useUpdate((u) => u.waiting)
+  // Une version qui attend s'applique ; sinon on cherche, et la fenêtre de mise à jour s'ouvre si besoin.
+  const update = async () => {
+    if (waiting) return restart()
+    setChecking(true)
     try {
-      const registration = await navigator.serviceWorker?.getRegistration()
-      await registration?.update()
+      if (!(await checkForUpdate())) toast(`Budgette ${__BUILD__.version} est à jour`)
+    } catch {
+      toast('Impossible de vérifier les mises à jour', { tone: 'error' })
     } finally {
-      window.location.reload()
+      setChecking(false)
     }
   }
   return (
@@ -96,16 +101,26 @@ function AccountTab() {
             className="size-4 accent-foreground"
           />
         </label>
-        <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-          <span>
-            Version
-            <span className="num block text-xs text-muted-foreground">
-              {__BUILD__.commit} · {new Date(__BUILD__.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
+        <div className="space-y-2 px-3 py-2 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span>
+              Budgette <span className="num">{__BUILD__.version}</span>
+              <span className="num block text-xs text-muted-foreground">
+                {new Date(__BUILD__.date).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })} ·{' '}
+                {__BUILD__.commit}
+              </span>
             </span>
-          </span>
-          <Button variant="ghost" size="sm" disabled={updating} onClick={checkForUpdate}>
-            {updating ? 'Vérification…' : 'Mettre à jour'}
-          </Button>
+            <Button variant={waiting ? 'default' : 'ghost'} size="sm" disabled={checking} onClick={() => void update()}>
+              {waiting ? 'Redémarrer' : checking ? 'Vérification…' : 'Rechercher une mise à jour'}
+            </Button>
+          </div>
+          {__BUILD__.notes.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
+              {__BUILD__.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          )}
         </div>
       </Section>
       <Button variant="secondary" onClick={() => void signOut()}>

@@ -6,6 +6,13 @@
 - La CI (`.github/workflows/ci.yml`) relance ces vérifications sur chaque PR et chaque push sur
   `main` ; elle ne bloque rien, donc une CI rouge sur `main` se répare en priorité.
 - Jamais de `ignoreCommand` Vercel qui annulerait le déploiement de production.
+- **Une version par fusion dans `main`.** Chaque PR incrémente `version` dans `package.json` et
+  ajoute en tête de `CHANGELOG.md` une entrée `## x.y.z — AAAA-MM-JJ` suivie de lignes `- …`.
+  Correctif, retouche, ménage : patch (1.0.0 → 1.0.1). Fonctionnalité ou changement visible
+  notable : mineure (1.0.4 → 1.1.0). Majeure seulement à la demande de l'utilisateur. Les
+  lignes s'affichent dans l'app (fenêtre de mise à jour, Réglages → Compte) : courtes, du point
+  de vue de l'utilisateur, sans nom de fichier. Deux PR en parallèle : la seconde fusionnée
+  reprend le numéro suivant. Un test vérifie que les deux fichiers concordent.
 - pnpm uniquement.
 - Aucune donnée personnelle dans le dépôt : `exports/` et `private/` sont ignorés et ne sont
   jamais cités.
