@@ -114,6 +114,23 @@ describe('classification', () => {
     expect(prompt).toContain('« RETRAIT DAB » → misc')
   })
 
+  it('envoie l’historique des libellés, même accentués', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.ledger.importFile, {
+      fileName: 'aout.csv',
+      bank: 'boursobank',
+      accounts: ['bourso'],
+      from: '2026-08-01',
+      to: '2026-08-31',
+      closingBalances: [],
+      transactions: [tx('cafe-aout', { date: '2026-08-10', bookedOn: '2026-08-10', budgetMonth: '2026-08', label: 'Café Dupont', rawLabel: 'CARTE SUMUP *CAFE DUPONT' })],
+    })
+    await owner.mutation(api.annotations.assign, { txId: 'cafe-aout', categoryId: 'outings' })
+    const calls = stubGemini(() => json('[]'))
+    await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })
+    expect(calls[0].body.contents[0].parts[0].text).toContain('"historique":"outings ×1"')
+  })
+
   it("une erreur Gemini remonte lisiblement et n'écrit rien", async () => {
     const { owner } = await setup()
     stubGemini(() => new Response(JSON.stringify({ error: { message: 'quota' } }), { status: 429 }))
