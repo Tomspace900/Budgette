@@ -157,6 +157,10 @@ export default defineSchema({
     smoothMonths: v.optional(v.number()),
     /** Classement issu d'une suggestion Gemini acceptée. */
     aiAccepted: v.optional(v.boolean()),
+    /** Libellé choisi, affiché à la place de celui du relevé. */
+    label: v.optional(v.string()),
+    /** Ce qu'est l'opération, en quelques mots. */
+    description: v.optional(v.string()),
   }).index('by_user_txId', ['userId', 'txId']),
 
   imports: defineTable({

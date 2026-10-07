@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { openTransaction } from '@/store/transactionSheet'
+import { shownLabel } from '@/domain/labels'
 
 /**
  * Ligne d'opération, en lecture seule : un appui ouvre son détail, où l'on reclasse.
@@ -35,7 +36,7 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
           <CategoryIcon category={category} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn('block truncate text-sm', internal && 'text-muted-foreground')}>{t.label}</span>
+          <span className={cn('block truncate text-sm', internal && 'text-muted-foreground')}>{shownLabel(t)}</span>
           <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
             {showDate && (
               <>

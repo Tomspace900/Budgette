@@ -1,6 +1,7 @@
 import { useQuery } from 'convex/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { type Naming, withNaming } from '@/domain/labels'
 import { withSalaries } from '@/domain/salary'
 import { useAi } from '@/store/ai'
 import { Loading } from './AuthGate'
@@ -25,9 +26,17 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
   const assignments = useSettings((s) => s.assignments)
   const rules = useSettings((s) => s.rules)
   const categories = useSettings((s) => s.categories)
+  // Libellés choisis et descriptions : des annotations, posées sur les opérations à l'affichage.
+  const naming = useMemo(
+    () =>
+      new Map<string, Naming>(
+        (annotations ?? []).flatMap((a) => (a.label || a.description ? [[a.txId, { label: a.label, description: a.description }]] : [])),
+      ),
+    [annotations],
+  )
   useEffect(() => {
-    if (transactions) useLedger.setState({ transactions: withSalaries(transactions, useSettings.getState()) })
-  }, [transactions, assignments, rules, categories])
+    if (transactions) useLedger.setState({ transactions: withNaming(withSalaries(transactions, useSettings.getState()), naming) })
+  }, [transactions, assignments, rules, categories, naming])
 
   useEffect(() => {
     if (!meta) return

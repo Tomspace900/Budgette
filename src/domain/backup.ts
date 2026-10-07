@@ -6,6 +6,15 @@ export interface LedgerData {
   imports: unknown[]
   closingBalances: Record<AccountId, { amount: number; asOf: string }>
   exceptionalIds: string[]
+  /** Libellés choisis et descriptions ; absent des sauvegardes d'avant les libellés. */
+  naming?: NamingEntry[]
+}
+
+/** Libellé choisi et description d'une opération, dans une sauvegarde. */
+export interface NamingEntry {
+  txId: string
+  label?: string
+  description?: string
 }
 
 /** Sauvegarde complète : relevés importés et réglages. La clé API n'en fait jamais partie. */
@@ -25,7 +34,13 @@ export function buildBackup(ledger: LedgerData, settings: Settings, now: Date): 
     exportedAt: now.toISOString(),
     settingsVersion: SETTINGS_VERSION,
     ledger: {
-      transactions: ledger.transactions,
+      // Le libellé choisi et la description sont des annotations : sauvegardés à part.
+      transactions: ledger.transactions.map(({ customLabel: _label, description: _description, ...t }) => t),
+      naming: ledger.transactions.flatMap((t) =>
+        t.customLabel || t.description
+          ? [{ txId: t.id, ...(t.customLabel ? { label: t.customLabel } : {}), ...(t.description ? { description: t.description } : {}) }]
+          : [],
+      ),
       imports: ledger.imports,
       closingBalances: ledger.closingBalances,
       exceptionalIds: ledger.exceptionalIds,
@@ -87,6 +102,7 @@ export function parseBackup(text: string): { ledger: LedgerData; settings: Setti
       imports: Array.isArray(ledger.imports) ? ledger.imports : [],
       closingBalances: ledger.closingBalances ?? {},
       exceptionalIds: Array.isArray(ledger.exceptionalIds) ? ledger.exceptionalIds : [],
+      naming: Array.isArray(ledger.naming) ? ledger.naming.filter((n) => typeof n?.txId === 'string') : [],
     },
     // Une sauvegarde d'avant le lissage n'en a pas.
     settings: { ...(data.settings as Settings), smoothing: (data.settings as Partial<Settings>).smoothing ?? {} },

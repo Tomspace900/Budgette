@@ -5,6 +5,7 @@ import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
 import { type ReviewCandidate, reviewCandidates, type ReviewProposal } from '@/domain/ai/review'
 import { formatMonth } from '@/domain/budgetMonth'
+import { shownLabel } from '@/domain/labels'
 import { todayIso } from '@/domain/pace'
 import type { Transaction } from '@/domain/types'
 import { haptic } from '@/lib/haptics'
@@ -89,8 +90,11 @@ export function MonthReview({
     haptic('success')
   }
 
-  const title = (c: ReviewCandidate) =>
-    c.kind === 'large' ? byId.get(c.transactionId)?.label : c.kind === 'recurring' ? c.label : categoryName(c.categoryId)
+  const title = (c: ReviewCandidate) => {
+    if (c.kind === 'drift') return categoryName(c.categoryId)
+    const t = byId.get(c.kind === 'large' ? c.transactionId : c.transactionIds.at(-1)!)
+    return t ? shownLabel(t) : c.kind === 'recurring' ? c.label : ''
+  }
 
   const detail = (c: ReviewCandidate) => {
     if (c.kind === 'large') {

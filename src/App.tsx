@@ -46,6 +46,7 @@ import { type ImportFailure, useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
 import { api } from '../convex/_generated/api'
+import { shownLabel } from '@/domain/labels'
 
 /**
  * Écrans de l'application. Sur téléphone, l'import n'a pas d'onglet : il passe par Réglages →
@@ -228,7 +229,7 @@ export default function App() {
       },
       ...found.slice(0, 6).map((t) => ({
         id: `tx-${t.id}`,
-        label: t.label,
+        label: shownLabel(t),
         detail: `${t.date.slice(8, 10)}/${t.date.slice(5, 7)} · ${formatEur(t.amount)}`,
         icon: Receipt,
         // Le libellé et le montant exact suffisent à isoler l'opération dans la liste.

@@ -24,6 +24,7 @@ import {
   ruleKind,
   ruleMatches,
 } from '@/domain/settings'
+import { DESCRIPTION_MAX, LABEL_MAX, shownLabel } from '@/domain/labels'
 import type { Transaction } from '@/domain/types'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
@@ -48,7 +49,7 @@ export function TransactionSheet({ onSearch }: { onSearch: (query: string) => vo
     <Panel
       open={open && !!t}
       onClose={closeTransaction}
-      title={t?.label}
+      title={t && shownLabel(t)}
       description={t && formatLongDate(t.date)}
       header={
         t && (
@@ -129,7 +130,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   }
   const offerRule = (what: string) =>
     // La règle est proposée au moment où elle sert, puis disparaît avec le toast.
-    toast(`« ${t.label} » ${what}`, { action: { label: 'Toujours', run: createRule } })
+    toast(`« ${shownLabel(t)} » ${what}`, { action: { label: 'Toujours', run: createRule } })
 
   const reclassify = (target: string) => {
     if (target === AUTO) return settings.assign(t.id, null)
@@ -173,7 +174,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
           }
         >
           <CategoryPicker
-            label={`Catégorie de ${t.label}`}
+            label={`Catégorie de ${shownLabel(t)}`}
             value={resolution.categoryId}
             onChange={reclassify}
             className="h-10 w-full"
@@ -186,7 +187,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             note={plannedManual ? 'choisie à la main' : shownPoste !== NOT_PLANNED ? 'par une règle' : undefined}
           >
             <PostePicker
-              label={`Ligne du budget de ${t.label}`}
+              label={`Ligne du budget de ${shownLabel(t)}`}
               nature={nature}
               envelopeName={envelopeName}
               value={shownPoste}
@@ -200,7 +201,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
           <Field label="Prise en compte">
             <div className="flex items-center gap-2">
               <Picker
-                label={`Place de ${t.label} dans le budget`}
+                label={`Place de ${shownLabel(t)} dans le budget`}
                 value={treatment}
                 onChange={(next) => setTreatment(next as Treatment)}
                 className="h-10 min-w-0 flex-1"
@@ -263,10 +264,13 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
         onSaved={ruleEdit ? undefined : handOverToRule}
       />
 
+      <NamingFields key={`${t.id}|${t.customLabel ?? ''}|${t.description ?? ''}`} t={t} />
+
       <Group title="Détails" bare>
         <dl className="divide-y text-sm">
           <Row label="Compte">{accountOf(t.account, settings.accounts).name}</Row>
           <Row label="Type">{internal ? `${KIND_LABEL[t.kind]} interne` : KIND_LABEL[t.kind]}</Row>
+          {t.customLabel && <Row label="Libellé du relevé">{t.label}</Row>}
           {t.rawLabel !== t.label && (
             <Row label="Libellé bancaire">
               <span className="num text-xs break-all">{t.rawLabel}</span>
@@ -288,6 +292,51 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
       >
         <Search /> Toutes les opérations « {t.label} »
       </Button>
+    </div>
+  )
+}
+
+/**
+ * Libellé choisi et description, enregistrés en quittant le champ. Un libellé vide rend celui du
+ * relevé, qui reste celui que lisent les règles.
+ */
+function NamingFields({ t }: { t: Transaction }) {
+  const [label, setLabel] = useState(t.customLabel ?? '')
+  const [description, setDescription] = useState(t.description ?? '')
+  const save = () => {
+    const change: { label?: string | null; description?: string | null } = {}
+    if (label.trim() !== (t.customLabel ?? '')) change.label = label.trim() || null
+    if (description.trim() !== (t.description ?? '')) change.description = description.trim() || null
+    if (Object.keys(change).length > 0) useLedger.getState().name(t.id, change)
+  }
+  const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') e.currentTarget.blur()
+  }
+  return (
+    <div className="space-y-4">
+      <Field label="Libellé">
+        <input
+          aria-label="Libellé"
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          onBlur={save}
+          onKeyDown={blurOnEnter}
+          placeholder={t.label}
+          maxLength={LABEL_MAX}
+          className={cn(inputClass, 'h-10 w-full')}
+        />
+      </Field>
+      <Field label="Description">
+        <input
+          aria-label="Description"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          onBlur={save}
+          onKeyDown={blurOnEnter}
+          maxLength={DESCRIPTION_MAX}
+          className={cn(inputClass, 'h-10 w-full')}
+        />
+      </Field>
     </div>
   )
 }

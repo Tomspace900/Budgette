@@ -59,6 +59,13 @@ export interface Transaction {
   /** Identifiant de l'opération miroir sur l'autre compte. */
   pairedWith?: string
   /**
+   * Libellé choisi (à la main ou proposé par Gemini), affiché à la place de `label` ; jamais
+   * enregistré avec le relevé : il vient des annotations. Les règles lisent toujours `label`.
+   */
+  customLabel?: string
+  /** Ce qu'est l'opération, en quelques mots (« salle d'escalade ») ; vient des annotations. */
+  description?: string
+  /**
    * Part d'une dépense lissée, créée par le budget pour un de ses mois (jamais enregistrée) : son
    * rang, de 1 à N, et le nombre de parts. Elle garde l'identifiant de l'opération.
    */

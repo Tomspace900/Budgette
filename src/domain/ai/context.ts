@@ -1,6 +1,7 @@
 import { accountOf } from '../accounts'
 import { computeBase, computeMonth } from '../budget'
 import { formatMonth, shiftMonth } from '../budgetMonth'
+import { shownLabel } from '../labels'
 import { natureOf, plannedPoste, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 import type { SelectionRow } from './selection'
@@ -108,11 +109,11 @@ export function budgetData(
   }
   // Indices laissés au modèle pour reconnaître le type de commerce.
   const hintsOf = (t: Transaction) =>
-    [t.mcc && `mcc ${t.mcc}`, t.bankCategory, t.note && t.note !== t.label ? t.note : ''].filter(Boolean).join(' · ')
+    [t.description, t.mcc && `mcc ${t.mcc}`, t.bankCategory, t.note && t.note !== t.label ? t.note : ''].filter(Boolean).join(' · ')
   // Chaque opération reçoit un numéro, facile à recopier sans erreur pour l'outil de sélection.
   const rows: SelectionRow[] = []
   const row = (t: Transaction) =>
-    [`#${rows.push({ id: t.id, date: t.date, label: t.label, amount: t.amount })}`, `${t.date} ${weekday(t.date)}`, accountOf(t.account, settings.accounts).name, t.label, euros(t.amount), categoryOf(t), hintsOf(t)]
+    [`#${rows.push({ id: t.id, date: t.date, label: shownLabel(t), amount: t.amount })}`, `${t.date} ${weekday(t.date)}`, accountOf(t.account, settings.accounts).name, shownLabel(t), euros(t.amount), categoryOf(t), hintsOf(t)]
       .join(' | ')
       .replace(/( \| )+$/, '')
 
@@ -162,7 +163,7 @@ Matelas d'urgence sanctuarisé sur les livrets : ${euros(settings.livretFloor)}.
 
 ## Opérations des ${HISTORY_MONTHS} derniers mois, du plus récent au plus ancien
 
-Format : #numéro | date jour | compte | libellé | montant (négatif = débit) | catégorie Budgette | indices (code MCC, catégorie de la banque, description)
+Format : #numéro | date jour | compte | libellé | montant (négatif = débit) | catégorie Budgette | indices (description, code MCC, catégorie de la banque, détail bancaire)
 
 ${history.join('\n\n')}
 </donnees>`

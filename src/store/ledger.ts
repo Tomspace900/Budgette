@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { type AccountChoice, assignAccounts, defaultChoices, knownAccounts, proposeAccounts } from '@/domain/accounts'
 import type { LedgerData } from '@/domain/backup'
+import { renamed } from '@/domain/labels'
 import { decodeCsv, parseBankCsv } from '@/domain/parsers'
 import type { AccountId, BalanceCheck, ParsedFile, Transaction } from '@/domain/types'
 import { mutate, reportSyncError } from '@/lib/convex'
@@ -35,6 +36,8 @@ interface LedgerState {
   /** Opérations sorties du budget courant (emménagement, frais d'installation…). */
   exceptionalIds: string[]
   toggleExceptional: (id: string) => void
+  /** Libellé choisi et description : absent, inchangé ; `null` ou vide, effacé. */
+  name: (id: string, change: { label?: string | null; description?: string | null }) => void
   importFiles: (files: File[]) => Promise<{ records: ImportRecord[]; failures: ImportFailure[] }>
   /** Remplace les relevés et annotations du serveur par ceux d'une sauvegarde. */
   restore: (
@@ -65,6 +68,12 @@ export const useLedger = create<LedgerState>()((set, get) => ({
       exceptionalIds: exceptional ? [...exceptionalIds, id] : exceptionalIds.filter((x) => x !== id),
     }))
     mutate(api.annotations.setExceptional, { txId: id, exceptional }).catch(reportSyncError)
+  },
+
+  name: (id, change) => {
+    // Affichage immédiat ; le serveur confirme ensuite.
+    set(({ transactions }) => ({ transactions: transactions.map((t) => (t.id === id ? renamed(t, change) : t)) }))
+    mutate(api.annotations.name, { txId: id, ...change }).catch(reportSyncError)
   },
 
   importFiles: async (files) => {
@@ -118,6 +127,7 @@ export const useLedger = create<LedgerState>()((set, get) => ({
   restore: async (data, { assignments, plannedLinks, smoothing }) => {
     await mutate(api.ledger.restore, {
       transactions: data.transactions,
+      naming: data.naming ?? [],
       closingBalances: balancesOf(data.closingBalances),
       exceptionalIds: data.exceptionalIds,
       assignments,

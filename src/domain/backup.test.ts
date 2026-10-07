@@ -31,14 +31,20 @@ describe('export CSV', () => {
   const lines = buildTransactionsCsv(transactions, { ...TEST_SETTINGS, assignments: { a: 'housing', s: 'salary' } }, new Set(['a'])).split('\r\n')
 
   it('trie par date, avec virgule décimale et catégorie', () => {
-    expect(lines[0]).toBe('﻿Date;Mois budgétaire;Compte;Libellé;Montant;Catégorie;Dépense prévue;Flux;Exceptionnelle')
-    expect(lines[1]).toBe('2026-09-01;2026-09;BoursoBank;EMPLOYEUR;2500,00;Salaire;;Externe;')
-    expect(lines[2]).toBe('2026-09-10;2026-09;BoursoBank;IKEA;-76,08;Logement;;Externe;Oui')
+    expect(lines[0]).toBe('﻿Date;Mois budgétaire;Compte;Libellé;Montant;Catégorie;Dépense prévue;Flux;Exceptionnelle;Libellé du relevé;Description')
+    expect(lines[1]).toBe('2026-09-01;2026-09;BoursoBank;EMPLOYEUR;2500,00;Salaire;;Externe;;;')
+    expect(lines[2]).toBe('2026-09-10;2026-09;BoursoBank;IKEA;-76,08;Logement;;Externe;Oui;;')
   })
 
   it('protège les séparateurs et neutralise les formules', () => {
-    expect(lines[3]).toBe("2026-09-28;2026-09;BoursoBank;'=SOMME(A1);250,00;Virement interne;;Interne;")
-    expect(lines[4]).toBe('2026-09-30;2026-09;BoursoBank;"Bouygues; ""box""";-7,99;Abonnements et télécoms;Box et mobile;Externe;')
+    expect(lines[3]).toBe("2026-09-28;2026-09;BoursoBank;'=SOMME(A1);250,00;Virement interne;;Interne;;;")
+    expect(lines[4]).toBe('2026-09-30;2026-09;BoursoBank;"Bouygues; ""box""";-7,99;Abonnements et télécoms;Box et mobile;Externe;;;')
+  })
+
+  it('montre le libellé choisi, et à côté celui du relevé et la description', () => {
+    const named = { ...transactions[1], customLabel: 'Ikea', description: 'meubles' }
+    const [, row] = buildTransactionsCsv([named], TEST_SETTINGS, new Set()).split('\r\n')
+    expect(row).toBe('2026-09-10;2026-09;BoursoBank;Ikea;-76,08;Divers;;Externe;;IKEA;meubles')
   })
 })
 
@@ -49,8 +55,15 @@ describe('sauvegarde', () => {
     const backup = buildBackup(ledger, settings, new Date('2026-09-30T12:00:00Z'))
     expect(backup).toMatchObject({ app: 'budgette', exportedAt: '2026-09-30T12:00:00.000Z' })
     const restored = parseBackup(JSON.stringify(backup))
-    expect(restored.ledger).toEqual(ledger)
+    expect(restored.ledger).toEqual({ ...ledger, naming: [] })
     expect(restored.settings).toEqual(settings)
+  })
+
+  it('sauvegarde les libellés choisis à part des opérations', () => {
+    const named = { ...ledger, transactions: [{ ...transactions[1], customLabel: 'Ikea', description: 'meubles' }, transactions[0]] }
+    const restored = parseBackup(JSON.stringify(buildBackup(named, settings, new Date())))
+    expect(restored.ledger.transactions).toEqual([transactions[1], transactions[0]])
+    expect(restored.ledger.naming).toEqual([{ txId: 'a', label: 'Ikea', description: 'meubles' }])
   })
 
   it('ne contient ni clé API ni fonctions du store', () => {

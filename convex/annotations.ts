@@ -1,13 +1,16 @@
 import { v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
+import { DESCRIPTION_MAX, LABEL_MAX } from '../src/domain/labels'
 import { requireOwner } from './lib'
 
-type Patch = Partial<Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'smoothMonths' | 'aiAccepted'>>
+type Patch = Partial<
+  Pick<Doc<'annotations'>, 'assignment' | 'planned' | 'exceptional' | 'smoothMonths' | 'aiAccepted' | 'label' | 'description'>
+>
 
 /**
  * Annotations posées sur les opérations : catégorie et dépense prévue choisies à la main,
- * exceptionnelle, classement venu de Gemini.
+ * exceptionnelle, classement venu de Gemini, libellé choisi et description.
  */
 export const list = query({
   args: {},
@@ -19,6 +22,8 @@ export const list = query({
       exceptional: v.optional(v.boolean()),
       smoothMonths: v.optional(v.number()),
       aiAccepted: v.optional(v.boolean()),
+      label: v.optional(v.string()),
+      description: v.optional(v.string()),
     }),
   ),
   handler: async (ctx) => {
@@ -34,6 +39,8 @@ export const list = query({
       exceptional: a.exceptional,
       smoothMonths: a.smoothMonths,
       aiAccepted: a.aiAccepted,
+      label: a.label,
+      description: a.description,
     }))
   },
 })
@@ -59,6 +66,28 @@ export const linkPlanned = mutation({
   handler: async (ctx, { txId, plannedId }) => {
     const userId = await requireOwner(ctx)
     await patch(ctx, userId, txId, { planned: plannedId ?? undefined })
+    return null
+  },
+})
+
+/**
+ * Libellé choisi et description d'une opération : absent, inchangé ; `null` ou vide, effacé (le
+ * libellé du relevé revient).
+ */
+export const name = mutation({
+  args: {
+    txId: v.string(),
+    label: v.optional(v.union(v.string(), v.null())),
+    description: v.optional(v.union(v.string(), v.null())),
+  },
+  returns: v.null(),
+  handler: async (ctx, { txId, label, description }) => {
+    const userId = await requireOwner(ctx)
+    const clean = (text: string | null, max: number) => text?.replace(/\s+/g, ' ').trim().slice(0, max) || undefined
+    await patch(ctx, userId, txId, {
+      ...(label !== undefined ? { label: clean(label, LABEL_MAX) } : {}),
+      ...(description !== undefined ? { description: clean(description, DESCRIPTION_MAX) } : {}),
+    })
     return null
   },
 })
@@ -123,7 +152,13 @@ async function write(ctx: MutationCtx, doc: Doc<'annotations'>, change: Patch): 
   const next = { ...doc, ...change }
   // Une dépense prévue vide est un choix (« aucune ») : elle garde l'annotation.
   const empty =
-    !next.assignment && next.planned === undefined && !next.exceptional && next.smoothMonths === undefined && !next.aiAccepted
+    !next.assignment &&
+    next.planned === undefined &&
+    !next.exceptional &&
+    next.smoothMonths === undefined &&
+    !next.aiAccepted &&
+    !next.label &&
+    !next.description
   if (empty) await ctx.db.delete(doc._id)
   else await ctx.db.patch(doc._id, change)
 }
