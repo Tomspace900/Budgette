@@ -238,7 +238,7 @@ describe('blocs du copilote', () => {
     expect(system).toContain('« EDF » → housing, gas')
     expect(system).toContain('Outil proposer_modifications')
     expect(system).toContain('<capacites>')
-    expect(system).toContain('les boutons « Classer » (opérations à classer) et « Nommer »')
+    expect(system).toContain('« À classer » et « À nommer », dans Opérations')
     expect(catalog.lines.find((l) => l.id === 'rent')).toEqual({ id: 'rent', name: 'Loyer', nature: 'expense' })
   })
 

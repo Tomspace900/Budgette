@@ -123,16 +123,33 @@ export const classifyInput = internalQuery({
     const history = Object.entries(labelHistory(data.transactions, candidates, data.settings)).map(
       ([label, counts]): [string, [string, number][]] => [label, Object.entries(counts)],
     )
-    return { settings: data.settings, candidates, history }
+    return { settings: withoutChoices(data.settings), candidates, history }
   },
 })
+
+/**
+ * Réglages sans les choix posés sur les opérations, indexés par identifiant d'opération : ces
+ * identifiants portent le libellé brut, et Convex n'accepte que l'ASCII dans les noms de champ.
+ * Les opérations à classer n'en ont pas besoin : aucun choix ne les classe.
+ */
+function withoutChoices(settings: Settings): Settings {
+  return { ...settings, assignments: {}, plannedLinks: {}, smoothing: {} }
+}
 
 export const nameInput = internalQuery({
   args: { month: v.string() },
   handler: async (ctx, { month }) => {
     const data = await snapshot(ctx)
     if (!data) return null
-    return { settings: data.settings, candidates: namingCandidates(data.transactions, month) }
+    // Les demandes sont écrites ici, avec les réglages complets, qui ne quittent pas la requête.
+    const candidates = classificationOrder(namingCandidates(data.transactions, month, data.settings))
+    const exceptional = new Set(data.exceptionalIds)
+    const batches = []
+    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
+      const batch = candidates.slice(i, i + BATCH_SIZE)
+      batches.push({ candidates: batch, prompt: buildNamingPrompt(batch, data.settings, exceptional) })
+    }
+    return batches
   },
 })
 
@@ -202,8 +219,8 @@ export const classify = action({
 })
 
 /**
- * Fait nommer et décrire par Gemini les opérations du mois qui n'ont encore ni libellé choisi ni
- * description ; rien n'est enregistré ici.
+ * Fait nommer et décrire par Gemini les opérations déjà classées du mois qui n'ont encore ni
+ * libellé choisi ni description ; rien n'est enregistré ici.
  */
 export const name = action({
   args: { month: v.string() },
@@ -213,21 +230,17 @@ export const name = action({
     ),
   }),
   handler: async (ctx, { month }): Promise<{ suggestions: NamingSuggestion[] }> => {
-    const input: { settings: Settings; candidates: Transaction[] } | null = await ctx.runQuery(internal.ai.nameInput, { month })
-    if (!input) throw new ConvexError('Accès refusé.')
-    const candidates = classificationOrder(input.candidates)
+    const batches: { candidates: Transaction[]; prompt: string }[] | null = await ctx.runQuery(internal.ai.nameInput, { month })
+    if (!batches) throw new ConvexError('Accès refusé.')
     const config = { apiKey: apiKey(), model: models().classify }
     const suggestions: NamingSuggestion[] = []
-    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
-      const batch = candidates.slice(i, i + BATCH_SIZE)
-      const raw = await generateJson<unknown>(config, {
-        system: NAMING_SYSTEM,
-        prompt: buildNamingPrompt(batch, input.settings),
-        schema: NAMING_SCHEMA,
-      }).catch((error: unknown) => {
-        throw new ConvexError(error instanceof Error ? error.message : String(error))
-      })
-      suggestions.push(...parseNaming(raw, batch))
+    for (const { candidates, prompt } of batches) {
+      const raw = await generateJson<unknown>(config, { system: NAMING_SYSTEM, prompt, schema: NAMING_SCHEMA }).catch(
+        (error: unknown) => {
+          throw new ConvexError(error instanceof Error ? error.message : String(error))
+        },
+      )
+      suggestions.push(...parseNaming(raw, candidates))
     }
     return { suggestions }
   },
