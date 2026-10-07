@@ -315,10 +315,9 @@ et se modifient dans l'application.
 Un `git push` sur `main` suffit : Vercel lance `convex deploy --cmd 'pnpm build'`, qui pousse
 d'abord les fonctions Convex en production, puis construit le front relié à ce déploiement.
 
-Chaque fusion porte un numéro de version (`package.json`) et son entrée dans `CHANGELOG.md`. Le
-build publie `version.json`, hors cache : une app ouverte qui reçoit la nouvelle version en
-arrière-plan y lit le numéro et les nouveautés, et propose de redémarrer. Rien ne se recharge
-sans qu'on le demande.
+Chaque fusion porte un numéro de version (`package.json`). Le build publie `version.json`, hors
+cache : une app ouverte qui reçoit la nouvelle version en arrière-plan y lit son numéro et
+propose de redémarrer. Rien ne se recharge sans qu'on le demande.
 
 Réglage unique côté Vercel, dans Settings → Environment Variables, pour l'environnement
 **Production** uniquement :

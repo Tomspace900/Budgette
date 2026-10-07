@@ -1,18 +1,16 @@
 import { registerSW } from 'virtual:pwa-register'
 import { create } from 'zustand'
-import { compareVersions, type Release } from '@/lib/changelog'
 
 interface UpdateState {
   /** Une nouvelle version est installée et attend le redémarrage. */
   waiting: boolean
-  /** Son numéro et ce qu'elle apporte depuis la version ouverte, lus dans `version.json`. */
+  /** Son numéro, lu dans `version.json`. */
   version: string | null
-  releases: Release[]
   /** « Plus tard » : la fenêtre revient au prochain retour sur l'app. */
   later: boolean
 }
 
-export const useUpdate = create<UpdateState>()(() => ({ waiting: false, version: null, releases: [], later: false }))
+export const useUpdate = create<UpdateState>()(() => ({ waiting: false, version: null, later: false }))
 
 /** Enregistre le service worker ; on vérifie aussi à chaque retour sur l'app, qui peut rester ouverte des jours. */
 export function registerUpdates(): void {
@@ -27,19 +25,16 @@ export function registerUpdates(): void {
   })
 }
 
-/** Une version attend : on lit ce qu'elle apporte, puis la fenêtre s'ouvre. */
+/** Une version attend : on lit son numéro, puis la fenêtre s'ouvre. */
 async function announce(): Promise<void> {
   try {
     const response = await fetch('/version.json', { cache: 'no-store' })
-    const next = (await response.json()) as { version: string; commit?: string; releases: Release[] }
+    const next = (await response.json()) as { version: string; commit?: string }
     // La page tourne déjà sur ce build (chargée hors du cache) : seul le cache était en retard.
     if (next.commit === __BUILD__.commit) return void activateWaiting()
-    useUpdate.setState({
-      version: next.version,
-      releases: next.releases.filter((r) => compareVersions(r.version, __BUILD__.version) > 0),
-    })
+    useUpdate.setState({ version: next.version })
   } catch {
-    // Sans le détail, la fenêtre propose quand même de redémarrer.
+    // Sans le numéro, la fenêtre propose quand même de redémarrer.
   }
   useUpdate.setState({ waiting: true, later: false })
 }

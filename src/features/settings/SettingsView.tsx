@@ -101,26 +101,17 @@ function AccountTab() {
             className="size-4 accent-foreground"
           />
         </label>
-        <div className="space-y-2 px-3 py-2 text-sm">
-          <div className="flex items-center justify-between gap-3">
-            <span>
-              Budgette <span className="num">{__BUILD__.version}</span>
-              <span className="num block text-xs text-muted-foreground">
-                {new Date(__BUILD__.date).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })} ·{' '}
-                {__BUILD__.commit}
-              </span>
+        <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <span>
+            Budgette <span className="num">{__BUILD__.version}</span>
+            <span className="num block text-xs text-muted-foreground">
+              {new Date(__BUILD__.date).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })} ·{' '}
+              {__BUILD__.commit}
             </span>
-            <Button variant={waiting ? 'default' : 'ghost'} size="sm" disabled={checking} onClick={() => void update()}>
-              {waiting ? 'Redémarrer' : checking ? 'Vérification…' : 'Rechercher une mise à jour'}
-            </Button>
-          </div>
-          {__BUILD__.notes.length > 0 && (
-            <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
-              {__BUILD__.notes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          )}
+          </span>
+          <Button variant={waiting ? 'default' : 'ghost'} size="sm" disabled={checking} onClick={() => void update()}>
+            {waiting ? 'Redémarrer' : checking ? 'Vérification…' : 'Rechercher une mise à jour'}
+          </Button>
         </div>
       </Section>
       <Button variant="secondary" onClick={() => void signOut()}>
