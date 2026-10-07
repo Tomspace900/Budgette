@@ -160,6 +160,25 @@ describe('annotations', () => {
   })
 })
 
+describe('libellés choisis', () => {
+  it('se posent, se corrigent et s’effacent ; une annotation vidée disparaît', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.ledger.importFile, file([tx('a')]))
+    await owner.mutation(api.annotations.name, { txId: 'a', label: '  Le   Bistrot ', description: 'restaurant' })
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'a', label: 'Le Bistrot', description: 'restaurant' }])
+    // Absent : inchangé.
+    await owner.mutation(api.annotations.name, { txId: 'a', description: 'bistrot de quartier' })
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'a', label: 'Le Bistrot', description: 'bistrot de quartier' }])
+    await owner.mutation(api.annotations.name, { txId: 'a', label: null, description: '' })
+    expect(await owner.query(api.annotations.list, {})).toEqual([])
+  })
+
+  it('refuse un autre compte', async () => {
+    const { other } = await setup()
+    await expect(other.mutation(api.annotations.name, { txId: 'a', label: 'X' })).rejects.toThrow()
+  })
+})
+
 describe('sauvegarde', () => {
   it('la restauration remplace relevés et annotations', async () => {
     const { owner } = await setup()
@@ -171,13 +190,14 @@ describe('sauvegarde', () => {
       exceptionalIds: ['a'],
       assignments: { a: 'travel', b: 'outings' },
       plannedLinks: { a: 'rent', c: '' },
+      naming: [{ txId: 'b', label: 'Le Bistrot', description: 'restaurant' }],
     })
     expect((await owner.query(api.ledger.transactions, {})).map((t) => t.id).sort()).toEqual(['a', 'b'])
     expect((await owner.query(api.ledger.meta, {})).imports).toEqual([])
     const annotations = await owner.query(api.annotations.list, {})
     expect(annotations.sort((x, y) => x.txId.localeCompare(y.txId))).toEqual([
       { txId: 'a', assignment: 'travel', planned: 'rent', exceptional: true },
-      { txId: 'b', assignment: 'outings' },
+      { txId: 'b', assignment: 'outings', label: 'Le Bistrot', description: 'restaurant' },
       { txId: 'c', planned: '' },
     ])
   })

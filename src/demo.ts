@@ -1,6 +1,7 @@
 // Mode démonstration (serveur de développement uniquement, voir `isDemo`) : remplit les stores
 // avec des relevés et un budget fictifs. Jamais chargé en production.
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from '@/domain/fixtures'
+import { withNaming } from '@/domain/labels'
 import { parseBankCsv } from '@/domain/parsers'
 import { reconcile } from '@/domain/reconcile'
 import { withSalaries } from '@/domain/salary'
@@ -71,10 +72,16 @@ export function loadDemo(): void {
       files.flatMap((f) => Object.entries(f.closingBalances).map(([account, amount]) => [account, { amount, asOf: f.to }])),
     ),
   })
-  // Comme `ConvexSync` : un classement modifié déplace aussitôt un salaire de mois.
+  // Comme `ConvexSync` : un classement modifié déplace aussitôt un salaire de mois ; les libellés
+  // choisis restent.
   useSettings.subscribe((settings, previous) => {
     if (settings.assignments === previous.assignments && settings.rules === previous.rules && settings.categories === previous.categories) return
-    useLedger.setState({ transactions: withSalaries(statements, settings) })
+    const naming = new Map(
+      useLedger
+        .getState()
+        .transactions.flatMap((t) => (t.customLabel || t.description ? [[t.id, { label: t.customLabel, description: t.description }] as const] : [])),
+    )
+    useLedger.setState({ transactions: withNaming(withSalaries(statements, settings), naming) })
   })
   // Accès aux stores depuis la console, pour simuler par exemple une réponse de Gemini.
   Object.assign(window, { budgetteDemo: { useAi, useLedger, useSettings } })

@@ -1,8 +1,9 @@
 import { accountOf } from './accounts'
+import { shownLabel } from './labels'
 import { goalsOf, incomesOf, resolveCategory, type Settings } from './settings'
 import type { Transaction } from './types'
 
-const HEADER = ['Date', 'Mois budgétaire', 'Compte', 'Libellé', 'Montant', 'Catégorie', 'Dépense prévue', 'Flux', 'Exceptionnelle']
+const HEADER = ['Date', 'Mois budgétaire', 'Compte', 'Libellé', 'Montant', 'Catégorie', 'Dépense prévue', 'Flux', 'Exceptionnelle', 'Libellé du relevé', 'Description']
 const FLOW = { internal: 'Interne', self: 'À mon nom', external: 'Externe' }
 
 /** CSV des opérations classées, lisible par un tableur français (séparateur « ; », virgule décimale). */
@@ -24,12 +25,14 @@ export function buildTransactionsCsv(
         t.date,
         t.budgetMonth,
         accountOf(t.account, settings.accounts).name,
-        t.label,
+        shownLabel(t),
         (t.amount / 100).toFixed(2).replace('.', ','),
         categories.get(resolution.categoryId) ?? '',
         resolution.plannedId ? (planned.get(resolution.plannedId) ?? '') : '',
         FLOW[t.flow],
         exceptionalIds.has(t.id) ? 'Oui' : '',
+        t.customLabel ? t.label : '',
+        t.description ?? '',
       ]
     })
   // Le BOM fait reconnaître l'UTF-8 à Excel.

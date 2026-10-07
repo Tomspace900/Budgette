@@ -25,10 +25,6 @@ codée.
 
 ## Suite : autres améliorations IA
 
-- **Libellés des opérations** : libellé personnalisable par opération (et pour toutes celles
-  d'une règle), et libellé lisible proposé par Gemini pour les libellés bancaires obscurs
-  (« PAYPAL *STEAMGAMES » → « Steam »). Le libellé brut reste consultable et les règles
-  continuent de le lire.
 - **Analyse du mois en cours** : un bouton sur l'Aperçu qui ouvre le chat sur une analyse du
   mois (où en est la marge, ce qui dérape, ce qui reste à classer ou à lisser), à côté de la revue
   du mois.

@@ -210,6 +210,8 @@ export function buildReviewPrompt(candidates: ReviewCandidate[], transactions: T
         ref,
         type: 'grosse dépense',
         libelle: t.label,
+        ...(t.customLabel ? { nom: t.customLabel } : {}),
+        ...(t.description ? { description: t.description } : {}),
         ...(t.rawLabel !== t.label ? { brut: t.rawLabel } : {}),
         date: t.date,
         montant: euros(t.amount),

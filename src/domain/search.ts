@@ -39,6 +39,8 @@ export function searchTransactions(
       const text = normalize(
         [
           t.label,
+          t.customLabel,
+          t.description,
           t.rawLabel,
           accountOf(t.account, settings.accounts).name,
           categories.get(resolution.categoryId),

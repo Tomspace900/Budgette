@@ -22,6 +22,7 @@ import {
   type ReviewProposal,
 } from '../src/domain/ai/review'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
+import { withNaming } from '../src/domain/labels'
 import { reconcile } from '../src/domain/reconcile'
 import { withSalaries } from '../src/domain/salary'
 import { knownAccounts } from '../src/domain/accounts'
@@ -110,8 +111,11 @@ async function snapshot(ctx: QueryCtx): Promise<Snapshot | null> {
       annotations.flatMap((a) => (a.smoothMonths !== undefined ? [[a.txId, a.smoothMonths]] : [])),
     ),
   }
+  const naming = new Map(
+    annotations.flatMap((a) => (a.label || a.description ? [[a.txId, { label: a.label, description: a.description }] as const] : [])),
+  )
   return {
-    transactions: withSalaries(reconcile(domain, stored.ownerNames ?? [], stored.accounts ?? []), settings),
+    transactions: withNaming(withSalaries(reconcile(domain, stored.ownerNames ?? [], stored.accounts ?? []), settings), naming),
     settings,
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
   }
@@ -168,6 +172,8 @@ export const classify = action({
         categoryId: v.union(v.string(), v.null()),
         newCategory: v.optional(v.string()),
         plannedId: v.optional(v.string()),
+        label: v.optional(v.string()),
+        description: v.optional(v.string()),
         reason: v.string(),
       }),
     ),

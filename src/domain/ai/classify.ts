@@ -12,6 +12,7 @@ import {
   ruleCondition,
   type Settings,
 } from '../settings'
+import { DESCRIPTION_MAX, LABEL_MAX } from '../labels'
 import type { Transaction } from '../types'
 
 /**
@@ -26,6 +27,11 @@ export interface Suggestion {
   newCategory?: string
   /** Ligne du budget de même nature que la catégorie : dépense prévue, revenu prévu ou objectif. */
   plannedId?: string
+  /** Libellé lisible proposé, seulement s'il diffère de celui du relevé. */
+  label?: string
+  /** Ce qu'est l'opération, en quelques mots. */
+  description?: string
+  /** Ce qui empêche de trancher, quand Gemini laisse l'opération en place. */
   reason: string
 }
 
@@ -37,6 +43,8 @@ interface RawItem {
   category?: string
   line?: string
   newCategory?: string
+  nom?: string
+  description?: string
   reason?: string
 }
 
@@ -49,9 +57,11 @@ export const CLASSIFY_SCHEMA = {
       category: { type: 'STRING' },
       line: { type: 'STRING' },
       newCategory: { type: 'STRING' },
+      nom: { type: 'STRING' },
+      description: { type: 'STRING' },
       reason: { type: 'STRING' },
     },
-    required: ['ref', 'category', 'line', 'reason'],
+    required: ['ref', 'category', 'line', 'nom', 'description'],
   },
 }
 
@@ -73,7 +83,9 @@ ${
 }
 Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opération, renvoie "${NONE}". Ne devine pas.
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
-"reason" : une phrase courte et précise en français. Nomme le commerce tel que tu le reconnais et ce qu'il vend (« Arkose : salle d'escalade », « SumUp : terminal de paiement d'un petit commerce, ici un café »). Si tu réponds "${NONE}", dis ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
+"nom" : le libellé lisible de l'opération, tel qu'on le dirait : le nom du commerce ou du tiers, avec ses majuscules usuelles, sans préfixe ni bruit bancaire (CB, PRLV, VIR, numéros, références, dates, villes, intermédiaire de paiement quand le commerce réel est connu). « PAYPAL *STEAMGAMES » → « Steam », « CARREFOURMARKET » → « Carrefour Market », « LE BRIXTON » → « Le Brixton », « VIR INST M MARTIN LEA » → « Léa Martin ». Reprends le libellé tel quel s'il est déjà lisible ; laisse vide si tu ne reconnais rien.
+"description" : ce qu'est l'opération, en quelques mots, sans répéter le nom (« salle d'escalade », « billet de train », « abonnement musical », « remboursement d'un repas ») ; vide si tu ne sais pas.
+"reason" : seulement si tu réponds "${NONE}" : ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
 }
 
 /**
@@ -199,9 +211,17 @@ export function parseClassification(
   return candidates.map((t, i): Suggestion => {
     const current = resolveCategory(t, settings).categoryId
     const item = answers.get(i)
-    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, reason })
-    if (!item) return kept("Gemini n'a pas répondu pour cette opération.")
+    if (!item) return { transactionId: t.id, categoryId: current, reason: "Gemini n'a pas répondu pour cette opération." }
     const reason = String(item.reason ?? '').trim()
+    const label = String(item.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX)
+    const description = String(item.description ?? '').replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MAX)
+    // Le libellé et la description valent même quand la catégorie reste en place ; ceux déjà
+    // posés sur l'opération ne sont pas remplacés.
+    const naming = {
+      ...(label && label !== t.label && !t.customLabel ? { label } : {}),
+      ...(description && !t.description ? { description } : {}),
+    }
+    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, ...naming, reason })
 
     let target: { categoryId: string } | { categoryId: null; newCategory: string }
     if (item.category === NEW) {
@@ -219,7 +239,7 @@ export function parseClassification(
     const nature = target.categoryId === null ? 'expense' : natureOf(target.categoryId, settings)
     const poste = plannedPoste(item.line, settings)
     const plannedId = poste && POSTE_NATURE[poste.kind] === nature ? poste.id : undefined
-    return { transactionId: t.id, ...target, ...(plannedId ? { plannedId } : {}), reason }
+    return { transactionId: t.id, ...target, ...(plannedId ? { plannedId } : {}), ...naming, reason }
   })
 }
 
@@ -242,6 +262,12 @@ export function dropRareNewCategories(
   return suggestions.map((s) =>
     s.categoryId !== null || merchants.get(key(s))!.size >= 2
       ? s
-      : { transactionId: s.transactionId, categoryId: fallbackOf(s.transactionId), reason: s.reason },
+      : {
+          transactionId: s.transactionId,
+          categoryId: fallbackOf(s.transactionId),
+          ...(s.label ? { label: s.label } : {}),
+          ...(s.description ? { description: s.description } : {}),
+          reason: s.reason,
+        },
   )
 }

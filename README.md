@@ -124,9 +124,12 @@ Catégorie d'une opération, dans l'ordre :
 4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
    d'argent (la catégorie de revenu de ce nom, à défaut « Divers »).
 
-Une opération a deux libellés : le **libellé brut** de la banque et le **libellé affiché**,
+Une opération a deux libellés : le **libellé brut** de la banque et le **libellé du relevé**,
 nettoyé à l'import (« CB SNCF CONNECT 04/10 » devient « SNCF CONNECT »). Il n'y a pas d'autre
-notion de marchand.
+notion de marchand. Elle peut recevoir en plus un **libellé choisi** et une **description** (« salle
+d'escalade »), à la main dans sa fiche ou proposés par Gemini au classement : le libellé choisi
+s'affiche partout à la place de celui du relevé, la recherche lit les deux et la description.
+Les règles et l'historique du classement lisent toujours le libellé du relevé.
 
 **Règles.** Une règle (Réglages → Règles) combine des conditions, toutes à remplir : libellé
 (qui **contient** un texte, cherché dans le libellé brut, le libellé affiché et la note, ou qui
@@ -165,7 +168,9 @@ prélèvement, dans sa catégorie.
 
 Une opération qui tombe dans le repli est « à classer ». Gemini classe ces opérations mois par
 mois, une à une, parmi les dépenses, les revenus et l'épargne, avec au besoin leur ligne du
-budget de même nature. Il ne crée aucune règle : sa mémoire est l'historique, la façon dont les
+budget de même nature. Il propose aussi pour chacune un libellé lisible (« PAYPAL *STEAMGAMES » → « Steam ») et une
+description, enregistrés à la validation sans remplacer ceux posés à la main. Il ne crée aucune
+règle : sa mémoire est l'historique, la façon dont les
 opérations au même libellé ont déjà été classées (par une règle ou à la main), qu'il voit pour
 chaque opération, avec les règles de l'utilisateur en exemple. La revue liste toutes les
 opérations ; à la validation, chacune reçoit un choix manuel, même laissée dans sa catégorie de

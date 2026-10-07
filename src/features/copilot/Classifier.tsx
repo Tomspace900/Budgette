@@ -7,6 +7,7 @@ import { CategoryPicker } from '@/components/CategoryPicker'
 import { Picker } from '@/components/Picker'
 import { classificationCandidates, type Suggestion } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
+import { shownLabel } from '@/domain/labels'
 import { natureOf, plannedPoste, POSTE_NATURE, resolveCategory, type Settings } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { haptic } from '@/lib/haptics'
@@ -132,6 +133,12 @@ export function Classifier({
         state().addCategory(s.newCategory!)
       state().assign(s.transactionId, categoryId, { fromAi: changes(s) })
       if (s.plannedId && s.plannedId !== currentOf(s).plannedId) state().linkPlanned(s.transactionId, s.plannedId)
+      if (s.label || s.description) {
+        useLedger.getState().name(s.transactionId, {
+          ...(s.label ? { label: s.label } : {}),
+          ...(s.description ? { description: s.description } : {}),
+        })
+      }
     }
     ai.setSuggestions([])
     haptic('success')
@@ -144,18 +151,23 @@ export function Classifier({
   const row = (s: Suggestion) => {
     const t: Transaction = byId.get(s.transactionId)!
     const line = plannedPoste(s.plannedId, settings)?.name
+    const about = s.description ?? t.description ?? s.reason
     return (
       <li key={s.transactionId} className="flex items-center gap-3 py-2.5">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm">{t.label}</p>
-          <p className="truncate text-xs text-muted-foreground" title={s.reason}>
+          <p className="truncate text-sm">
+            {s.label ?? shownLabel(t)}
+            {/* Un libellé proposé laisse voir celui du relevé. */}
+            {s.label && <span className="text-xs text-muted-foreground"> · {t.label}</span>}
+          </p>
+          <p className="truncate text-xs text-muted-foreground" title={about}>
             <span className="num">{formatDay(t.date)}</span> · <Amount cents={t.amount} tone="auto" />
             {line && <> · {line}</>}
-            {s.reason && <> · {s.reason}</>}
+            {about && <> · {about}</>}
           </p>
         </div>
         <CategoryPicker
-          label={`Catégorie de ${t.label}`}
+          label={`Catégorie de ${s.label ?? shownLabel(t)}`}
           value={valueOf(s)}
           onChange={(value) => choose(s.transactionId, value)}
           muted={!changes(s)}

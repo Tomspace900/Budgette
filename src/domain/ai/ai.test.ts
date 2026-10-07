@@ -129,6 +129,30 @@ describe('classification', () => {
   })
 })
 
+describe('libellés proposés', () => {
+  const candidates = classificationCandidates(all, '2026-09', TEST_SETTINGS)
+
+  it('propose un libellé lisible et une description, même quand la catégorie reste', () => {
+    const raw = [
+      { ref: 'o0', category: 'outings', line: 'none', nom: 'Café Dupont', description: 'café de quartier' },
+      { ref: 'o1', category: 'none', line: 'none', nom: 'Le Comptoir', description: '', reason: 'bar ou épicerie' },
+      { ref: 'o2', category: 'daily', line: 'none', nom: 'CARREFOUR', description: 'supermarché' },
+    ]
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, false)).toEqual([
+      // Déjà lisible : pas de libellé proposé.
+      { transactionId: 'cafe', categoryId: 'outings', description: 'café de quartier', reason: '' },
+      { transactionId: 'bar', categoryId: 'misc', label: 'Le Comptoir', reason: 'bar ou épicerie' },
+      { transactionId: 'carrefour', categoryId: 'daily', description: 'supermarché', reason: '' },
+    ])
+  })
+
+  it('ne remplace pas un libellé ni une description posés à la main', () => {
+    const named = candidates.map((t) => ({ ...t, customLabel: 'Mon café', description: 'le matin' }))
+    const raw = [{ ref: 'o0', category: 'outings', line: 'none', nom: 'Café Dupont', description: 'café de quartier' }]
+    expect(parseClassification(raw, named, TEST_SETTINGS, false)[0]).toEqual({ transactionId: 'cafe', categoryId: 'outings', reason: '' })
+  })
+})
+
 describe('nouvelles catégories', () => {
   const candidates = classificationCandidates(all, '2026-09', TEST_SETTINGS).slice(0, 2)
   const raw = [
