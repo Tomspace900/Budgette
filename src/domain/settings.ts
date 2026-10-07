@@ -237,6 +237,8 @@ export interface Settings {
    * Revenu de référence (`referenceIncomeOf`) : versé à partir du 25, il finance le mois suivant.
    */
   referenceIncome?: string
+  /** Points de la revue du mois ignorés (`ReviewCandidate.key`) : ils ne reviennent pas. */
+  reviewDismissed?: string[]
   /** Hypothèses de la projection des placements. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */

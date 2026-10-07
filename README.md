@@ -172,6 +172,23 @@ opérations ; à la validation, chacune reçoit un choix manuel, même laissée 
 repli, et n'est plus « à classer ». Les règles restent celles qu'on crée soi-même (« Toujours »
 dans la fiche, Réglages → Règles).
 
+**Revue du mois** (Aperçu, avec Gemini). Le code repère les points qui demandent un jugement :
+
+- une **grosse dépense** du mois (au moins 100 €, ni lissée, ni exceptionnelle, ni rattachée à une
+  ligne prévue) qui pèse au moins la moitié de la cible mensuelle de son enveloppe, ou au moins
+  quatre fois la dépense médiane de sa catégorie sur les douze mois précédents (sans enveloppe ni
+  historique pour comparer : au moins 300 €) ;
+- une **dépense récurrente** sans ligne prévue : le même libellé au moins trois mois sur les six
+  derniers, mois revu compris, chaque paiement à 15 % au plus du montant médian ;
+- une **catégorie en hausse** : au moins une fois et demie sa moyenne des six mois précédents et
+  50 € de plus, hors exceptionnelles et hors dépenses déjà signalées.
+
+Gemini reçoit ces points avec les données du copilote et propose : lisser une grosse dépense sur
+N mois (2 à 60) ou la rendre exceptionnelle, créer la ligne prévue d'une dépense récurrente, ou
+rien ; pour une catégorie en hausse, il explique. Appliquer une ligne prévue la crée avec le
+montant habituel pour cible à partir du mois revu, et une règle « libellé est exactement » qui y
+rattache les paiements. Un point ignoré ne revient pas (`reviewDismissed` dans les réglages).
+
 Une opération positive dans une catégorie de dépense est un remboursement et vient en déduction
 de cette dépense.
 
