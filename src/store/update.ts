@@ -14,16 +14,11 @@ interface UpdateState {
 
 export const useUpdate = create<UpdateState>()(() => ({ waiting: false, version: null, releases: [], later: false }))
 
-let applyUpdate: ((reload?: boolean) => Promise<void>) | undefined
-
 /** Enregistre le service worker ; on vérifie aussi à chaque retour sur l'app, qui peut rester ouverte des jours. */
 export function registerUpdates(): void {
-  applyUpdate = registerSW({
+  registerSW({
     immediate: true,
-    onNeedRefresh: () => {
-      useUpdate.setState({ waiting: true, later: false })
-      void loadReleases()
-    },
+    onNeedRefresh: () => void announce(),
   })
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return
@@ -32,10 +27,13 @@ export function registerUpdates(): void {
   })
 }
 
-async function loadReleases(): Promise<void> {
+/** Une version attend : on lit ce qu'elle apporte, puis la fenêtre s'ouvre. */
+async function announce(): Promise<void> {
   try {
     const response = await fetch('/version.json', { cache: 'no-store' })
-    const next = (await response.json()) as { version: string; releases: Release[] }
+    const next = (await response.json()) as { version: string; commit?: string; releases: Release[] }
+    // La page tourne déjà sur ce build (chargée hors du cache) : seul le cache était en retard.
+    if (next.commit === __BUILD__.commit) return void activateWaiting()
     useUpdate.setState({
       version: next.version,
       releases: next.releases.filter((r) => compareVersions(r.version, __BUILD__.version) > 0),
@@ -43,12 +41,39 @@ async function loadReleases(): Promise<void> {
   } catch {
     // Sans le détail, la fenêtre propose quand même de redémarrer.
   }
+  useUpdate.setState({ waiting: true, later: false })
+}
+
+/**
+ * Active la version qui attend. Résolu quand elle a pris la main ou est active : une page chargée
+ * hors du service worker (rechargement forcé) ne voit jamais de changement de contrôleur, d'où
+ * l'attente de l'état `activated` et un délai de secours.
+ */
+async function activateWaiting(): Promise<void> {
+  const registration = await navigator.serviceWorker?.getRegistration()
+  const worker = registration?.waiting
+  if (!worker) return
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 3000)
+    const done = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    worker.addEventListener('statechange', () => {
+      if (worker.state === 'activated' || worker.state === 'redundant') done()
+    })
+    navigator.serviceWorker.addEventListener('controllerchange', done, { once: true })
+    worker.postMessage({ type: 'SKIP_WAITING' })
+  })
 }
 
 /** Passe à la version qui attend et recharge l'app dessus. */
-export function restart(): void {
-  if (applyUpdate) void applyUpdate(true)
-  else window.location.reload()
+export async function restart(): Promise<void> {
+  try {
+    await activateWaiting()
+  } finally {
+    window.location.reload()
+  }
 }
 
 /**

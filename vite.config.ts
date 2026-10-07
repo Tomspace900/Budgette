@@ -31,7 +31,7 @@ export default defineConfig({
         this.emitFile({
           type: 'asset',
           fileName: 'version.json',
-          source: JSON.stringify({ version, releases: releases.slice(0, 20) }),
+          source: JSON.stringify({ version, commit: build.commit, releases: releases.slice(0, 20) }),
         })
       },
     },
