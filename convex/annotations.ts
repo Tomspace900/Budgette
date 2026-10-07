@@ -74,23 +74,44 @@ export const linkPlanned = mutation({
  * Libellé choisi et description d'une opération : absent, inchangé ; `null` ou vide, effacé (le
  * libellé du relevé revient).
  */
+const naming = {
+  txId: v.string(),
+  label: v.optional(v.union(v.string(), v.null())),
+  description: v.optional(v.union(v.string(), v.null())),
+}
+
 export const name = mutation({
-  args: {
-    txId: v.string(),
-    label: v.optional(v.union(v.string(), v.null())),
-    description: v.optional(v.union(v.string(), v.null())),
-  },
+  args: naming,
   returns: v.null(),
-  handler: async (ctx, { txId, label, description }) => {
+  handler: async (ctx, change) => {
     const userId = await requireOwner(ctx)
-    const clean = (text: string | null, max: number) => text?.replace(/\s+/g, ' ').trim().slice(0, max) || undefined
-    await patch(ctx, userId, txId, {
-      ...(label !== undefined ? { label: clean(label, LABEL_MAX) } : {}),
-      ...(description !== undefined ? { description: clean(description, DESCRIPTION_MAX) } : {}),
-    })
+    await rename(ctx, userId, change)
     return null
   },
 })
+
+/** Plusieurs opérations à la fois : les propositions de Gemini pour un mois, ou leur annulation. */
+export const nameMany = mutation({
+  args: { items: v.array(v.object(naming)) },
+  returns: v.null(),
+  handler: async (ctx, { items }) => {
+    const userId = await requireOwner(ctx)
+    for (const change of items) await rename(ctx, userId, change)
+    return null
+  },
+})
+
+async function rename(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  { txId, label, description }: { txId: string; label?: string | null; description?: string | null },
+): Promise<void> {
+  const clean = (text: string | null, max: number) => text?.replace(/\s+/g, ' ').trim().slice(0, max) || undefined
+  await patch(ctx, userId, txId, {
+    ...(label !== undefined ? { label: clean(label, LABEL_MAX) } : {}),
+    ...(description !== undefined ? { description: clean(description, DESCRIPTION_MAX) } : {}),
+  })
+}
 
 /** Exceptionnelle : sort du budget et de la marge ; exclusive du lissage. */
 export const setExceptional = mutation({

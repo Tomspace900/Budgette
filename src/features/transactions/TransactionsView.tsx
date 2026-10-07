@@ -10,6 +10,7 @@ import { formatMonth } from '@/domain/budgetMonth'
 import { searchTransactions } from '@/domain/search'
 import { resolveCategory } from '@/domain/settings'
 import { Classifier } from '@/features/copilot/Classifier'
+import { NameMonth } from '@/features/copilot/NameMonth'
 import type { AccountId, Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { useAi } from '@/store/ai'
@@ -236,7 +237,10 @@ export function TransactionsView({
               {/* Chaque mois s'ouvre sur son nom et ses totaux. */}
               {shown[i - 1]?.month !== month && (
                 <div className={cn('flex items-baseline justify-between gap-3 pb-1', i > 0 && 'pt-4')}>
-                  <h2 className="text-sm font-semibold tracking-tight">{formatMonth(month)}</h2>
+                  <div className="flex items-baseline gap-2">
+                    <h2 className="text-sm font-semibold tracking-tight">{formatMonth(month)}</h2>
+                    {geminiAvailable && <NameMonth month={month} />}
+                  </div>
                   <p className="flex gap-2 text-xs text-muted-foreground">
                     {(monthTotals.get(month)?.out ?? 0) < 0 && <Amount cents={monthTotals.get(month)!.out} />}
                     {(monthTotals.get(month)?.into ?? 0) > 0 && (

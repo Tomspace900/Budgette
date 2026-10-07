@@ -80,11 +80,8 @@ export function buildChatContext(
   return { system: `${ROLE}\n\n${data}\n\n${RULES}`, rows }
 }
 
-/**
- * Bloc <donnees> commun au copilote et à la revue du mois : fonctionnement du budget, état du
- * mois et opérations numérotées des derniers mois.
- */
-export function budgetData(
+/** Bloc <donnees> du copilote : fonctionnement du budget, état du mois et opérations numérotées des derniers mois. */
+function budgetData(
   transactions: Transaction[],
   month: string,
   settings: Settings,

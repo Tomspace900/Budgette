@@ -352,7 +352,6 @@ export default function App() {
               months={months}
               onSelectMonth={setSelectedMonth}
               onImport={() => filePicker.current?.click()}
-              geminiAvailable={geminiAvailable}
               onReview={() => {
                 setTxQuery('')
                 setToClassify(true)
