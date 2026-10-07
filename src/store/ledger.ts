@@ -130,9 +130,9 @@ export const useLedger = create<LedgerState>()((set, get) => ({
       naming: data.naming ?? [],
       closingBalances: balancesOf(data.closingBalances),
       exceptionalIds: data.exceptionalIds,
-      assignments,
-      plannedLinks,
-      smoothing,
+      assignments: Object.entries(assignments).map(([txId, categoryId]) => ({ txId, categoryId })),
+      plannedLinks: Object.entries(plannedLinks).map(([txId, plannedId]) => ({ txId, plannedId })),
+      smoothing: Object.entries(smoothing).map(([txId, months]) => ({ txId, months })),
     })
   },
 }))
