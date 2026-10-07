@@ -129,15 +129,16 @@ nettoyé à l'import (« CB SNCF CONNECT 04/10 » devient « SNCF CONNECT »). I
 notion de marchand. Elle peut recevoir en plus un **libellé choisi** et une **description** («
 salle d'escalade »), à la main dans sa fiche, ou proposés par Gemini : au classement, ou en
 arrière-plan pour les opérations classées autrement (par une règle, à la main). Le nommage de
-fond part après chaque import et chaque classement par Gemini ; il soumet les opérations
-classées qui n'ont ni libellé choisi ni description, hors virements internes, les plus récentes
-d'abord, par lots de 40, avec leur catégorie et leur place dans le budget, et enregistre
-directement ses propositions sans remplacer ce qui a été posé à la main entre-temps. Chaque
-opération à laquelle Gemini répond est marquée regardée (`named` dans ses annotations), qu'il
-change son libellé ou non, et ne lui est plus soumise ; une opération oubliée est redemandée une
-fois, puis au passage suivant. Le classement redemande aussi une fois les opérations oubliées.
-Le libellé choisi s'affiche partout à la place de celui du relevé, la recherche lit les deux et
-la description. Les règles et l'historique du classement lisent toujours le libellé du relevé.
+fond part après chaque import et chaque classement par Gemini, ou à la demande depuis la palette
+(⌘K ou la loupe : « Nommer les opérations ») ; il soumet les opérations classées qui n'ont ni
+libellé choisi ni description, hors virements internes, les plus récentes d'abord, par lots de
+40, avec leur catégorie et leur place dans le budget, et enregistre directement ses propositions
+sans remplacer ce qui a été posé à la main entre-temps. Chaque opération à laquelle Gemini
+répond est marquée regardée (`named` dans ses annotations), qu'il change son libellé ou non, et
+ne lui est plus soumise ; une opération oubliée est redemandée une fois, puis au passage
+suivant. Le classement redemande aussi une fois les opérations oubliées. Le libellé choisi
+s'affiche partout à la place de celui du relevé, la recherche lit les deux et la description.
+Les règles et l'historique du classement lisent toujours le libellé du relevé.
 
 **Règles.** Une règle (Réglages → Règles) combine des conditions, toutes à remplir : libellé
 (qui **contient** un texte, cherché dans le libellé brut, le libellé affiché et la note, ou qui

@@ -24,4 +24,11 @@ describe('volet du copilote', () => {
     openCopilot()
     expect(useCopilot.getState()).toMatchObject({ unread: false, question })
   })
+
+  it('ouvre une nouvelle conversation depuis la palette, avec ou sans question', () => {
+    openCopilot('Combien en bars ?', { fresh: true })
+    expect(useCopilot.getState().question).toMatchObject({ text: 'Combien en bars ?', fresh: true })
+    openCopilot(undefined, { fresh: true })
+    expect(useCopilot.getState()).toMatchObject({ open: true, question: { text: '', fresh: true } })
+  })
 })

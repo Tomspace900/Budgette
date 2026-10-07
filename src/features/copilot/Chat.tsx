@@ -25,7 +25,7 @@ const STARTERS = [
 
 /**
  * Conversation avec le copilote, affichée dans son volet. `question` est envoyée dès qu'elle
- * change : c'est le texte tapé dans la recherche quand il n'a rien trouvé. `focus` place le
+ * change : c'est le texte tapé dans la palette, dans une nouvelle conversation. `focus` place le
  * curseur dans le champ à l'ouverture du volet.
  */
 export function Chat({
@@ -35,7 +35,7 @@ export function Chat({
   onClose,
 }: {
   month: string
-  question: { id: number; text: string } | null
+  question: { id: number; text: string; fresh?: boolean } | null
   focus: boolean
   onClose: () => void
 }) {
@@ -105,12 +105,16 @@ export function Chat({
     }
   }
 
-  // Question venue de la recherche : envoyée une seule fois, même si l'effet est rejoué.
+  // Demande venue de la palette : traitée une seule fois, même si l'effet est rejoué. Une
+  // nouvelle conversation archive d'abord l'ancienne.
   const sentId = useRef<number | null>(null)
   useEffect(() => {
     if (!question || question.id === sentId.current || !token) return
     sentId.current = question.id
-    void send(question.text)
+    void (async () => {
+      if (question.fresh) await clear()
+      if (question.text) await send(question.text)
+    })()
   })
 
   return (

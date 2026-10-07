@@ -19,12 +19,10 @@ export interface Command {
   run: () => void
 }
 
-/** Accès au copilote depuis la palette ; `ask(null)` ouvre son volet sans question. */
+/** Accès au copilote depuis la palette, toujours dans une nouvelle conversation ; `ask(null)` l'ouvre vide. */
 export interface ChatSlot {
   /** Copilote configuré et joignable. */
   available: boolean
-  /** Une conversation existe déjà : la palette propose de la reprendre. */
-  hasConversation: boolean
   ask: (text: string | null) => void
 }
 
@@ -32,8 +30,9 @@ const normalize = (text: string) =>
   text.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '')
 
 /**
- * Barre unique ouverte par ⌘K ou la loupe : commandes, opérations, et copilote. Un texte qui ne
- * correspond à rien est une question : `Entrée` l'envoie au copilote.
+ * Barre unique ouverte par ⌘K ou la loupe : opérations à retrouver, nouvelle conversation avec le
+ * copilote, et quelques commandes. Un texte qui ne correspond à rien est une question : `Entrée`
+ * l'envoie au copilote.
  */
 export function CommandPalette({
   open,
@@ -66,9 +65,7 @@ export function CommandPalette({
     // Sans résultat, la question passe en tête et `Entrée` l'envoie ; sinon elle reste en fin de liste.
     const askEntry: Command[] = text
       ? [{ id: 'ask', label: `Demander à Budgette : « ${text} »`, icon: Sparkles, ai: true, run: () => ask(text) }]
-      : chat.hasConversation
-        ? [{ id: 'resume', label: 'Reprendre la conversation avec Budgette', icon: MessageCircle, ai: true, run: () => ask(null) }]
-        : [{ id: 'open-chat', label: 'Poser une question à Budgette', icon: Sparkles, ai: true, run: () => ask(null) }]
+      : [{ id: 'open-chat', label: 'Nouvelle conversation avec Budgette', icon: MessageCircle, ai: true, run: () => ask(null) }]
     return [...found, ...askEntry]
   }, [commands, query, search, chat])
   const index = Math.min(active, results.length - 1)
@@ -103,7 +100,7 @@ export function CommandPalette({
             aria-controls="command-list"
             aria-activedescendant={results[index] ? `command-${results[index].id}` : undefined}
             aria-label="Rechercher une commande ou une opération, ou poser une question"
-            placeholder={chat?.available ? 'Rechercher ou demander…' : 'Commande, ou opération à retrouver…'}
+            placeholder={chat?.available ? 'Rechercher ou demander…' : 'Opération à retrouver…'}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -124,7 +121,7 @@ export function CommandPalette({
             className="h-12 shrink-0 border-b bg-transparent px-4 text-sm outline-none placeholder:text-muted-foreground/60"
           />
           <ul id="command-list" role="listbox" className="overflow-y-auto p-1.5">
-            {results.length === 0 && (
+            {results.length === 0 && query.trim() !== '' && (
               <li className="px-3 py-6 text-center text-sm text-muted-foreground">Aucun résultat</li>
             )}
             {results.map((command, i) => (
