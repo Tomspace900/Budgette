@@ -1,73 +1,58 @@
 import { ChevronLeft } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { AppLogo } from '@/components/AppLogo'
-import { Loader } from '@/components/Loader'
-import { MoneyInput } from '@/components/MoneyInput'
-import { Picker } from '@/components/Picker'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { Toaster } from '@/components/Toaster'
 import { Button } from '@/components/ui/button'
-import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
-import { buildSettings, ONBOARDING_STEPS, type OnboardingStep, stepError } from '@/domain/onboarding'
+import { currentStep, needsOnboarding, ONBOARDING_STEPS, type OnboardingStep, stepError } from '@/domain/onboarding'
 import { todayIso } from '@/domain/pace'
-import { Field } from '@/features/settings/parts'
+import { AccountsSection } from '@/features/settings/AccountsSection'
+import { BudgetTab } from '@/features/settings/BudgetTab'
+import { CategoriesTab } from '@/features/settings/CategoriesTab'
+import { OwnerNames } from '@/features/settings/OwnerNames'
+import { StartSection } from '@/features/settings/StartSection'
 import { useLedger } from '@/store/ledger'
-import { useOnboarding } from '@/store/onboarding'
-import { completeOnboarding, useSettings } from '@/store/settings'
-import { AccountsStep } from './AccountsStep'
-import { BudgetStep } from './BudgetStep'
-import { CategoriesStep } from './CategoriesStep'
-import { TextInput } from './parts'
-import { SummaryStep } from './SummaryStep'
+import { useSettings } from '@/store/settings'
 
 const TITLES: Record<OnboardingStep, string> = {
   name: 'Nom',
   accounts: 'Comptes',
+  start: 'Départ',
   categories: 'Catégories',
   budget: 'Budget',
-  start: 'Départ',
-  summary: 'Récapitulatif',
+}
+
+/** Le démarrage remplace l'application tant qu'il n'est pas terminé (`needsOnboarding`). */
+export function OnboardingGate({ children }: { children: React.ReactNode }) {
+  const saved = useSettings((s) => s.saved)
+  const onboardingStep = useSettings((s) => s.onboardingStep)
+  const count = useLedger((s) => s.transactions.length)
+  return needsOnboarding({ saved, onboardingStep }, count) ? <Onboarding /> : children
 }
 
 /**
- * Base vierge (aucun réglage enregistré, aucun relevé) : le démarrage remplace l'application
- * jusqu'à ce que ses réglages soient écrits.
+ * Les écrans des réglages, l'un après l'autre. Chaque saisie s'enregistre comme ailleurs, et
+ * l'étape avec elle : un rechargement, ou un autre appareil, reprend où on en était.
  */
-export function OnboardingGate({ children }: { children: React.ReactNode }) {
-  const saved = useSettings((s) => s.saved)
-  const empty = useLedger((s) => s.transactions.length === 0)
-  return !saved && empty ? <Onboarding /> : children
-}
-
 function Onboarding() {
-  const step = useOnboarding((s) => s.step)
-  const draft = useOnboarding((s) => s.draft)
-  const setStep = useOnboarding((s) => s.setStep)
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const settings = useSettings()
+  const step = currentStep(settings)
   const index = ONBOARDING_STEPS.indexOf(step)
   const last = index === ONBOARDING_STEPS.length - 1
-  const error = stepError(draft, step)
+  const error = stepError(settings, step)
 
+  // Base vierge : le démarrage commence, daté du mois en cours.
+  useEffect(() => {
+    const state = useSettings.getState()
+    if (state.onboardingStep !== undefined) return
+    state.setStartMonth(todayIso().slice(0, 7))
+    state.setOnboardingStep(ONBOARDING_STEPS[0])
+  }, [])
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [step])
 
-  const finish = async () => {
-    setSaving(true)
-    setFailed(false)
-    try {
-      await completeOnboarding(buildSettings(draft))
-      useOnboarding.getState().clear()
-    } catch (e) {
-      console.error('Démarrage :', e)
-      setFailed(true)
-      setSaving(false)
-    }
-  }
-  const next = () => {
-    if (error || saving) return
-    if (last) void finish()
-    else setStep(ONBOARDING_STEPS[index + 1])
-  }
+  const go = (target: OnboardingStep | undefined) => settings.setOnboardingStep(target)
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col px-4 pt-[calc(var(--safe-top)+1.25rem)] md:px-8">
@@ -87,83 +72,29 @@ function Onboarding() {
         </div>
       </header>
 
-      <main className="flex-1 pt-6 pb-8">
-        <h1 className="mb-4 text-xl font-semibold tracking-tight">{TITLES[step]}</h1>
-        {step === 'name' && <NameStep onSubmit={next} />}
-        {step === 'accounts' && <AccountsStep />}
-        {step === 'categories' && <CategoriesStep />}
-        {step === 'budget' && <BudgetStep />}
-        {step === 'start' && <StartStep />}
-        {step === 'summary' && <SummaryStep />}
+      <main className="flex-1 space-y-6 pt-6 pb-8">
+        <h1 className="text-xl font-semibold tracking-tight">{TITLES[step]}</h1>
+        {step === 'name' && <OwnerNames />}
+        {step === 'accounts' && <AccountsSection />}
+        {step === 'start' && <StartSection />}
+        {step === 'categories' && <CategoriesTab />}
+        {step === 'budget' && <BudgetTab from={settings.startMonth} />}
       </main>
 
       <footer className="sticky bottom-0 -mx-4 flex items-center gap-3 border-t bg-background/90 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur md:-mx-8 md:px-8">
         {index > 0 && (
-          <Button variant="ghost" disabled={saving} onClick={() => setStep(ONBOARDING_STEPS[index - 1])}>
+          <Button variant="ghost" onClick={() => go(ONBOARDING_STEPS[index - 1])}>
             <ChevronLeft /> Retour
           </Button>
         )}
-        <span role={failed ? 'alert' : undefined} className={failed ? 'ml-auto text-xs text-loss' : 'ml-auto text-xs text-muted-foreground'}>
-          {failed ? "Les réglages n'ont pas pu être enregistrés." : error}
-        </span>
-        <Button disabled={!!error || saving} onClick={next}>
-          {saving && <Loader />}
-          {last ? 'Créer le budget' : 'Continuer'}
+        <span className="ml-auto text-xs text-muted-foreground">{error}</span>
+        <Button disabled={error !== null} onClick={() => go(last ? undefined : ONBOARDING_STEPS[index + 1])}>
+          {last ? 'Terminer' : 'Continuer'}
         </Button>
       </footer>
-    </div>
-  )
-}
 
-function NameStep({ onSubmit }: { onSubmit: () => void }) {
-  const name = useOnboarding((s) => s.draft.name)
-  const update = useOnboarding((s) => s.update)
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        onSubmit()
-      }}
-    >
-      <Field label="Nom sur les relevés">
-        <TextInput
-          label="Nom sur les relevés"
-          placeholder="Camille Dupont"
-          value={name}
-          autoFocus
-          onChange={(value) => update((d) => ({ ...d, name: value }))}
-          className="h-10 w-full text-base"
-        />
-      </Field>
-    </form>
-  )
-}
-
-function StartStep() {
-  const draft = useOnboarding((s) => s.draft)
-  const update = useOnboarding((s) => s.update)
-  const current = todayIso().slice(0, 7)
-  // De l'an dernier aux deux mois à venir, du plus récent au plus ancien.
-  const months = Array.from({ length: 15 }, (_, i) => shiftMonth(current, 2 - i))
-  return (
-    <div className="space-y-5">
-      <Field label="Mois de départ">
-        <Picker
-          label="Mois de départ"
-          value={draft.startMonth}
-          onChange={(startMonth) => update((d) => ({ ...d, startMonth }))}
-          options={months.map((m) => ({ value: m, label: formatMonth(m) }))}
-          className="h-10 w-56"
-        />
-      </Field>
-      <Field label="Matelas d'urgence">
-        <MoneyInput
-          label="Matelas d'urgence"
-          value={draft.livretFloor}
-          onChange={(livretFloor) => update((d) => ({ ...d, livretFloor }))}
-          className="h-10 w-40 text-base"
-        />
-      </Field>
+      <Toaster />
+      <ConfirmDialog />
     </div>
   )
 }

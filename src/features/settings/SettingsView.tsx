@@ -17,6 +17,7 @@ import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
 import { Section } from './parts'
 import { RulesTab } from './RulesTab'
+import { StartSection } from './StartSection'
 
 /** `path` : la fin de l'adresse (`/reglages/regles`) ; le premier onglet n'en a pas. */
 const TABS = [
@@ -43,7 +44,12 @@ export function SettingsView({ onImport }: { onImport: () => void }) {
   // onglets de l'application.
   return (
     <SwipeTabs label="Réglages" tabs={TABS} value={tab} onChange={setTab} className="space-y-6">
-      {tab === 'budget' && <BudgetTab />}
+      {tab === 'budget' && (
+        <>
+          <BudgetTab />
+          <StartSection />
+        </>
+      )}
       {tab === 'categories' && <CategoriesTab />}
       {tab === 'rules' && <RulesTab />}
       {tab === 'data' && <DataTab onImport={onImport} />}

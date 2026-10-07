@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { type Account, knownAccounts } from '@/domain/accounts'
+import { type Account, knownAccounts, newAccountId } from '@/domain/accounts'
 import {
   type Category,
   DEFAULT_SETTINGS,
@@ -77,6 +77,14 @@ interface SettingsState extends Settings {
   /** Ses comptes rejoignent le premier objectif de leur type ; ses cibles restent dans l'historique. */
   removeGoal: (id: string) => void
   setLivretFloor: (amount: number) => void
+  /** Les montants datés de l'ancien mois de départ le suivent, s'ils ne dépassent aucune autre modification. */
+  setStartMonth: (month: string) => void
+  /** Étape du démarrage ; `undefined` le termine. */
+  setOnboardingStep: (step: string | undefined) => void
+  /** Crée un compte à la main : banque, type et nom, sans numéro. */
+  addAccount: (account: Pick<Account, 'bank' | 'type' | 'name'>) => void
+  /** Retire un compte sans opérations ; ses règles de compte partent avec lui. */
+  removeAccount: (id: string) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -256,6 +264,35 @@ export const useSettings = create<SettingsState>()((set) => ({
         }))
       },
       setLivretFloor: (livretFloor) => set({ livretFloor }),
+      setStartMonth: (month) =>
+        set(({ startMonth, targetHistory }) => {
+          if (month === startMonth) return {}
+          // Seulement sans autre modification datée entre les deux mois : l'ordre des cibles reste.
+          const [lo, hi] = [startMonth, month].sort()
+          const moved =
+            targetHistory.some((h) => h.from === startMonth) &&
+            !targetHistory.some((h) => h.from !== startMonth && h.from >= lo && h.from <= hi)
+          return {
+            startMonth: month,
+            ...(moved && {
+              targetHistory: targetHistory
+                .map((h) => (h.from === startMonth ? { ...h, from: month } : h))
+                .sort((a, b) => a.from.localeCompare(b.from)),
+            }),
+          }
+        }),
+      setOnboardingStep: (onboardingStep) => set({ onboardingStep }),
+      addAccount: (account) =>
+        set(({ accounts = [] }) => {
+          const id = newAccountId(account, accounts.map((a) => a.id))
+          return { accounts: [...accounts, { ...account, id }] }
+        }),
+      removeAccount: (id) =>
+        set(({ accounts = [], rules, accountRules = [] }) => ({
+          accounts: accounts.filter((a) => a.id !== id),
+          rules: rules.filter((r) => r.id !== `account-${id}`),
+          accountRules: accountRules.filter((a) => a !== id),
+        })),
       addAccounts: (added) =>
         set(({ accounts = [] }) => ({
           accounts: [...accounts, ...added.filter((a) => !accounts.some((x) => x.id === a.id))],
@@ -282,6 +319,7 @@ function syncedPart(state: Settings): SyncedSettings {
     envelopes,
     incomes,
     referenceIncome,
+    onboardingStep,
     projection,
   } = state
   return {
@@ -299,6 +337,7 @@ function syncedPart(state: Settings): SyncedSettings {
     envelopes,
     incomes,
     referenceIncome,
+    onboardingStep,
     projection,
   }
 }
@@ -380,19 +419,6 @@ function applyLatestRemote(): void {
 export function receiveRemoteSettings(remote: SavedSettings | null): void {
   latestRemote = remote
   if (pushTimer === undefined && !pushing) applyLatestRemote()
-}
-
-/**
- * Enregistre les réglages d'un démarrage, tout de suite et en entier. Lève une erreur si le
- * serveur les refuse : rien n'est alors changé.
- */
-export async function completeOnboarding(settings: StoredSettings): Promise<void> {
-  clearTimeout(pushTimer)
-  pushTimer = undefined
-  const clean = JSON.parse(JSON.stringify(settings)) as SyncedSettings
-  await mutate(api.settings.save, { settings: clean })
-  latestRemote = clean
-  if (!pushing) applyLatestRemote()
 }
 
 async function push(): Promise<void> {

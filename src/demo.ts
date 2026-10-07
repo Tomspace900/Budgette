@@ -16,6 +16,10 @@ const DEMO_OWNER_NAMES = ['Camille Dupont']
 export function loadBlank(): void {
   receiveRemoteSettings(null)
   useLedger.setState({ loaded: true })
+  // Comme `ConvexSync` : un livret ou un placement créé reçoit sa règle de compte.
+  useSettings.subscribe((settings, previous) => {
+    if (settings.accounts !== previous.accounts) ensureAccountRules([])
+  })
   Object.assign(window, { budgetteDemo: { useAi, useLedger, useSettings } })
 }
 
