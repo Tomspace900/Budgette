@@ -171,16 +171,16 @@ prélèvement, dans sa catégorie.
 
 Une opération qui tombe dans le repli est « à classer ». Gemini classe ces opérations mois par
 mois, une à une, parmi les dépenses, les revenus et l'épargne, avec au besoin leur ligne du
-budget de même nature. Il propose aussi pour chacune le nom lisible du marchand ou du tiers («
-PAYPAL *STEAMGAMES » → « Steam », « TOTALENERGIES » → « TotalEnergies ») et une description qui
-dit ce que c'était, en quelques mots (« plein d'essence », « forfait Navigo », « remboursement
-du prêt étudiant » pour une opération rattachée à cette ligne), enregistrés à la validation sans
-remplacer ceux posés à la main. Il ne crée aucune règle : sa mémoire est l'historique, la façon
-dont les opérations au même libellé ont déjà été classées (par une règle ou à la main), qu'il
-voit pour chaque opération, avec les règles de l'utilisateur en exemple. La revue liste toutes
-les opérations, les plus récentes d'abord ; à la validation, chacune reçoit un choix manuel,
-même laissée dans sa catégorie de repli, et n'est plus « à classer ». Les règles restent celles
-qu'on crée soi-même (« Toujours » dans la fiche, Réglages → Règles).
+budget de même nature. Il propose aussi pour chacune un libellé lisible : le marchand ou le
+tiers, précédé de ce qu'il est quand c'est sûr et utile (« APRR » → « Péage APRR », « LE BRIXTON
+» → « Bar Le Brixton », « PAYPAL *STEAMGAMES » → « Steam »), et une description courte du
+marchand (« société d'autoroute », « fast-food »), enregistrés à la validation sans remplacer
+ceux posés à la main. Il ne crée aucune règle : sa mémoire est l'historique, la façon dont les
+opérations au même libellé ont déjà été classées (par une règle ou à la main), qu'il voit pour
+chaque opération, avec les règles de l'utilisateur en exemple. La revue liste toutes les
+opérations, les plus récentes d'abord ; à la validation, chacune reçoit un choix manuel, même
+laissée dans sa catégorie de repli, et n'est plus « à classer ». Les règles restent celles qu'on
+crée soi-même (« Toujours » dans la fiche, Réglages → Règles).
 
 Le **copilote** (le chat) répond à partir des données des douze derniers mois et peut, à la
 demande, proposer des modifications : sur des opérations (catégorie, ligne du budget, lissage,

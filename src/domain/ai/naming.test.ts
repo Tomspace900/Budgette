@@ -47,9 +47,9 @@ describe('nommage du mois', () => {
     expect(prompt).toContain('"ref":"o2","libelle":"EDF","brut":"PRLV EDF CLIENTS","type":"Carte","montant":-11.99,"date":"2026-09-10","categorie":"Logement","budget":"dépense prévue Énergie"')
     expect(prompt).not.toContain('"id"')
     expect(NAMING_SYSTEM).toContain('« PAYPAL *STEAMGAMES » → « Steam »')
-    // Le nom reste le marchand ; la description dit ce que c'était.
-    expect(NAMING_SYSTEM).toContain('« TOTALENERGIES » → « TotalEnergies »')
-    expect(NAMING_SYSTEM).toContain('« TotalEnergies » → « plein d\'essence »')
+    // Un type devant le nom quand il est utile ; une description courte du marchand.
+    expect(NAMING_SYSTEM).toContain('« APRR » → « Péage APRR »')
+    expect(NAMING_SYSTEM).toContain('« société d\'autoroute », « fast-food »')
   })
 
   it('garde ce que Gemini apporte, sans libellé identique au relevé', () => {

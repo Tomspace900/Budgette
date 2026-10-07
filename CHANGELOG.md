@@ -3,6 +3,9 @@
 Une entrée par fusion dans `main`, la plus récente en tête. Les lignes s'affichent dans l'app
 (fenêtre de mise à jour, Réglages → Compte).
 
+## 1.1.2 — 2026-10-07
+- Retour aux noms précédents : le type devant le marchand quand il aide (« Péage APRR », « Bar Le Brixton »), une description courte (« fast-food »).
+
 ## 1.1.1 — 2026-10-07
 - Gemini garde le nom du marchand comme libellé (« TotalEnergies ») et dit ce que c'était dans la description (« plein d'essence »).
 
