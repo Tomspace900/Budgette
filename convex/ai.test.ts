@@ -24,8 +24,12 @@ const tx = (id: string, over: Partial<Transaction> = {}): Transaction => ({
   ...over,
 })
 
+/** Base du test en cours : ses tâches programmées se terminent avant le test suivant. */
+let current: ReturnType<typeof convexTest> | undefined
+
 async function setup() {
   const t = convexTest(schema, modules)
+  current = t
   const [ownerId, otherId] = await t.run(async (ctx) => [
     await ctx.db.insert('users', { email: 'moi@example.com' }),
     await ctx.db.insert('users', { email: 'autre@example.com' }),
@@ -64,7 +68,17 @@ beforeEach(() => {
   vi.stubEnv('GEMINI_API_KEY', 'cle-serveur')
   vi.stubEnv('SITE_URL', 'http://localhost:5173')
 })
-afterEach(() => {
+afterEach(async () => {
+  // Le nommage de fond, programmé par un import ou un classement, appellerait sinon Gemini
+  // pendant le test suivant, dans son faux Gemini.
+  const t = current
+  current = undefined
+  if (t) {
+    await vi.waitFor(async () => {
+      const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+      expect(jobs.filter((j) => j.state.kind === 'pending' || j.state.kind === 'inProgress')).toEqual([])
+    })
+  }
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
