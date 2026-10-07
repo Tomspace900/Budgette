@@ -5,15 +5,12 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { parseChangelog } from './src/lib/changelog.ts'
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
-const releases = parseChangelog(readFileSync('CHANGELOG.md', 'utf8'))
 const build = {
   version,
   commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local',
   date: new Date().toISOString(),
-  notes: releases.find((r) => r.version === version)?.notes ?? [],
 }
 
 // https://vite.dev/config/
@@ -23,7 +20,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    // `version.json`, hors du cache : l'app ouverte y lit ce qu'apporte la version qui l'attend.
+    // `version.json`, hors du cache : l'app ouverte y lit le numéro de la version qui l'attend.
     {
       name: 'budgette-version',
       apply: 'build',
@@ -31,7 +28,7 @@ export default defineConfig({
         this.emitFile({
           type: 'asset',
           fileName: 'version.json',
-          source: JSON.stringify({ version, commit: build.commit, releases: releases.slice(0, 20) }),
+          source: JSON.stringify({ version, commit: build.commit }),
         })
       },
     },
