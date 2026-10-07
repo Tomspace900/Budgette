@@ -186,7 +186,9 @@ chaque proposition (opération, catégorie et ligne connues, ligne de la nature 
 lissage de 2 à 60 mois et seulement pour une dépense, lissée ou exceptionnelle mais pas les deux)
 et renvoie les erreurs au modèle. Rien n'est appliqué sans la carte affichée sous la réponse :
 « Appliquer », puis « Annuler » remet tout comme avant ; une carte déjà appliquée l'indique. Une
-ligne prévue créée prend sa cible à partir du mois affiché pendant la demande.
+ligne prévue créée prend sa cible à partir du mois affiché pendant la demande. Le copilote sait dire ce
+qu'il fait et ne fait pas : il renvoie vers « Classer » et « Nommer » pour tout un mois, et vers
+l'application pour les réglages, les suppressions et les imports.
 
 Une opération positive dans une catégorie de dépense est un remboursement et vient en déduction
 de cette dépense.
