@@ -3,6 +3,9 @@
 Une entrée par fusion dans `main`, la plus récente en tête. Les lignes s'affichent dans l'app
 (fenêtre de mise à jour, Réglages → Compte).
 
+## 1.1.3 — 2026-10-07
+- Noms proposés par Gemini : plus d'exemple « Navigo IDFM ».
+
 ## 1.1.2 — 2026-10-07
 - Retour aux noms précédents : le type devant le marchand quand il aide (« Péage APRR », « Bar Le Brixton »), une description courte (« fast-food »).
 
