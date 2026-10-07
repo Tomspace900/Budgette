@@ -269,4 +269,14 @@ describe('démarrage', () => {
     const { accounts, rules, accountRules } = useSettings.getState()
     expect({ accounts, rules, accountRules }).toEqual({ accounts: [], rules: [], accountRules: [] })
   })
+
+  it('une catégorie standard retirée revient à sa place, avec son identifiant', () => {
+    useSettings.setState({ categories: DEFAULT_SETTINGS.categories, rules: [] })
+    const { removeCategory, addDefaultCategory } = useSettings.getState()
+    removeCategory('outings')
+    addDefaultCategory('outings')
+    expect(useSettings.getState().categories).toEqual(DEFAULT_SETTINGS.categories)
+    addDefaultCategory('outings')
+    expect(useSettings.getState().categories).toHaveLength(DEFAULT_SETTINGS.categories.length)
+  })
 })

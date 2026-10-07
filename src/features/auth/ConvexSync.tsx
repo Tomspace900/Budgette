@@ -112,7 +112,7 @@ function Skeleton() {
     return (
       <main className="grid min-h-dvh place-items-center px-6 text-center">
         <div className="flex max-w-xs flex-col items-center gap-3">
-          <p className="text-sm text-muted-foreground">Le chargement de vos données n'aboutit pas.</p>
+          <p className="text-sm text-muted-foreground">Le chargement de tes données n'aboutit pas.</p>
           <Button variant="secondary" onClick={() => window.location.reload()}>
             Recharger
           </Button>

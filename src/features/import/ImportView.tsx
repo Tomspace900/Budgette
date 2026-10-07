@@ -24,7 +24,7 @@ export function ImportView({ failures, onFiles }: ImportViewProps) {
         className="flex w-full flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-6 py-12 text-center transition-colors hover:border-ring hover:bg-accent"
       >
         <FileUp className="size-6 text-muted-foreground" aria-hidden />
-        <span className="text-sm font-medium">Déposez vos exports CSV ici</span>
+        <span className="text-sm font-medium">Dépose tes exports CSV ici</span>
       </button>
       <input
         ref={input}
@@ -107,7 +107,7 @@ export function BackupSection() {
             count > 0 &&
             !(await confirm({
               title: 'Restaurer cette sauvegarde ?',
-              description: 'Elle remplace les relevés et réglages actuels, sur tous vos appareils.',
+              description: 'Elle remplace les relevés et réglages actuels, sur tous tes appareils.',
               confirmLabel: 'Restaurer',
             }))
           ) {
