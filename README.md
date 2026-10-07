@@ -18,6 +18,8 @@ Le projet utilise `pnpm` ; `npm install` ne fonctionne pas sur ce dépôt.
 Pour parcourir l'interface sans se connecter, ouvrir `http://localhost:5173/?demo` : l'app
 tourne alors sur des relevés fictifs gardés en mémoire, sans rien écrire sur Convex. Ce mode
 n'existe que sur le serveur de développement.
+`http://localhost:5173/?demo&onboarding` part au contraire d'une base vierge, pour parcourir le
+démarrage.
 
 ## Organisation
 
@@ -76,8 +78,18 @@ standard, à renommer ou supprimer : quatorze de dépense (logement, courses, re
 santé, abonnements et télécoms, shopping, loisirs, voyages, enfants, impôts, banque et
 assurances, cadeaux, divers), cinq de revenu (salaire, aides et allocations, cadeaux reçus,
 intérêts, autres revenus), deux d'épargne (épargne, investissement) et Virement interne, plus deux
-objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue, aucune règle : tout
-cela se crée dans l'application.
+objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue, aucune règle.
+
+Tant qu'une base n'a ni réglages enregistrés ni relevés, le **démarrage** (`src/domain/onboarding.ts`)
+remplace l'application. Il part de ces réglages standard et demande, étape par étape : le nom tel
+que les banques l'écrivent (premier de **mes noms**), les comptes (banque, type et nom, sans
+numéro ; au moins un), les catégories à garder et leurs enveloppes, les lignes du budget avec leur
+montant (marge prévue calculée en direct), le mois de départ et le matelas d'urgence. Il écrit
+tout d'un coup, avec la règle de chaque livret et placement et aucune autre, puis ouvre l'import.
+Un compte Trade Republic y reçoit l'identifiant de ses relevés (`tr`, `pea`) et se retrouve à
+coup sûr ; un compte BoursoBank ou Caisse d'Épargne, sans numéro, est proposé au premier import
+qui le concerne, puis reconnu par le numéro de ses opérations. Une base déjà réglée ne le revoit
+jamais : repartir de zéro, c'est vider ses données dans Convex, hors de l'application.
 
 Une catégorie créée est une dépense, un revenu ou de l'épargne. Seules les catégories que le code
 désigne, les replis « Divers » et « Autres revenus » et « Virement interne », ne se suppriment pas

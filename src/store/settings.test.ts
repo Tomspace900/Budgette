@@ -5,7 +5,15 @@ const mutation = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 
 import { DEFAULT_SETTINGS } from '@/domain/settings'
-import { ensureAccountRules, receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
+import { buildSettings, initialDraft } from '@/domain/onboarding'
+import {
+  completeOnboarding,
+  ensureAccountRules,
+  receiveRemoteSettings,
+  restoreSettings,
+  snapshotSettings,
+  useSettings,
+} from './settings'
 
 const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
 const saves = () => mutation.mock.calls.filter(([, args]) => 'settings' in args).map(([, args]) => args.settings)
@@ -213,5 +221,28 @@ describe('enveloppes et revenus prévus', () => {
     expect(state.referenceIncome).toBe(caf)
     expect(state.categories.find((c) => c.id === 'salary')?.plannedId).toBeUndefined()
     await vi.runAllTimersAsync()
+  })
+})
+
+describe('démarrage', () => {
+  it("une base vierge n'a pas de réglages enregistrés ; le démarrage les enregistre aussitôt, en entier", async () => {
+    expect(useSettings.getState().saved).toBe(false)
+    const settings = buildSettings({ ...initialDraft('2026-09'), name: 'Camille Dupont' })
+    await completeOnboarding(settings)
+    expect(saves()).toEqual([JSON.parse(JSON.stringify(settings))])
+    expect(useSettings.getState()).toMatchObject({ saved: true, startMonth: '2026-09', ownerNames: ['Camille Dupont'] })
+    await vi.runAllTimersAsync()
+    expect(saves()).toHaveLength(1)
+  })
+
+  it('un enregistrement refusé ne change rien', async () => {
+    mutation.mockRejectedValueOnce(new Error('hors ligne'))
+    await expect(completeOnboarding(buildSettings(initialDraft('2026-09')))).rejects.toThrow('hors ligne')
+    expect(useSettings.getState()).toMatchObject({ saved: false, startMonth: DEFAULT_SETTINGS.startMonth })
+  })
+
+  it('des réglages reçus du serveur comptent comme enregistrés', () => {
+    receiveRemoteSettings({ ...defaults })
+    expect(useSettings.getState().saved).toBe(true)
   })
 })
