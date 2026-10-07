@@ -253,7 +253,7 @@ export function TransactionsView({
                 {formatDay(date, false)}
                 <Amount cents={list.reduce((sum, t) => sum + t.amount, 0)} sign />
               </h3>
-              <ul className="divide-y rounded-xl border bg-card">
+              <ul className="divide-y overflow-hidden rounded-xl border bg-card">
                 {list.map((t) => (
                   <TransactionRow key={t.id} t={t} />
                 ))}

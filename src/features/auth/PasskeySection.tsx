@@ -15,7 +15,7 @@ const day = (time: number) =>
 export function PasskeySection() {
   const list = useQuery(api.passkeys.list)
   const remove = useMutation(api.passkeys.remove)
-  const passkeys = usePasskeys()
+  const passkeys = usePasskeys('registration')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

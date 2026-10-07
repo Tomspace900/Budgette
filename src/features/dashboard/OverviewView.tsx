@@ -253,7 +253,7 @@ export function OverviewView({
               </p>
             )}
           </div>
-          <ul className="divide-y rounded-xl border bg-card">
+          <ul className="divide-y overflow-hidden rounded-xl border bg-card">
             {categories.map((c) => (
               <li key={c.id}>
                 <button
@@ -305,7 +305,7 @@ export function OverviewView({
 
         <section>
           <h2 className="mb-2 text-sm font-medium">Réel et prévu</h2>
-          <ul className="divide-y rounded-xl border bg-card">
+          <ul className="divide-y overflow-hidden rounded-xl border bg-card">
             {activeLines.map((line) => (
               <LineRow
                 key={line.id}

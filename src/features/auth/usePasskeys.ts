@@ -2,7 +2,9 @@ import { useAuthActions } from '@convex-dev/auth/react'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { useAction } from 'convex/react'
 import { ConvexError } from 'convex/values'
+import { useEffect, useRef } from 'react'
 import { api } from '../../../convex/_generated/api'
+import type { Id } from '../../../convex/_generated/dataModel'
 
 const PASSWORD_HERE = 'budgette-password-sign-in'
 
@@ -46,23 +48,78 @@ export function authErrorMessage(error: unknown): string {
     // L'utilisateur a fermé la fenêtre du système ou laissé passer le délai.
     if (error.name === 'NotAllowedError') return 'Demande annulée.'
     if (error.name === 'InvalidStateError') return "Cet appareil a déjà une clé d'accès pour Budgette."
+    // Le domaine ouvert n'est pas celui que déclare SITE_URL sur le déploiement Convex.
+    if (error.name === 'SecurityError') return `Clé d'accès refusée pour ${location.hostname} : SITE_URL ne correspond pas.`
     if (/InvalidSecret|InvalidAccountId/.test(error.message)) return 'E-mail ou mot de passe incorrect.'
     if (/inscriptions sont fermées/.test(error.message)) return 'Ce budget a déjà un propriétaire.'
     if (/Invalid password/.test(error.message)) return 'Le mot de passe doit faire au moins 8 caractères.'
   }
-  return "La connexion a échoué. Réessayez."
+  const detail = error instanceof Error ? ` (${error.name} : ${error.message})` : ''
+  return `La connexion a échoué. Réessayez.${detail}`
 }
 
-export function usePasskeys() {
+interface Challenge {
+  challengeId: Id<'passkeyChallenges'>
+  options: string
+}
+
+/** Le serveur garde un défi 5 minutes : on le renouvelle avant. */
+const FRESH_MS = 4 * 60 * 1000
+
+/**
+ * Défi demandé avant l'appui. Safari n'ouvre la fenêtre biométrique que si l'appel WebAuthn suit
+ * le geste de près ; un aller-retour Convex entre les deux lui fait rejeter la demande
+ * (`NotAllowedError`), alors que Chrome sur ordinateur laisse passer.
+ */
+function usePreparedChallenge(begin: () => Promise<Challenge>, enabled: boolean) {
+  const ready = useRef<(Challenge & { at: number }) | null>(null)
+  const beginRef = useRef(begin)
+  useEffect(() => {
+    beginRef.current = begin
+  })
+
+  const prepare = () => {
+    ready.current = null
+    beginRef
+      .current()
+      .then((challenge) => {
+        ready.current = { ...challenge, at: Date.now() }
+      })
+      .catch(() => {
+        // Pas de défi d'avance : il sera demandé à l'appui.
+      })
+  }
+
+  useEffect(() => {
+    if (!enabled) return
+    prepare()
+    const timer = setInterval(prepare, FRESH_MS)
+    return () => {
+      clearInterval(timer)
+    }
+  }, [enabled])
+
+  /** Le défi prêt, sans attente ; sinon `null`. Un défi ne sert qu'une fois : le suivant est demandé. */
+  return (): Challenge | null => {
+    const current = ready.current
+    if (enabled) prepare()
+    return current && Date.now() - current.at < FRESH_MS ? current : null
+  }
+}
+
+/** `prepare` demande le défi d'avance pour l'action que l'écran propose. */
+export function usePasskeys(prepare?: 'registration' | 'authentication') {
   const { signIn } = useAuthActions()
   const beginRegistration = useAction(api.passkeys.beginRegistration)
   const finishRegistration = useAction(api.passkeys.finishRegistration)
   const beginAuthentication = useAction(api.passkeys.beginAuthentication)
+  const preparedRegistration = usePreparedChallenge(() => beginRegistration(), prepare === 'registration')
+  const preparedAuthentication = usePreparedChallenge(() => beginAuthentication(), prepare === 'authentication')
 
   return {
     /** Crée une clé d'accès sur cet appareil pour le compte connecté. */
     add: async () => {
-      const { challengeId, options } = await beginRegistration()
+      const { challengeId, options } = preparedRegistration() ?? (await beginRegistration())
       let response
       try {
         response = await startRegistration({ optionsJSON: JSON.parse(options) })
@@ -76,7 +133,7 @@ export function usePasskeys() {
     },
     /** Connexion par empreinte, visage ou code de l'appareil. */
     signIn: async () => {
-      const { challengeId, options } = await beginAuthentication()
+      const { challengeId, options } = preparedAuthentication() ?? (await beginAuthentication())
       const response = await startAuthentication({ optionsJSON: JSON.parse(options) })
       await signIn('passkey', { challengeId, response: JSON.stringify(response) })
       setWantsDevicePasskey(false)

@@ -75,8 +75,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 function SignIn({ setup }: { setup: boolean }) {
-  const passkeys = usePasskeys()
   const canUsePasskey = browserSupportsWebAuthn()
+  const passkeys = usePasskeys(!setup && canUsePasskey ? 'authentication' : undefined)
   const [withPassword, setWithPassword] = useState(setup || !canUsePasskey)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -175,7 +175,7 @@ function SignIn({ setup }: { setup: boolean }) {
 }
 
 function PasskeyPrompt({ onSkip, onDone }: { onSkip: () => void; onDone: () => void }) {
-  const passkeys = usePasskeys()
+  const passkeys = usePasskeys('registration')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   return (
