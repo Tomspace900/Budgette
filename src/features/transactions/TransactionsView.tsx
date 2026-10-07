@@ -7,7 +7,7 @@ import { TransactionRow } from '@/components/TransactionRow'
 import { knownAccounts } from '@/domain/accounts'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
-import { searchTransactions } from '@/domain/search'
+import { parseQuery, searchTransactions } from '@/domain/search'
 import { resolveCategory } from '@/domain/settings'
 import { Classifier } from '@/features/copilot/Classifier'
 import type { AccountId, Transaction } from '@/domain/types'
@@ -59,6 +59,7 @@ export function TransactionsView({
   }, [exceptionalIds, settings.smoothing])
   const reviewing = useAi((s) => s.suggestions.length > 0)
   const searching = query.trim() !== ''
+  const searchingPeriod = useMemo(() => parseQuery(query).periods.length > 0, [query])
   const unclassified = useMemo(
     () => new Set(classificationCandidates(transactions, undefined, settings).map((t) => t.id)),
     [transactions, settings],
@@ -148,7 +149,7 @@ export function TransactionsView({
         <input
           type="search"
           aria-label="Rechercher une opération"
-          placeholder="Rechercher par libellé, montant ou catégorie…"
+          placeholder="Rechercher par libellé, montant, mois ou catégorie…"
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           className="h-10 w-full rounded-xl border bg-card pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 hover:border-ring focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
@@ -211,7 +212,7 @@ export function TransactionsView({
           <p className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
             <span>
               <span className="num">{count}</span> opération{count > 1 ? 's' : ''}
-              {searching ? ', tous mois confondus' : ''}
+              {searching && !searchingPeriod ? ', tous mois confondus' : ''}
             </span>
             {narrowed && out < 0 && (
               <span>

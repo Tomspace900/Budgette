@@ -305,6 +305,26 @@ compte sert à créer la règle de chaque compte d'épargne ou de placement (liv
 placement → Investissement, et l'objectif du compte) et à reconnaître les virements internes ; le
 côté livret d'un virement reste de l'épargne, classé par sa règle. Un choix manuel passe avant.
 
+## Recherche d'opérations
+
+Un seul champ, dans Opérations et dans la palette (⌘K), sur tout l'historique ; casse et accents
+ignorés, résultats du plus récent au plus ancien. Code : `src/domain/search.ts`. Chaque partie
+de la requête doit correspondre :
+
+- un **mot** se cherche dans le libellé du relevé, le libellé choisi, la description, le libellé
+  brut, le compte, la catégorie et la ligne du budget ;
+- un **montant**, toujours en valeur absolue : `46,89` exact, `46` en euros entiers, `>46`,
+  `>=46`, `<46`, `<=46`, plage `46-100` ou `46..100` (bornes incluses) ; virgule ou point,
+  espaces autour des opérateurs permis ; un montant trouvé tel quel dans le texte compte aussi ;
+- `débits` ou `dépenses`, `crédits` ou `entrées` (au pluriel) : le sens de l'opération ;
+- une **période**, sur le mois budgétaire : `mars` (le dernier mars écoulé, par rapport au mois
+  le plus récent des opérations), `mars 2026`, `2026-03`, `en 2025` ; plusieurs périodes
+  s'additionnent (`mars avril`). Une année seule (`2026`) reste un montant ;
+- `cat:` (ou `catégorie:`) et `compte:` suivis du début d'un mot du nom : `cat:resto` trouve la
+  catégorie ou la ligne du budget, `compte:livret` le compte.
+
+Ce qui ne se lit pas ainsi (`>abc`, `foo:bar`) est cherché comme un mot.
+
 ## Données personnelles
 
 Rien de personnel n'est versionné. Sont ignorés par git :

@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { monthsOf } from '@/domain/months'
-import { searchTransactions } from '@/domain/search'
+import { searchTransactions, textWords } from '@/domain/search'
 import { OverviewView } from '@/features/dashboard/OverviewView'
 import { CopilotButton } from '@/features/copilot/CopilotButton'
 import { CopilotPanel } from '@/features/copilot/CopilotPanel'
@@ -230,7 +230,7 @@ export default function App() {
         detail: `${t.date.slice(8, 10)}/${t.date.slice(5, 7)} · ${formatEur(t.amount)}`,
         icon: Receipt,
         // Le libellé et le montant exact suffisent à isoler l'opération dans la liste.
-        run: () => open(`${t.label} ${formatEur(Math.abs(t.amount)).replace(/[^\d,]/g, '')}`),
+        run: () => open(`${textWords(t.label)} ${formatEur(Math.abs(t.amount)).replace(/[^\d,]/g, '')}`),
       })),
     ]
   }
