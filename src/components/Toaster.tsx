@@ -1,8 +1,9 @@
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { UpdatePrompt } from '@/components/UpdatePrompt'
 import { useToasts } from '@/store/toast'
 
-/** Pile des toasts, au-dessus de la barre de navigation sur téléphone. */
+/** Pile des toasts, au-dessus de la barre de navigation sur téléphone ; la mise à jour en tête. */
 export function Toaster() {
   const toasts = useToasts((s) => s.toasts)
   const dismiss = useToasts((s) => s.dismiss)
@@ -11,6 +12,7 @@ export function Toaster() {
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-center gap-2 px-4 md:right-6 md:bottom-6 md:left-auto md:items-end md:px-0"
     >
+      <UpdatePrompt />
       {toasts.map((t) => (
         <div
           key={t.id}
