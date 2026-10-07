@@ -123,7 +123,11 @@ export const classifyInput = internalQuery({
     const data = await snapshot(ctx)
     if (!data) return null
     const candidates = classificationCandidates(data.transactions, month, data.settings)
-    return { settings: data.settings, candidates, history: labelHistory(data.transactions, candidates, data.settings) }
+    // Les libellés ne peuvent pas servir de noms de champ (ASCII seulement) : l'historique voyage en paires.
+    const history = Object.entries(labelHistory(data.transactions, candidates, data.settings)).map(
+      ([label, counts]): [string, [string, number][]] => [label, Object.entries(counts)],
+    )
+    return { settings: data.settings, candidates, history }
   },
 })
 
@@ -169,12 +173,13 @@ export const classify = action({
     ),
   }),
   handler: async (ctx, { month, allowNewCategories }): Promise<{ suggestions: Suggestion[] }> => {
-    const input: { settings: Settings; candidates: Transaction[]; history: LabelHistory } | null = await ctx.runQuery(
+    const input: { settings: Settings; candidates: Transaction[]; history: [string, [string, number][]][] } | null = await ctx.runQuery(
       internal.ai.classifyInput,
       { month },
     )
     if (!input) throw new ConvexError('Accès refusé.')
-    const { settings, history } = input
+    const { settings } = input
+    const history: LabelHistory = Object.fromEntries(input.history.map(([label, counts]) => [label, Object.fromEntries(counts)]))
     const candidates = classificationOrder(input.candidates)
     if (candidates.length === 0) return { suggestions: [] }
 
