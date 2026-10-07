@@ -1,5 +1,6 @@
 import { KIND_LABEL } from '../accounts'
-import { resolveCategory, type Settings } from '../settings'
+import { smoothingOf } from '../budget'
+import { envelopeOf, envelopesOf, natureOf, plannedPoste, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 import { NAMING_RULES, readNaming } from './classify'
 
@@ -20,19 +21,41 @@ export const NAMING_SCHEMA = {
 }
 
 export const NAMING_SYSTEM = `Tu rends lisibles les opérations bancaires françaises d'un particulier. Pour chaque opération, renvoie son "ref", un "nom" et une "description".
-Indices : le libellé et le libellé brut, la catégorie où l'utilisateur l'a classée, la catégorie que la banque donne ("banque"), le code marchand ("mcc"), le type d'opération, le montant et la date.
+Indices : la catégorie où l'utilisateur l'a classée et sa place dans le budget ("budget" : enveloppe, dépense prévue, revenu, épargne, lissée ou exceptionnelle), sûres puisqu'il les a vérifiées ; le libellé et le libellé brut, la catégorie que la banque donne ("banque"), le code marchand ("mcc"), le type d'opération, le montant et la date.
 ${NAMING_RULES}`
 
 /**
- * Opérations du mois à nommer : celles qui n'ont encore ni libellé choisi ni description, hors
- * virements entre mes comptes.
+ * Opérations à nommer : déjà classées (leur catégorie et leur place dans le budget aident à les
+ * décrire), sans libellé choisi ni description, hors virements entre mes comptes. Celles qui
+ * restent à classer le seront d'abord : le classement les nomme en même temps.
  */
-export function namingCandidates(transactions: Transaction[], month: string): Transaction[] {
-  return transactions.filter((t) => t.budgetMonth === month && t.flow !== 'internal' && !t.customLabel && !t.description)
+export function namingCandidates(transactions: Transaction[], month: string | undefined, settings: Settings): Transaction[] {
+  return transactions.filter(
+    (t) =>
+      (month === undefined || t.budgetMonth === month) &&
+      t.flow !== 'internal' &&
+      !t.customLabel &&
+      !t.description &&
+      resolveCategory(t, settings).source !== 'default',
+  )
+}
+
+/** Place d'une opération dans le budget, telle que le modèle la lit. */
+function placement(t: Transaction, settings: Settings, exceptionalIds: ReadonlySet<string>): string {
+  const { categoryId, plannedId } = resolveCategory(t, settings)
+  const nature = natureOf(categoryId, settings)
+  const poste = plannedPoste(plannedId, settings)
+  if (nature === 'income') return poste?.kind === 'income' ? `revenu prévu ${poste.name}` : 'autre revenu'
+  if (nature === 'savings') return poste?.kind === 'goal' ? `objectif d'épargne ${poste.name}` : 'épargne'
+  if (exceptionalIds.has(t.id)) return 'exceptionnelle, hors budget'
+  const envelope = envelopesOf(settings).find((e) => e.id === envelopeOf(categoryId, settings))
+  const where = poste?.kind === 'planned' ? `dépense prévue ${poste.name}` : `enveloppe ${envelope?.name ?? ''}`.trim()
+  const months = smoothingOf(t, settings)
+  return months ? `${where}, lissée sur ${months} mois` : where
 }
 
 /** Le modèle ne voit que des références courtes, jamais les identifiants internes des opérations. */
-export function buildNamingPrompt(candidates: Transaction[], settings: Settings): string {
+export function buildNamingPrompt(candidates: Transaction[], settings: Settings, exceptionalIds: ReadonlySet<string> = new Set()): string {
   const names = new Map(settings.categories.map((c) => [c.id, c.name]))
   const rows = candidates.map((t, i) => {
     const bank = [t.bankParentCategory, t.bankCategory].filter(Boolean).join(' > ')
@@ -44,6 +67,7 @@ export function buildNamingPrompt(candidates: Transaction[], settings: Settings)
       montant: t.amount / 100,
       date: t.date,
       categorie: names.get(resolveCategory(t, settings).categoryId) ?? '',
+      budget: placement(t, settings, exceptionalIds),
       ...(bank ? { banque: bank } : {}),
       ...(t.mcc ? { mcc: t.mcc } : {}),
       ...(t.note && t.note !== t.label ? { description_bancaire: t.note } : {}),

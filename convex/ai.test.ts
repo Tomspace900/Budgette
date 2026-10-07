@@ -153,23 +153,28 @@ describe('classification', () => {
 })
 
 describe('nommage du mois', () => {
-  it('propose libellés et descriptions sans rien enregistrer, et refuse un autre compte', async () => {
+  it('propose libellés et descriptions des opérations classées, sans rien enregistrer, et refuse un autre compte', async () => {
     const { owner, other } = await setup()
+    // Le retrait reste à classer : il n'est pas nommé.
+    await owner.mutation(api.annotations.assign, { txId: 'cafe', categoryId: 'outings' })
+    await owner.mutation(api.annotations.assign, { txId: 'kiosque', categoryId: 'shopping' })
     const calls = stubGemini(() =>
       json(JSON.stringify([
-        { ref: 'o0', nom: 'Café Dupont', description: 'café de quartier' },
+        { ref: 'o0', nom: 'Café Dupont', description: 'café' },
         { ref: 'o1', nom: 'Kiosque Martin', description: 'marchand de journaux' },
-        { ref: 'o2', nom: 'Retrait', description: "retrait d'espèces" },
       ])),
     )
     const result = await owner.action(api.ai.name, { month: '2026-09' })
     expect(result.suggestions).toEqual([
-      { transactionId: 'cafe', description: 'café de quartier' },
+      { transactionId: 'cafe', description: 'café' },
       { transactionId: 'kiosque', description: 'marchand de journaux' },
-      { transactionId: 'retrait', label: 'Retrait', description: "retrait d'espèces" },
     ])
+    const prompt = calls[0].body.contents[0].parts[0].text as string
+    expect(prompt).toContain('"categorie":"Restos et sorties","budget":"enveloppe Plaisir"')
+    expect(prompt).not.toContain('Retrait PARIS')
     expect(calls[0].body.systemInstruction.parts[0].text).toContain('Tu rends lisibles')
-    expect(await owner.query(api.annotations.list, {})).toEqual([])
+    const annotations = await owner.query(api.annotations.list, {})
+    expect(annotations.every((a) => a.label === undefined && a.description === undefined)).toBe(true)
     await expect(other.action(api.ai.name, { month: '2026-09' })).rejects.toThrow('Accès refusé')
   })
 })
