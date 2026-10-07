@@ -1,19 +1,15 @@
 import {
-  CalendarDays,
-  Download,
   FileUp,
   LayoutDashboard,
   List,
-  LogOut,
+  PenLine,
   Receipt,
   type LucideIcon,
-  Save,
   Search,
   SlidersHorizontal,
   TrendingUp,
 } from 'lucide-react'
-import { useAuthActions } from '@convex-dev/auth/react'
-import { useQuery } from 'convex/react'
+import { useMutation, useQuery } from 'convex/react'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Command, CommandPalette } from '@/components/CommandPalette'
 import { AccountPromptDialog } from '@/components/AccountPromptDialog'
@@ -23,7 +19,7 @@ import { Toaster } from '@/components/Toaster'
 import { TransactionSheet } from '@/components/TransactionSheet'
 import { AppLogo } from '@/components/AppLogo'
 import { Button } from '@/components/ui/button'
-import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
+import { shiftMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { monthsOf } from '@/domain/months'
 import { searchTransactions } from '@/domain/search'
@@ -35,7 +31,6 @@ import { SavingsView } from '@/features/savings/SavingsView'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { TransactionsView } from '@/features/transactions/TransactionsView'
 import { isDemo } from '@/lib/convex'
-import { exportTransactionsCsv, saveBackup } from '@/lib/dataActions'
 import { haptic } from '@/lib/haptics'
 import { animateEnter, type Step, useSwipeTabs } from '@/lib/swipeTabs'
 import { navigation, type View } from '@/lib/useBackToClose'
@@ -76,11 +71,10 @@ export default function App() {
   const [toClassify, setToClassify] = useState(false)
   const [autoClassify, setAutoClassify] = useState<{ id: number; months: string[] } | null>(null)
   const filePicker = useRef<HTMLInputElement>(null)
-  const { signOut } = useAuthActions()
   const isDesktop = useIsDesktop()
   const nav = NAV.filter((n) => isDesktop || !n.desktopOnly)
   const aiStatus = useQuery(api.ai.status, isDemo ? 'skip' : {})
-  const conversation = useQuery(api.chat.list, aiStatus?.configured ? {} : 'skip')
+  const requestNaming = useMutation(api.naming.request)
   const geminiAvailable = aiStatus?.configured === true
 
   const months = monthsOf(transactions)
@@ -238,31 +232,23 @@ export default function App() {
     ]
   }
 
-  const commands: Command[] = [
-    ...nav.filter((n) => !empty || n.view === 'import').map((n) => ({
-      id: `go-${n.view}`,
-      label: `Aller à ${n.label}`,
-      keywords: 'ouvrir écran',
-      icon: n.icon,
-      run: () => setView(n.view),
-    })),
-    { id: 'import', label: 'Importer des relevés CSV', keywords: 'fichier bourso trade republic caisse epargne', shortcut: 'I', icon: FileUp, run: () => filePicker.current?.click() },
-    { id: 'signout', label: 'Se déconnecter', keywords: 'compte quitter', icon: LogOut, run: () => void signOut() },
-    ...(empty
-      ? []
-      : [
-          { id: 'csv-month', label: `Exporter les opérations de ${formatMonth(month).toLowerCase()} en CSV`, keywords: 'tableur excel', icon: Download, run: () => exportTransactionsCsv(month) },
-          { id: 'csv-all', label: 'Exporter toutes les opérations en CSV', keywords: 'tableur excel', icon: Download, run: () => exportTransactionsCsv() },
-          { id: 'backup', label: 'Enregistrer une sauvegarde complète', keywords: 'json backup', icon: Save, run: saveBackup },
-          ...months.toReversed().map((m) => ({
-            id: `month-${m}`,
-            label: `Afficher ${formatMonth(m).toLowerCase()}`,
-            keywords: 'mois',
-            icon: CalendarDays,
-            run: () => setSelectedMonth(m),
-          })),
-        ]),
-  ]
+  // Les commandes se limitent à ce qui ne se fait pas ailleurs en un geste.
+  const commands: Command[] =
+    geminiAvailable && !empty
+      ? [
+          {
+            id: 'name',
+            label: 'Nommer les opérations',
+            keywords: 'renommer libellés descriptions gemini',
+            icon: PenLine,
+            ai: true,
+            run: () =>
+              void requestNaming()
+                .then(() => toast('Nommage lancé en arrière-plan'))
+                .catch(() => toast("Le nommage n'a pas pu être lancé", { tone: 'error' })),
+          },
+        ]
+      : []
 
   return (
     <div ref={rootRef} className="min-h-dvh md:flex">
@@ -398,8 +384,7 @@ export default function App() {
           month
             ? {
                 available: geminiAvailable,
-                hasConversation: (conversation?.length ?? 0) > 0,
-                ask: (text) => openCopilot(text ?? undefined),
+                ask: (text) => openCopilot(text ?? undefined, { fresh: true }),
               }
             : undefined
         }
