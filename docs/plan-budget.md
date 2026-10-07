@@ -23,21 +23,6 @@ codée.
   ou une opération mal classée. Possible seulement avec un solde connu en début et en fin de
   période pour chaque compte.
 
-## Revue du mois
-
-Ce qui ne dépend pas du libellé mais du montant, des habitudes et de l'état du budget, dans une
-passe séparée, sur un mois déjà classé :
-
-- **Candidats choisis par le code** : montant au-delà d'un seuil face à l'enveloppe ou à la
-  médiane de la catégorie, dépense récurrente sans ligne prévue, catégorie très au-dessus de sa
-  moyenne.
-- **Gemini juge et explique** : lisser sur N mois (« ordinateur → 36 mois »), exceptionnelle
-  (« caution d'appartement »), créer une ligne prévue (« Spotify revient chaque mois »), ou
-  rien.
-- Chaque proposition s'accepte ou se refuse ; un refus est mémorisé et ne revient pas.
-- Contexte repris de celui du copilote (`src/domain/ai/context.ts`).
-- À trancher : lancée d'elle-même après l'import et le classement, ou par un bouton.
-
 ## Suite : autres améliorations IA
 
 - **Libellés des opérations** : libellé personnalisable par opération (et pour toutes celles
@@ -45,8 +30,8 @@ passe séparée, sur un mois déjà classé :
   (« PAYPAL *STEAMGAMES » → « Steam »). Le libellé brut reste consultable et les règles
   continuent de le lire.
 - **Analyse du mois en cours** : un bouton sur l'Aperçu qui ouvre le chat sur une analyse du
-  mois (où en est la marge, ce qui dérape, ce qui reste à classer ou à lisser). Peut se confondre
-  avec la revue du mois.
+  mois (où en est la marge, ce qui dérape, ce qui reste à classer ou à lisser), à côté de la revue
+  du mois.
 - **Reclasser un libellé d'un coup** : depuis la fiche, reclasser toutes les opérations au même
   libellé, puisque Gemini ne crée pas de règle. Seulement si le besoin apparaît.
 - **Chat mieux informé** : lui envoyer davantage de contexte, par exemple les règles et leur

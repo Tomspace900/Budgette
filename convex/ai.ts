@@ -11,7 +11,16 @@ import {
   parseClassification,
   type Suggestion,
 } from '../src/domain/ai/classify'
-import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
+import { budgetData, buildChatContext, type ChatContext } from '../src/domain/ai/context'
+import {
+  buildReviewPrompt,
+  parseReview,
+  REVIEW_SCHEMA,
+  REVIEW_SYSTEM,
+  type ReviewCandidate,
+  reviewCandidates,
+  type ReviewProposal,
+} from '../src/domain/ai/review'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { reconcile } from '../src/domain/reconcile'
 import { withSalaries } from '../src/domain/salary'
@@ -118,6 +127,20 @@ export const classifyInput = internalQuery({
   },
 })
 
+/** Points de la revue du mois et demande à Gemini, calculés à partir des données du serveur. */
+export const reviewInput = internalQuery({
+  args: { month: v.string(), today: v.string() },
+  handler: async (ctx, { month, today }) => {
+    const data = await snapshot(ctx)
+    if (!data) return null
+    const exceptional = new Set(data.exceptionalIds)
+    const candidates = reviewCandidates(data.transactions, month, data.settings, exceptional)
+    if (candidates.length === 0) return { candidates, prompt: '' }
+    const { data: budget } = budgetData(data.transactions, month, data.settings, exceptional, today)
+    return { candidates, prompt: buildReviewPrompt(candidates, data.transactions, data.settings, budget) }
+  },
+})
+
 /** Consigne du copilote : état et opérations du mois, calculés à partir des données du serveur. */
 export const chatContext = internalQuery({
   args: { month: v.string(), today: v.string() },
@@ -177,6 +200,40 @@ export const classify = action({
         (id) => fallbackCategory(byId.get(id)!, settings),
       ),
     }
+  },
+})
+
+/**
+ * Revue du mois : soumet à Gemini les points repérés par le code (grosses dépenses, dépenses
+ * récurrentes sans ligne prévue, catégories en hausse) et renvoie une proposition par point.
+ */
+export const review = action({
+  args: { month: v.string(), today: v.string() },
+  returns: v.object({
+    proposals: v.array(
+      v.object({
+        key: v.string(),
+        decision: v.union(v.literal('smooth'), v.literal('exceptional'), v.literal('line'), v.literal('none')),
+        months: v.optional(v.number()),
+        name: v.optional(v.string()),
+        reason: v.string(),
+      }),
+    ),
+  }),
+  handler: async (ctx, { month, today }): Promise<{ proposals: ReviewProposal[] }> => {
+    const input: { candidates: ReviewCandidate[]; prompt: string } | null = await ctx.runQuery(internal.ai.reviewInput, {
+      month,
+      today,
+    })
+    if (!input) throw new ConvexError('Accès refusé.')
+    if (input.candidates.length === 0) return { proposals: [] }
+    const raw = await generateJson<unknown>(
+      { apiKey: apiKey(), model: models().classify },
+      { system: REVIEW_SYSTEM, prompt: input.prompt, schema: REVIEW_SCHEMA },
+    ).catch((error: unknown) => {
+      throw new ConvexError(error instanceof Error ? error.message : String(error))
+    })
+    return { proposals: parseReview(raw, input.candidates) }
   },
 })
 

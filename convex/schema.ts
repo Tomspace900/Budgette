@@ -125,6 +125,8 @@ export const settingsFields = {
   /** Revenus prévus, au même format que `ExpectedIncome` dans `src/domain/settings.ts`. */
   incomes: v.optional(v.array(v.object({ id: v.string(), name: v.string() }))),
   referenceIncome: v.optional(v.string()),
+  /** Points de la revue du mois ignorés. */
+  reviewDismissed: v.optional(v.array(v.string())),
   projection: v.object({
     annualRate: v.number(),
     years: v.number(),

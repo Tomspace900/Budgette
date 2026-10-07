@@ -75,6 +75,21 @@ export function buildChatContext(
   exceptionalIds: ReadonlySet<string>,
   today: string,
 ): ChatContext {
+  const { data, rows } = budgetData(transactions, month, settings, exceptionalIds, today)
+  return { system: `${ROLE}\n\n${data}\n\n${RULES}`, rows }
+}
+
+/**
+ * Bloc <donnees> commun au copilote et à la revue du mois : fonctionnement du budget, état du
+ * mois et opérations numérotées des derniers mois.
+ */
+export function budgetData(
+  transactions: Transaction[],
+  month: string,
+  settings: Settings,
+  exceptionalIds: ReadonlySet<string>,
+  today: string,
+): { data: string; rows: SelectionRow[] } {
   const b = computeMonth(transactions, month, settings, exceptionalIds)
   const names = new Map(settings.categories.map((c) => [c.id, c.name]))
   const categoryOf = (t: Transaction) => {
@@ -119,9 +134,7 @@ Dépenses par catégorie : ${totals || 'aucune'}
 ${inMonth.map(row).join('\n')}`
   })
 
-  const system = `${ROLE}
-
-<donnees>
+  const data = `<donnees>
 Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Les revenus (les revenus prévus, comme le salaire, et tous les autres) financent les dépenses prévues (loyer, abonnements…, rattachées par des règles), le budget quotidien (toutes les dépenses ni prévues ni exceptionnelles, réparties en enveloppes selon leur catégorie, par exemple l'essentiel et le plaisir) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame, tout revenu l'augmente. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Chaque paiement d'une dépense prévue annuelle se lisse de lui-même sur les douze mois qui commencent au sien. Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
 
 Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
@@ -152,8 +165,6 @@ Matelas d'urgence sanctuarisé sur les livrets : ${euros(settings.livretFloor)}.
 Format : #numéro | date jour | compte | libellé | montant (négatif = débit) | catégorie Budgette | indices (code MCC, catégorie de la banque, description)
 
 ${history.join('\n\n')}
-</donnees>
-
-${RULES}`
-  return { system, rows }
+</donnees>`
+  return { data, rows }
 }
