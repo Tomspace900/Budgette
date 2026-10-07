@@ -137,6 +137,25 @@ export function freeAccountId(id: AccountId, taken: readonly AccountId[]): Accou
   return `${id}-${n}`
 }
 
+const slug = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'compte'
+
+/**
+ * Identifiant d'un compte créé à la main, sans numéro : celui des relevés Trade Republic (`tr`,
+ * `pea`), que l'import reconnaît à coup sûr ; sinon la banque et le nom. Un compte BoursoBank ou
+ * Caisse d'Épargne est proposé au premier import qui le concerne, puis reconnu par le numéro de
+ * ses opérations.
+ */
+export function newAccountId(account: Pick<Account, 'bank' | 'type' | 'name'>, taken: readonly AccountId[]): AccountId {
+  const tr = account.bank === 'traderepublic' ? { current: 'tr', investment: 'pea', savings: undefined }[account.type] : undefined
+  return freeAccountId(tr ?? `${account.bank}:${slug(account.name)}`, taken)
+}
+
 /**
  * Relevé lu, rattaché aux comptes choisis : ses opérations et ses soldes portent l'identifiant
  * retenu. `created` : les comptes nouveaux, à ajouter aux réglages.

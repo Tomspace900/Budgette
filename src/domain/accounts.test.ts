@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { type Account, accountOf, assignAccounts, defaultChoices, freeAccountId, proposeAccounts } from './accounts'
-import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET } from './fixtures'
+import { type Account, accountOf, assignAccounts, defaultChoices, freeAccountId, newAccountId, proposeAccounts } from './accounts'
+import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { reconcile } from './reconcile'
 import { DEFAULT_SETTINGS, resolveCategory, SAVINGS, withAccountRules } from './settings'
@@ -111,5 +111,38 @@ describe('type de compte', () => {
     expect(i).toMatchObject({ flow: 'external', pairedWith: 'vers-ldds' })
     // Compte courant, le même virement reste à un tiers.
     expect(reconcile([out, into])[0].flow).toBe('external')
+  })
+})
+
+describe('compte créé à la main, puis importé', () => {
+  const manual = (accounts: Pick<Account, 'bank' | 'type' | 'name'>[]) =>
+    accounts.reduce<Account[]>((list, a) => [...list, { ...a, id: newAccountId(a, list.map((x) => x.id)) }], [])
+
+  it('Trade Republic garde les identifiants de ses relevés et se retrouve à coup sûr', () => {
+    const accounts = manual([
+      { bank: 'traderepublic', type: 'current', name: 'Trade Republic' },
+      { bank: 'traderepublic', type: 'investment', name: 'PEA' },
+    ])
+    expect(accounts.map((a) => a.id)).toEqual(['tr', 'pea'])
+    const tr = parseBankCsv(TR)
+    expect(proposeAccounts(tr.accounts, accounts, []).every((p) => p.sure && p.match === p.account.id)).toBe(true)
+  })
+
+  it('un compte BoursoBank sans numéro est proposé au premier import', () => {
+    const accounts = manual([{ bank: 'boursobank', type: 'current', name: 'Compte courant' }])
+    expect(accounts[0].id).toBe('boursobank:compte-courant')
+    expect(proposeAccounts(parseBankCsv(BOURSO).accounts, accounts, [])).toEqual([
+      expect.objectContaining({ match: 'boursobank:compte-courant', sure: false }),
+    ])
+  })
+
+  it('deux comptes au même nom reçoivent deux identifiants', () => {
+    const accounts = manual([
+      { bank: 'boursobank', type: 'savings', name: 'Épargne' },
+      { bank: 'boursobank', type: 'savings', name: 'épargne' },
+      { bank: 'traderepublic', type: 'current', name: 'TR' },
+      { bank: 'traderepublic', type: 'current', name: 'TR 2' },
+    ])
+    expect(accounts.map((a) => a.id)).toEqual(['boursobank:epargne', 'boursobank:epargne-2', 'tr', 'tr-2'])
   })
 })

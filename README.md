@@ -80,16 +80,21 @@ assurances, cadeaux, divers), cinq de revenu (salaire, aides et allocations, cad
 intérêts, autres revenus), deux d'épargne (épargne, investissement) et Virement interne, plus deux
 objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue, aucune règle.
 
-Tant qu'une base n'a ni réglages enregistrés ni relevés, le **démarrage** (`src/domain/onboarding.ts`)
-remplace l'application. Il part de ces réglages standard et demande, étape par étape : le nom tel
-que les banques l'écrivent (premier de **mes noms**), les comptes (banque, type et nom, sans
-numéro ; au moins un), les catégories à garder et leurs enveloppes, les lignes du budget avec leur
-montant (marge prévue calculée en direct), le mois de départ et le matelas d'urgence. Il écrit
-tout d'un coup, avec la règle de chaque livret et placement et aucune autre, puis ouvre l'import.
-Un compte Trade Republic y reçoit l'identifiant de ses relevés (`tr`, `pea`) et se retrouve à
-coup sûr ; un compte BoursoBank ou Caisse d'Épargne, sans numéro, est proposé au premier import
-qui le concerne, puis reconnu par le numéro de ses opérations. Une base déjà réglée ne le revoit
-jamais : repartir de zéro, c'est vider ses données dans Convex, hors de l'application.
+Sur une base vierge (ni réglages enregistrés ni relevés), le **démarrage**
+(`src/domain/onboarding.ts`) remplace l'application : il enchaîne les écrans des réglages, mes
+noms, les comptes, le départ (mois de départ, matelas d'urgence), les catégories et le budget,
+dont les montants sont datés du mois de départ. Chaque saisie s'enregistre comme ailleurs, et
+l'étape en cours avec les réglages (`onboardingStep`) : un rechargement ou un autre appareil
+reprend au même endroit. Il demande un nom et au moins un compte ; « Terminer » efface l'étape et
+ouvre l'import. Une base réglée avant lui ne le voit jamais : repartir de zéro, c'est vider ses
+données dans Convex, hors de l'application.
+
+Un compte se crée aussi à la main (Réglages → Données), sans numéro : banque, type et nom. Un
+compte Trade Republic y reçoit l'identifiant de ses relevés (`tr`, `pea`) et se retrouve à coup
+sûr ; un compte BoursoBank ou Caisse d'Épargne est proposé au premier import qui le concerne, puis
+reconnu par le numéro de ses opérations. Un compte sans opérations se retire. Le mois de départ se
+change dans Réglages → Budget ; les montants datés de l'ancien mois le suivent, tant qu'ils ne
+dépassent aucune autre modification datée.
 
 Une catégorie créée est une dépense, un revenu ou de l'épargne. Seules les catégories que le code
 désigne, les replis « Divers » et « Autres revenus » et « Virement interne », ne se suppriment pas

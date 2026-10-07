@@ -101,6 +101,8 @@ export const settingsFields = {
   ),
   /** Mes noms, tels que les banques les écrivent : un virement qui en porte un est à moi. */
   ownerNames: v.optional(v.array(v.string())),
+  /** Étape du démarrage en cours ; absente, le démarrage est fait. */
+  onboardingStep: v.optional(v.string()),
   /** Objectifs d'épargne, au même format que `SavingsGoal` dans `src/domain/settings.ts`. */
   savingsGoals: v.optional(
     v.array(v.object({ id: v.string(), name: v.string(), type: v.union(v.literal('savings'), v.literal('investment')) })),
