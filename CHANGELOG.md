@@ -3,6 +3,9 @@
 Une entrée par fusion dans `main`, la plus récente en tête. Les lignes s'affichent dans l'app
 (fenêtre de mise à jour, Réglages → Compte).
 
+## 1.1.1 — 2026-10-07
+- Gemini garde le nom du marchand comme libellé (« TotalEnergies ») et dit ce que c'était dans la description (« plein d'essence »).
+
 ## 1.1.0 — 2026-10-07
 - « À nommer », à côté d'« À classer » : Gemini nomme et décrit les opérations déjà classées, un mois à la fois.
 - Noms plus parlants : ce qui est payé pour un prêt ou un loyer (« Remboursement prêt étudiant »), le type et le commerce pour un achat (« Café Jolo »).
