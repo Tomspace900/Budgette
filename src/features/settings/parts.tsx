@@ -18,7 +18,7 @@ export function Section({
         <h2 className="min-w-0 flex-1 basis-56 text-sm font-medium">{title}</h2>
         {action}
       </div>
-      <div className="mt-2 divide-y rounded-xl border bg-card">{children}</div>
+      <div className="mt-2 divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
     </section>
   )
 }

@@ -67,7 +67,7 @@ export function ImportHistory() {
       <h2 className="text-sm font-medium">
         Imports <span className="num text-muted-foreground">· {count} opérations</span>
       </h2>
-      <ul className="divide-y rounded-xl border bg-card">
+      <ul className="divide-y overflow-hidden rounded-xl border bg-card">
         {imports.map((record) => (
           <ImportRow key={record.id} record={record} />
         ))}

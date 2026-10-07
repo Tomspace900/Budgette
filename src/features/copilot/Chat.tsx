@@ -165,13 +165,8 @@ export function Chat({
                   </div>
                 </div>
               ) : (
-                <div key={i} className="flex gap-3">
-                  <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-ai/15 text-ai">
-                    <Sparkles className="size-3.5" aria-hidden />
-                  </div>
-                  <div className="min-w-0 flex-1 pt-0.5 text-sm leading-relaxed text-foreground/90">
-                    {m.text ? <Markdown text={m.text} renderFence={renderBlock} /> : <AiLoader className="h-6" />}
-                  </div>
+                <div key={i} className="min-w-0 text-sm leading-relaxed text-foreground/90">
+                  {m.text ? <Markdown text={m.text} renderFence={renderBlock} /> : <AiLoader className="h-6" />}
                 </div>
               ),
             )}
