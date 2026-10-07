@@ -82,8 +82,14 @@ export function Classifier({
   // Une ligne change quelque chose si la catégorie ou la ligne du budget retenue diffère de celle en place.
   const changes = (s: Suggestion) =>
     s.categoryId === null || s.categoryId !== currentOf(s).categoryId || s.plannedId !== currentOf(s).plannedId
-  const changing = suggestions.filter(changes)
-  const kept = suggestions.filter((s) => !changes(s))
+  // Les plus récentes d'abord, comme la liste des opérations.
+  const byDate = (a: Suggestion, b: Suggestion) => {
+    const x = byId.get(a.transactionId)!
+    const y = byId.get(b.transactionId)!
+    return y.date.localeCompare(x.date) || x.amount - y.amount
+  }
+  const changing = suggestions.filter(changes).sort(byDate)
+  const kept = suggestions.filter((s) => !changes(s)).sort(byDate)
   const reviewedMonths = [...new Set(suggestions.map((s) => byId.get(s.transactionId)!.budgetMonth))].sort().reverse()
 
   /** Analyse les mois donnés, les uns après les autres ; les avis s'ajoutent à la revue. */
