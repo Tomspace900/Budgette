@@ -85,9 +85,11 @@ export const restore = mutation({
     transactions: v.array(transaction),
     closingBalances: v.array(balance),
     exceptionalIds: v.array(v.string()),
-    assignments: v.record(v.string(), v.string()),
-    plannedLinks: v.record(v.string(), v.string()),
-    smoothing: v.optional(v.record(v.string(), v.number())),
+    // En paires, pas en objets : un identifiant d'opération porte le libellé brut, et Convex
+    // n'accepte que de l'ASCII dans les noms de champ.
+    assignments: v.array(v.object({ txId: v.string(), categoryId: v.string() })),
+    plannedLinks: v.array(v.object({ txId: v.string(), plannedId: v.string() })),
+    smoothing: v.optional(v.array(v.object({ txId: v.string(), months: v.number() }))),
     naming: v.optional(
       v.array(v.object({ txId: v.string(), label: v.optional(v.string()), description: v.optional(v.string()) })),
     ),
@@ -105,23 +107,19 @@ export const restore = mutation({
     await upsertTransactions(ctx, userId, args.transactions)
     await setBalances(ctx, userId, args.closingBalances)
     const exceptional = new Set(args.exceptionalIds)
-    const smoothing = args.smoothing ?? {}
+    const assignments = new Map(args.assignments.map((a) => [a.txId, a.categoryId]))
+    const plannedLinks = new Map(args.plannedLinks.map((p) => [p.txId, p.plannedId]))
+    const smoothing = new Map((args.smoothing ?? []).map((s) => [s.txId, s.months]))
     const naming = new Map((args.naming ?? []).map((n) => [n.txId, n]))
-    const txIds = new Set([
-      ...exceptional,
-      ...Object.keys(args.assignments),
-      ...Object.keys(args.plannedLinks),
-      ...Object.keys(smoothing),
-      ...naming.keys(),
-    ])
+    const txIds = new Set([...exceptional, ...assignments.keys(), ...plannedLinks.keys(), ...smoothing.keys(), ...naming.keys()])
     for (const txId of txIds) {
       await ctx.db.insert('annotations', {
         userId,
         txId,
-        assignment: args.assignments[txId],
-        planned: args.plannedLinks[txId],
+        assignment: assignments.get(txId),
+        planned: plannedLinks.get(txId),
         exceptional: exceptional.has(txId) || undefined,
-        smoothMonths: smoothing[txId],
+        smoothMonths: smoothing.get(txId),
         label: naming.get(txId)?.label,
         description: naming.get(txId)?.description,
       })

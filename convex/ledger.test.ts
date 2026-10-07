@@ -188,8 +188,14 @@ describe('sauvegarde', () => {
       transactions: [tx('a'), tx('b')],
       closingBalances: [],
       exceptionalIds: ['a'],
-      assignments: { a: 'travel', b: 'outings' },
-      plannedLinks: { a: 'rent', c: '' },
+      assignments: [
+        { txId: 'a', categoryId: 'travel' },
+        { txId: 'b', categoryId: 'outings' },
+      ],
+      plannedLinks: [
+        { txId: 'a', plannedId: 'rent' },
+        { txId: 'c', plannedId: '' },
+      ],
       naming: [{ txId: 'b', label: 'Le Bistrot', description: 'restaurant' }],
     })
     expect((await owner.query(api.ledger.transactions, {})).map((t) => t.id).sort()).toEqual(['a', 'b'])
@@ -200,6 +206,22 @@ describe('sauvegarde', () => {
       { txId: 'b', assignment: 'outings', label: 'Le Bistrot', description: 'restaurant' },
       { txId: 'c', planned: '' },
     ])
+  })
+})
+
+describe('sauvegarde, libellés accentués', () => {
+  it('restaure les choix posés sur une opération dont l’identifiant porte un accent', async () => {
+    const { owner } = await setup()
+    const id = 'b:00012345678:2026-09-10:-1000:CARTE 09/09/26 CAFÉ DUPONT:0'
+    await owner.mutation(api.ledger.restore, {
+      transactions: [tx(id)],
+      closingBalances: [],
+      exceptionalIds: [],
+      assignments: [{ txId: id, categoryId: 'outings' }],
+      plannedLinks: [{ txId: id, plannedId: '' }],
+      smoothing: [{ txId: id, months: 12 }],
+    })
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: id, assignment: 'outings', planned: '', smoothMonths: 12 }])
   })
 })
 

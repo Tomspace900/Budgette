@@ -84,7 +84,7 @@ ${
 Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opération, renvoie "${NONE}". Ne devine pas.
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
 "nom" : le libellé lisible de l'opération, tel qu'on le dirait : le nom du commerce ou du tiers, avec ses majuscules usuelles, sans préfixe ni bruit bancaire (CB, PRLV, VIR, numéros, références, dates, villes, intermédiaire de paiement quand le commerce réel est connu). « PAYPAL *STEAMGAMES » → « Steam », « CARREFOURMARKET » → « Carrefour Market », « LE BRIXTON » → « Le Brixton », « VIR INST M MARTIN LEA » → « Léa Martin ». Reprends le libellé tel quel s'il est déjà lisible ; laisse vide si tu ne reconnais rien.
-"description" : ce qu'est l'opération, en quelques mots, sans répéter le nom (« salle d'escalade », « billet de train », « abonnement musical », « remboursement d'un repas ») ; vide si tu ne sais pas.
+"description" : une phrase courte et précise qui dit ce qu'est le commerce ou le tiers et ce qu'il vend, sans répéter le nom : « enseigne de supermarchés de proximité », « salle d'escalade », « terminal de paiement SumUp d'un petit commerce, ici un café », « opérateur de trottinettes en libre-service », « virement d'un particulier, part d'un repas remboursée ». Vide si tu ne reconnais rien.
 "reason" : seulement si tu réponds "${NONE}" : ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
 }
 
