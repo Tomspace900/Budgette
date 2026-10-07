@@ -1,5 +1,5 @@
 import { CalendarDays, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
@@ -32,7 +32,7 @@ import { useProjection } from '@/features/savings/useProjection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { AddRow, Field, PosteIcon, Section } from './parts'
+import { AddRow, Field, ListRow, PosteIcon, Section } from './parts'
 
 /**
  * Mois proposés pour dater une modification du budget : ceux des relevés, le mois en cours et
@@ -56,8 +56,8 @@ const names = (list: string[], max = 3) =>
   list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} +${list.length - max}`
 
 /**
- * Le budget du mois : quatre listes de postes, chacun avec sa cible, puis la marge. Une
- * modification s'enregistre aussitôt, à partir du mois choisi.
+ * Le budget du mois : quatre listes de postes, chacun avec sa cible, puis la marge. Un poste
+ * s'ouvre dans son volet, montant prêt à être retapé ; il s'enregistre à partir du mois choisi.
  */
 export function BudgetTab() {
   const settings = useSettings()
@@ -67,10 +67,11 @@ export function BudgetTab() {
   const [month, setMonth] = useState(current)
   const months = budgetMonths(monthsOf(transactions), current)
   const targets = targetsFor(settings, month)
-  const setTarget = (change: (t: Targets) => Targets) => settings.setTargets(month, change)
 
   const [edit, setEdit] = useState<Edit | null>(null)
   const [open, setOpen] = useState(false)
+  // Un poste existant s'ouvre sur son montant ; un nouveau, sur son nom.
+  const amountRef = useRef<HTMLInputElement>(null)
   const openEdit = (value: Edit) => {
     setEdit(value)
     setOpen(true)
@@ -118,14 +119,8 @@ export function BudgetTab() {
               name={income.name}
               detail={detail.filter(Boolean).join(' · ')}
               onOpen={() => openEdit({ kind: 'income', item: income })}
-            >
-              <MoneyInput
-                label={`Montant prévu pour ${income.name}`}
-                tone="gain"
-                value={incomeTarget(income.id, targets)}
-                onChange={(v) => setTarget((t) => ({ ...t, incomes: { ...t.incomes, [income.id]: v } }))}
-              />
-            </PosteRow>
+              amount={<Amount cents={incomeTarget(income.id, targets)} className="text-sm text-gain" />}
+            />
           )
         })}
         <AddRow label="Nouveau revenu prévu" onClick={() => openEdit({ kind: 'income', item: null })} />
@@ -154,18 +149,9 @@ export function BudgetTab() {
                 </>
               }
               onOpen={() => openEdit({ kind: 'planned', item: planned })}
-            >
-              {/* Une annuelle se lit à sa part du mois ; son montant par an se change dans son volet. */}
-              {yearly ? (
-                <Amount cents={monthlyShare(planned, targets)} className="w-28 pr-3 text-right text-sm" />
-              ) : (
-                <MoneyInput
-                  label={`Montant prévu pour ${planned.name}`}
-                  value={targets.planned[planned.id] ?? 0}
-                  onChange={(v) => setTarget((t) => ({ ...t, planned: { ...t.planned, [planned.id]: v } }))}
-                />
-              )}
-            </PosteRow>
+              // Une annuelle se lit à sa part du mois ; son volet donne son montant par an.
+              amount={<Amount cents={monthlyShare(planned, targets)} className="text-sm" />}
+            />
           )
         })}
         <AddRow label="Nouvelle dépense prévue" onClick={() => openEdit({ kind: 'planned', item: null })} />
@@ -181,13 +167,8 @@ export function BudgetTab() {
               name={envelope.name}
               detail={fed.length ? names(fed) : 'Aucune catégorie'}
               onOpen={() => openEdit({ kind: 'envelope', item: envelope })}
-            >
-              <MoneyInput
-                label={`Montant prévu pour ${envelope.name}`}
-                value={envelopeTarget(envelope.id, targets)}
-                onChange={(v) => setTarget((t) => ({ ...t, envelopes: { ...t.envelopes, [envelope.id]: v } }))}
-              />
-            </PosteRow>
+              amount={<Amount cents={envelopeTarget(envelope.id, targets)} className="text-sm" />}
+            />
           )
         })}
         <AddRow label="Nouvelle enveloppe" onClick={() => openEdit({ kind: 'envelope', item: null })} />
@@ -203,13 +184,8 @@ export function BudgetTab() {
               name={goal.name}
               detail={plural(rules, 'règle')}
               onOpen={() => openEdit({ kind: 'goal', item: goal })}
-            >
-              <MoneyInput
-                label={`Montant prévu pour ${goal.name}`}
-                value={goalTarget(goal.id, targets)}
-                onChange={(v) => setTarget((t) => ({ ...t, goals: { ...t.goals, [goal.id]: v } }))}
-              />
-            </PosteRow>
+              amount={<Amount cents={goalTarget(goal.id, targets)} className="text-sm" />}
+            />
           )
         })}
         <AddRow label="Nouvel objectif d'épargne" onClick={() => openEdit({ kind: 'goal', item: null })} />
@@ -229,18 +205,47 @@ export function BudgetTab() {
         <BudgetEffect targets={targets} />
       </section>
 
-      <Panel open={open} onClose={() => setOpen(false)} title={panelTitle(edit)}>
+      <Panel
+        open={open}
+        onClose={() => setOpen(false)}
+        title={panelTitle(edit)}
+        initialFocus={edit?.item ? amountRef : undefined}
+      >
         {edit?.kind === 'income' && (
-          <IncomeForm key={edit.item?.id ?? 'new'} income={edit.item} month={month} onDone={() => setOpen(false)} />
+          <IncomeForm
+            key={edit.item?.id ?? 'new'}
+            income={edit.item}
+            month={month}
+            amountRef={amountRef}
+            onDone={() => setOpen(false)}
+          />
         )}
         {edit?.kind === 'planned' && (
-          <PlannedForm key={edit.item?.id ?? 'new'} planned={edit.item} month={month} onDone={() => setOpen(false)} />
+          <PlannedForm
+            key={edit.item?.id ?? 'new'}
+            planned={edit.item}
+            month={month}
+            amountRef={amountRef}
+            onDone={() => setOpen(false)}
+          />
         )}
         {edit?.kind === 'envelope' && (
-          <EnvelopeForm key={edit.item?.id ?? 'new'} envelope={edit.item} month={month} onDone={() => setOpen(false)} />
+          <EnvelopeForm
+            key={edit.item?.id ?? 'new'}
+            envelope={edit.item}
+            month={month}
+            amountRef={amountRef}
+            onDone={() => setOpen(false)}
+          />
         )}
         {edit?.kind === 'goal' && (
-          <GoalForm key={edit.item?.id ?? 'new'} goal={edit.item} month={month} onDone={() => setOpen(false)} />
+          <GoalForm
+            key={edit.item?.id ?? 'new'}
+            goal={edit.item}
+            month={month}
+            amountRef={amountRef}
+            onDone={() => setOpen(false)}
+          />
         )}
       </Panel>
     </div>
@@ -262,37 +267,28 @@ function Total({ cents, gain }: { cents: number; gain?: boolean }) {
   return <Amount cents={cents} sign className={cn('text-sm', gain ? 'text-gain' : 'text-muted-foreground')} />
 }
 
-/** Ligne d'un poste : son volet s'ouvre d'un appui, son montant se change sur place. */
+/** Ligne d'un poste : un appui ouvre son volet, où se change aussi son montant. */
 function PosteRow({
   kind,
   name,
   detail,
   onOpen,
-  children,
+  amount,
 }: {
   kind: React.ComponentProps<typeof PosteIcon>['kind']
   name: string
   detail: React.ReactNode
   onOpen: () => void
-  children: React.ReactNode
+  amount: React.ReactNode
 }) {
   return (
-    <div className="flex min-h-14 items-center gap-2 py-1.5 pr-3 pl-1.5">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg px-1.5 text-left transition-colors hover:bg-accent"
-      >
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary">
-          <PosteIcon kind={kind} className="size-4 text-foreground" />
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm">{name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{detail}</span>
-        </span>
-      </button>
-      {children}
-    </div>
+    <ListRow
+      icon={<PosteIcon kind={kind} className="size-4 text-foreground" />}
+      label={name}
+      detail={detail}
+      trailing={amount}
+      onClick={onOpen}
+    />
   )
 }
 
@@ -360,20 +356,45 @@ function NameField({ value, onChange, label, placeholder }: { value: string; onC
   )
 }
 
-/** Montant prévu d'un nouveau poste, à partir du mois choisi. */
-function AmountField({ month, value, onChange, yearly }: { month: string; value: number; onChange: (v: number) => void; yearly?: boolean }) {
+type AmountRef = React.RefObject<HTMLInputElement | null>
+
+/** Montant prévu d'un poste, à partir du mois choisi. */
+function AmountField({
+  month,
+  value,
+  onChange,
+  yearly,
+  inputRef,
+}: {
+  month: string
+  value: number
+  onChange: (v: number) => void
+  yearly?: boolean
+  inputRef: AmountRef
+}) {
   return (
     <Field label={`Montant prévu ${yearly ? 'par an ' : 'par mois '}à partir de ${formatMonth(month).toLowerCase()}`}>
-      <MoneyInput value={value} onChange={onChange} label="Montant prévu" />
+      <MoneyInput ref={inputRef} value={value} onChange={onChange} label="Montant prévu" className="h-10 w-full text-base" />
     </Field>
   )
 }
 
 /** Un revenu prévu : son nom et s'il est la référence du mois ; les règles y rattachent les opérations. */
-function IncomeForm({ income, month, onDone }: { income: ExpectedIncome | null; month: string; onDone: () => void }) {
+function IncomeForm({
+  income,
+  month,
+  amountRef,
+  onDone,
+}: {
+  income: ExpectedIncome | null
+  month: string
+  amountRef: AmountRef
+  onDone: () => void
+}) {
   const settings = useSettings()
+  const stored = income ? incomeTarget(income.id, targetsFor(settings, month)) : 0
   const [name, setName] = useState(income?.name ?? '')
-  const [amount, setAmount] = useState(0)
+  const [amount, setAmount] = useState(stored)
   const [reference, setReference] = useState(!!income && referenceIncomeOf(settings) === income.id)
   const valid = name.trim() !== ''
   const save = () => {
@@ -381,7 +402,7 @@ function IncomeForm({ income, month, onDone }: { income: ExpectedIncome | null; 
     const state = useSettings.getState()
     const id = income?.id ?? state.addIncome(name.trim())
     if (income) state.renameIncome(id, name.trim())
-    else if (amount > 0) state.setTargets(month, (t) => ({ ...t, incomes: { ...t.incomes, [id]: amount } }))
+    if (amount !== stored) state.setTargets(month, (t) => ({ ...t, incomes: { ...t.incomes, [id]: amount } }))
     if (reference) state.setReferenceIncome(id)
     onDone()
   }
@@ -394,7 +415,7 @@ function IncomeForm({ income, month, onDone }: { income: ExpectedIncome | null; 
       }}
     >
       <NameField value={name} onChange={setName} label="Nom du revenu prévu" placeholder="Salaire, allocations…" />
-      {!income && <AmountField month={month} value={amount} onChange={setAmount} />}
+      <AmountField month={month} value={amount} onChange={setAmount} inputRef={amountRef} />
       <Field label="Référence du mois">
         <div className="flex gap-2" role="group" aria-label="Référence du mois">
           {(
@@ -434,10 +455,21 @@ function IncomeForm({ income, month, onDone }: { income: ExpectedIncome | null; 
 }
 
 /** Une enveloppe : son nom ; chaque catégorie de dépense choisit la sienne. */
-function EnvelopeForm({ envelope, month, onDone }: { envelope: Envelope | null; month: string; onDone: () => void }) {
+function EnvelopeForm({
+  envelope,
+  month,
+  amountRef,
+  onDone,
+}: {
+  envelope: Envelope | null
+  month: string
+  amountRef: AmountRef
+  onDone: () => void
+}) {
   const settings = useSettings()
+  const stored = envelope ? envelopeTarget(envelope.id, targetsFor(settings, month)) : 0
   const [name, setName] = useState(envelope?.name ?? '')
-  const [amount, setAmount] = useState(0)
+  const [amount, setAmount] = useState(stored)
   const last = envelopesOf(settings).length <= 1
   const valid = name.trim() !== ''
   const save = () => {
@@ -445,7 +477,7 @@ function EnvelopeForm({ envelope, month, onDone }: { envelope: Envelope | null; 
     const state = useSettings.getState()
     const id = envelope?.id ?? state.addEnvelope(name.trim())
     if (envelope) state.renameEnvelope(id, name.trim())
-    else if (amount > 0) state.setTargets(month, (t) => ({ ...t, envelopes: { ...t.envelopes, [id]: amount } }))
+    if (amount !== stored) state.setTargets(month, (t) => ({ ...t, envelopes: { ...t.envelopes, [id]: amount } }))
     onDone()
   }
   return (
@@ -457,7 +489,7 @@ function EnvelopeForm({ envelope, month, onDone }: { envelope: Envelope | null; 
       }}
     >
       <NameField value={name} onChange={setName} label="Nom de l'enveloppe" placeholder="Essentiel, plaisir, voiture…" />
-      {!envelope && <AmountField month={month} value={amount} onChange={setAmount} />}
+      <AmountField month={month} value={amount} onChange={setAmount} inputRef={amountRef} />
       <FormActions
         editing={!!envelope}
         valid={valid}
@@ -475,7 +507,17 @@ function EnvelopeForm({ envelope, month, onDone }: { envelope: Envelope | null; 
 }
 
 /** Une dépense prévue : son nom, sa périodicité et, pour une annuelle, son montant par an. */
-function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | null; month: string; onDone: () => void }) {
+function PlannedForm({
+  planned,
+  month,
+  amountRef,
+  onDone,
+}: {
+  planned: PlannedExpense | null
+  month: string
+  amountRef: AmountRef
+  onDone: () => void
+}) {
   const settings = useSettings()
   const targets = targetsFor(settings, month)
   const [name, setName] = useState(planned?.name ?? '')
@@ -528,7 +570,7 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
           ))}
         </div>
       </Field>
-      {(!planned || yearly) && <AmountField month={month} value={amount} onChange={setAmount} yearly={yearly} />}
+      <AmountField month={month} value={amount} onChange={setAmount} yearly={yearly} inputRef={amountRef} />
       <FormActions
         editing={!!planned}
         valid={valid}
@@ -546,19 +588,28 @@ function PlannedForm({ planned, month, onDone }: { planned: PlannedExpense | nul
 }
 
 /** Un objectif d'épargne : son nom et, à sa création, le type de comptes qu'il suit. */
-function GoalForm({ goal, month, onDone }: { goal: SavingsGoal | null; month: string; onDone: () => void }) {
+function GoalForm({
+  goal,
+  month,
+  amountRef,
+  onDone,
+}: {
+  goal: SavingsGoal | null
+  month: string
+  amountRef: AmountRef
+  onDone: () => void
+}) {
   const settings = useSettings()
+  const stored = goal ? goalTarget(goal.id, targetsFor(settings, month)) : 0
   const [name, setName] = useState(goal?.name ?? '')
   const [type, setType] = useState<SavingsGoal['type']>(goal?.type ?? 'savings')
-  const [amount, setAmount] = useState(0)
+  const [amount, setAmount] = useState(stored)
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
     if (goal) settings.updateGoal(goal.id, { name: name.trim() })
-    else {
-      const id = settings.addGoal(name.trim(), type)
-      if (amount > 0) useSettings.getState().setTargets(month, (t) => ({ ...t, goals: { ...t.goals, [id]: amount } }))
-    }
+    const id = goal?.id ?? settings.addGoal(name.trim(), type)
+    if (amount !== stored) useSettings.getState().setTargets(month, (t) => ({ ...t, goals: { ...t.goals, [id]: amount } }))
     onDone()
   }
   return (
@@ -592,9 +643,9 @@ function GoalForm({ goal, month, onDone }: { goal: SavingsGoal | null; month: st
               ))}
             </div>
           </Field>
-          <AmountField month={month} value={amount} onChange={setAmount} />
         </>
       )}
+      <AmountField month={month} value={amount} onChange={setAmount} inputRef={amountRef} />
       <FormActions
         editing={!!goal}
         valid={valid}

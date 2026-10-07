@@ -14,6 +14,8 @@ interface PanelProps {
   header?: React.ReactNode
   /** Barre d'actions collée en bas (Enregistrer, Supprimer…). */
   footer?: React.ReactNode
+  /** Champ à focaliser à l'ouverture, même au doigt : le clavier s'ouvre aussitôt. */
+  initialFocus?: React.RefObject<HTMLElement | null>
   children: React.ReactNode
 }
 
@@ -27,10 +29,12 @@ export function Panel(props: PanelProps) {
   return isDesktop ? <SidePanel {...props} /> : <BottomPanel {...props} />
 }
 
-function SidePanel({ open, onClose, title, description, header, footer, children }: PanelProps) {
+function SidePanel({ open, onClose, title, description, header, footer, initialFocus, children }: PanelProps) {
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent className="w-full gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">
+      <SheetContent
+        initialFocus={initialFocus}
+        className="w-full gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <SheetHeader className="border-b pr-12">
           <SheetTitle className="truncate">{title}</SheetTitle>
           {description && <SheetDescription render={<div />}>{description}</SheetDescription>}
@@ -43,7 +47,7 @@ function SidePanel({ open, onClose, title, description, header, footer, children
   )
 }
 
-function BottomPanel({ open, onClose, title, description, header, footer, children }: PanelProps) {
+function BottomPanel({ open, onClose, title, description, header, footer, initialFocus, children }: PanelProps) {
   return (
     <Drawer.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Drawer.Portal>
@@ -51,7 +55,9 @@ function BottomPanel({ open, onClose, title, description, header, footer, childr
         <Drawer.Viewport className="fixed inset-0 z-50 flex items-end justify-center">
           {/* Le bas déborde de 3rem sous l'écran : tiré vers le haut, le volet ne laisse pas de vide.
               Au moins 1,25rem reste visible sous le contenu, à l'écart des coins arrondis de l'écran. */}
-          <Drawer.Popup className="-mb-12 flex max-h-[calc(88dvh+3rem)] w-full flex-col rounded-t-2xl border-t bg-popover pb-[calc(max(env(safe-area-inset-bottom,0px),1.25rem)+3rem)] text-sm text-popover-foreground shadow-2xl outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-swiping:select-none data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)]">
+          <Drawer.Popup
+            initialFocus={initialFocus}
+            className="-mb-12 flex max-h-[calc(88dvh+3rem)] w-full flex-col rounded-t-2xl border-t bg-popover pb-[calc(max(env(safe-area-inset-bottom,0px),1.25rem)+3rem)] text-sm text-popover-foreground shadow-2xl outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-swiping:select-none data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)]">
             <div className="mx-auto mt-2 mb-1 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/40" aria-hidden />
             <div className="relative shrink-0 border-b px-4 pt-2 pb-4 pr-12">
               <Drawer.Title className="truncate text-base font-medium">{title}</Drawer.Title>
