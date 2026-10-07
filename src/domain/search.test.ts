@@ -92,13 +92,11 @@ describe('analyse de la requête', () => {
     expect(amount('46 .. 100')).toEqual([[4600, 10000]])
   })
 
-  it('lit débits et crédits', () => {
-    expect(parse('débits').sign).toBe('debit')
-    expect(parse('Dépenses').sign).toBe('debit')
-    expect(parse('crédits').sign).toBe('credit')
-    expect(parse('entrées').sign).toBe('credit')
-    expect(parse('credit agricole').words).toEqual(['credit', 'agricole'])
-    expect(parse('credit agricole').sign).toBeUndefined()
+  it('lit le sens, au singulier comme au pluriel, accents facultatifs', () => {
+    const sign = (query: string) => parse(query).signs.map((s) => s.sign)
+    for (const word of ['débit', 'debits', 'Dépense', 'depenses']) expect(sign(word)).toEqual(['debit'])
+    for (const word of ['crédit', 'Credits', 'entrée', 'entrees', 'revenu', 'Revenus']) expect(sign(word)).toEqual(['credit'])
+    expect(parse('credit agricole')).toMatchObject({ signs: [{ word: 'credit', sign: 'credit' }], words: ['agricole'] })
   })
 
   it('situe un mois sans année au dernier écoulé', () => {
@@ -129,7 +127,7 @@ describe('analyse de la requête', () => {
     expect(parse('débits > 46 mars cat:restos bistrot')).toEqual({
       words: ['bistrot'],
       amounts: [{ word: '>46', min: 4601, max: Infinity }],
-      sign: 'debit',
+      signs: [{ word: 'debits', sign: 'debit' }],
       periods: ['2026-03'],
       categories: ['restos'],
       accounts: [],
@@ -161,6 +159,16 @@ describe('recherche structurée', () => {
   it('filtre débits et crédits', () => {
     expect(ids('crédits')).toEqual(['refund'])
     expect(ids('débits dupont')).toEqual(['cafe'])
+    expect(ids('revenu')).toEqual(['refund'])
+  })
+
+  it('garde le mot du sens cherchable dans le texte', () => {
+    const loan = tx('loan', { label: 'ECHEANCE CREDIT', amount: -30000, date: '2026-03-05' })
+    const bank = tx('bank', { label: 'CREDIT AGRICOLE', amount: -1500, date: '2026-03-04' })
+    const found = (query: string) => searchTransactions([...all, loan, bank], classified, query).map((t) => t.id)
+    expect(found('crédit')).toEqual(['refund', 'loan', 'bank'])
+    expect(found('credit agricole')).toEqual(['bank'])
+    expect(found('débits')).toEqual(['cafe', 'loan', 'bank', 'ikea', 'bistrot'])
   })
 
   it('filtre par mois budgétaire', () => {

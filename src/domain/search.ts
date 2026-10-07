@@ -20,7 +20,8 @@ export interface ParsedQuery {
   /** Mots cherchés dans le texte de l'opération. */
   words: string[]
   amounts: AmountTerm[]
-  sign?: 'debit' | 'credit'
+  /** Sens cherché (« débits », « crédit », « revenus »…) ; le mot peut aussi se lire dans le texte. */
+  signs: { word: string; sign: 'debit' | 'credit' }[]
   /** Mois budgétaires (« 2026-03 ») ou années (« 2026 »). */
   periods: string[]
   /** Débuts de mot cherchés dans la catégorie ou la ligne du budget (`cat:`). */
@@ -31,10 +32,8 @@ export interface ParsedQuery {
 
 const MONTHS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre']
 const SIGNS = new Map<string, 'debit' | 'credit'>([
-  ['debits', 'debit'],
-  ['depenses', 'debit'],
-  ['credits', 'credit'],
-  ['entrees', 'credit'],
+  ...['debit', 'debits', 'depense', 'depenses'].map((w) => [w, 'debit'] as const),
+  ...['credit', 'credits', 'entree', 'entrees', 'revenu', 'revenus'].map((w) => [w, 'credit'] as const),
 ])
 const YEAR = /^(19|20)\d\d$/
 const NUMBER = String.raw`\d+(?:[.,]\d{1,2})?`
@@ -92,7 +91,7 @@ export function parseQuery(query: string, latestMonth = new Date().toISOString()
     .replace(/(\d)\s*(-|\.\.)\s*(?=\d)/g, '$1$2')
     .split(/\s+/)
     .filter(Boolean)
-  const parsed: ParsedQuery = { words: [], amounts: [], periods: [], categories: [], accounts: [] }
+  const parsed: ParsedQuery = { words: [], amounts: [], signs: [], periods: [], categories: [], accounts: [] }
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
     const next = tokens[i + 1]
@@ -120,7 +119,7 @@ export function parseQuery(query: string, latestMonth = new Date().toISOString()
     }
     const sign = SIGNS.get(token)
     if (sign) {
-      parsed.sign = sign
+      parsed.signs.push({ word: token, sign })
       continue
     }
     const field = /^(cat|categorie|compte):([\p{L}\p{N}].*)$/u.exec(token)
@@ -145,7 +144,7 @@ export function textWords(text: string): string {
 }
 
 const isEmpty = (q: ParsedQuery) =>
-  !q.words.length && !q.amounts.length && !q.sign && !q.periods.length && !q.categories.length && !q.accounts.length
+  !q.words.length && !q.amounts.length && !q.signs.length && !q.periods.length && !q.categories.length && !q.accounts.length
 
 /** Mots séparés par des espaces, précédés d'une espace : « Restos & sorties » → « restos sorties ». */
 const spaced = (text: string) => ` ${normalize(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}`
@@ -176,8 +175,6 @@ export function searchTransactions(
 
   return transactions
     .filter((t) => {
-      if (q.sign === 'debit' && t.amount >= 0) return false
-      if (q.sign === 'credit' && t.amount <= 0) return false
       if (q.periods.length && !q.periods.some((p) => t.budgetMonth.startsWith(p))) return false
       const account = accountOf(t.account, settings.accounts).name
       if (!q.accounts.every((value) => startsWord(account, value))) return false
@@ -185,11 +182,12 @@ export function searchTransactions(
       const category = categories.get(resolution.categoryId)
       const line = resolution.plannedId ? planned.get(resolution.plannedId) : undefined
       if (!q.categories.every((value) => startsWord(category, value) || startsWord(line, value))) return false
-      if (!q.words.length && !q.amounts.length) return true
       const text = normalize([t.label, t.customLabel, t.description, t.rawLabel, account, category, line].join(' '))
       const amount = Math.abs(t.amount)
       return (
         q.words.every((word) => text.includes(word)) &&
+        // « crédit agricole » : le sens, ou le mot dans le texte.
+        q.signs.every((s) => (s.sign === 'debit' ? t.amount < 0 : t.amount > 0) || text.includes(s.word)) &&
         q.amounts.every((a) => (amount >= a.min && amount <= a.max) || text.includes(a.word))
       )
     })

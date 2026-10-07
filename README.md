@@ -316,7 +316,8 @@ de la requête doit correspondre :
 - un **montant**, toujours en valeur absolue : `46,89` exact, `46` en euros entiers, `>46`,
   `>=46`, `<46`, `<=46`, plage `46-100` ou `46..100` (bornes incluses) ; virgule ou point,
   espaces autour des opérateurs permis ; un montant trouvé tel quel dans le texte compte aussi ;
-- `débits` ou `dépenses`, `crédits` ou `entrées` (au pluriel) : le sens de l'opération ;
+- `débit`, `dépense`, `crédit`, `entrée`, `revenu`, au singulier ou au pluriel : le sens de
+  l'opération ; le mot trouvé dans le texte compte aussi (« crédit agricole ») ;
 - une **période**, sur le mois budgétaire : `mars` (le dernier mars écoulé, par rapport au mois
   le plus récent des opérations), `mars 2026`, `2026-03`, `en 2025` ; plusieurs périodes
   s'additionnent (`mars avril`). Une année seule (`2026`) reste un montant ;
