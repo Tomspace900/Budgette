@@ -47,6 +47,9 @@ describe('nommage du mois', () => {
     expect(prompt).toContain('"ref":"o2","libelle":"EDF","brut":"PRLV EDF CLIENTS","type":"Carte","montant":-11.99,"date":"2026-09-10","categorie":"Logement","budget":"dépense prévue Énergie"')
     expect(prompt).not.toContain('"id"')
     expect(NAMING_SYSTEM).toContain('« PAYPAL *STEAMGAMES » → « Steam »')
+    // Une obligation est nommée par son objet, l'organisme reste dans la description.
+    expect(NAMING_SYSTEM).toContain('« Remboursement prêt étudiant »')
+    expect(NAMING_SYSTEM).toContain("l'organisme payé, pour ne pas le perdre")
   })
 
   it('garde ce que Gemini apporte, sans libellé identique au relevé', () => {
