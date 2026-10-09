@@ -55,11 +55,16 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
 const names = (list: string[], max = 3) =>
   list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} +${list.length - max}`
 
+/** Parties de l'onglet, que le démarrage pose une à une. */
+export type BudgetSection = 'incomes' | 'planned' | 'envelopes' | 'goals' | 'cushion'
+
 /**
  * Le budget du mois : quatre listes de postes, chacun avec sa cible, puis la marge. Un poste
  * s'ouvre dans son volet, montant prêt à être retapé ; il s'enregistre à partir du mois choisi.
+ * `sections` n'en montre que certaines, sans l'en-tête du mois.
  */
-export function BudgetTab({ from }: { from?: string } = {}) {
+export function BudgetTab({ from, sections }: { from?: string; sections?: BudgetSection[] } = {}) {
+  const shown = (section: BudgetSection) => sections === undefined || sections.includes(section)
   const settings = useSettings()
   const transactions = useLedger((s) => s.transactions)
   const current = todayIso().slice(0, 7)
@@ -96,118 +101,130 @@ export function BudgetTab({ from }: { from?: string } = {}) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-sm font-medium">Budget du mois</h2>
-        {from === undefined && (
-          <Picker
-            label="Mois à partir duquel les montants s'appliquent"
-            value={month}
-            onChange={setMonth}
-            options={months.map((m) => ({
-              value: m,
-              label: `Montants dès ${formatMonth(m).toLowerCase()}`,
-              icon: <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
-            }))}
-            className="w-auto"
-          />
-        )}
-      </div>
-
-      <Section title="Revenus prévus" action={<Total cents={incomeTotal} gain />}>
-        {incomes.map((income) => {
-          const detail = [income.id === reference ? 'Référence du mois' : '', plural(rulesOf(income.id), 'règle')]
-          return (
-            <PosteRow
-              key={income.id}
-              kind="income"
-              name={income.name}
-              detail={detail.filter(Boolean).join(' · ')}
-              onOpen={() => openEdit({ kind: 'income', item: income })}
-              amount={<Amount cents={incomeTarget(income.id, targets)} className="text-sm text-gain" />}
+      {sections === undefined && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h2 className="text-sm font-medium">Budget du mois</h2>
+          {from === undefined && (
+            <Picker
+              label="Mois à partir duquel les montants s'appliquent"
+              value={month}
+              onChange={setMonth}
+              options={months.map((m) => ({
+                value: m,
+                label: `Montants dès ${formatMonth(m).toLowerCase()}`,
+                icon: <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+              }))}
+              className="w-auto"
             />
-          )
-        })}
-        <AddRow label="Nouveau revenu prévu" onClick={() => openEdit({ kind: 'income', item: null })} />
-      </Section>
-
-      <Section title="Dépenses prévues" action={<Total cents={-plannedTotal} />}>
-        {settings.planned.map((planned) => {
-          const rules = rulesOf(planned.id)
-          const yearly = planned.period === 'yearly'
-          const period = yearly ? (
-            <>
-              Annuelle · <Amount cents={targets.planned[planned.id] ?? 0} />
-              /an
-            </>
-          ) : (
-            'Mensuelle'
-          )
-          return (
-            <PosteRow
-              key={planned.id}
-              kind="planned"
-              name={planned.name}
-              detail={
-                <>
-                  {period} · {plural(rules, 'règle')}
-                </>
-              }
-              onOpen={() => openEdit({ kind: 'planned', item: planned })}
-              // Une annuelle se lit à sa part du mois ; son volet donne son montant par an.
-              amount={<Amount cents={monthlyShare(planned, targets)} className="text-sm" />}
-            />
-          )
-        })}
-        <AddRow label="Nouvelle dépense prévue" onClick={() => openEdit({ kind: 'planned', item: null })} />
-      </Section>
-
-      <Section title="Enveloppes" action={<Total cents={-envelopeTotal} />}>
-        {envelopes.map((envelope) => {
-          const fed = categoriesOf((id) => isExpense(id) && envelopeOf(id, settings) === envelope.id)
-          return (
-            <PosteRow
-              key={envelope.id}
-              kind="envelope"
-              name={envelope.name}
-              detail={fed.length ? names(fed) : 'Aucune catégorie'}
-              onOpen={() => openEdit({ kind: 'envelope', item: envelope })}
-              amount={<Amount cents={envelopeTarget(envelope.id, targets)} className="text-sm" />}
-            />
-          )
-        })}
-        <AddRow label="Nouvelle enveloppe" onClick={() => openEdit({ kind: 'envelope', item: null })} />
-      </Section>
-
-      <Section title="Objectifs d'épargne" action={<Total cents={-goalTotal} />}>
-        {goals.map((goal) => {
-          const rules = rulesOf(goal.id)
-          return (
-            <PosteRow
-              key={goal.id}
-              kind={goal.type}
-              name={goal.name}
-              detail={plural(rules, 'règle')}
-              onOpen={() => openEdit({ kind: 'goal', item: goal })}
-              amount={<Amount cents={goalTarget(goal.id, targets)} className="text-sm" />}
-            />
-          )
-        })}
-        <AddRow label="Nouvel objectif d'épargne" onClick={() => openEdit({ kind: 'goal', item: null })} />
-      </Section>
-
-      <section aria-label="Marge prévue" className="space-y-3 rounded-xl border bg-card px-4 py-3">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="text-sm font-medium">Marge prévue</h2>
-          <Amount cents={cushion} className={cn('text-2xl font-medium', cushion < 0 ? 'text-loss' : 'text-gain')} />
+          )}
         </div>
-        <dl className="space-y-1 border-t pt-2.5 text-xs">
-          <Delta label="Revenus prévus" value={incomeTotal} sign />
-          <Delta label="Dépenses prévues" value={-plannedTotal} sign />
-          <Delta label="Enveloppes" value={-envelopeTotal} sign />
-          <Delta label="Objectifs d'épargne" value={-goalTotal} sign />
-        </dl>
-        <BudgetEffect targets={targets} />
-      </section>
+      )}
+
+      {shown('incomes') && (
+        <Section title="Revenus prévus" action={<Total cents={incomeTotal} gain />}>
+          {incomes.map((income) => {
+            const detail = [income.id === reference ? 'Référence du mois' : '', plural(rulesOf(income.id), 'règle')]
+            return (
+              <PosteRow
+                key={income.id}
+                kind="income"
+                name={income.name}
+                detail={detail.filter(Boolean).join(' · ')}
+                onOpen={() => openEdit({ kind: 'income', item: income })}
+                amount={<Amount cents={incomeTarget(income.id, targets)} className="text-sm text-gain" />}
+              />
+            )
+          })}
+          <AddRow label="Nouveau revenu prévu" onClick={() => openEdit({ kind: 'income', item: null })} />
+        </Section>
+      )}
+
+      {shown('planned') && (
+        <Section title="Dépenses prévues" action={<Total cents={-plannedTotal} />}>
+          {settings.planned.map((planned) => {
+            const rules = rulesOf(planned.id)
+            const yearly = planned.period === 'yearly'
+            const period = yearly ? (
+              <>
+                Annuelle · <Amount cents={targets.planned[planned.id] ?? 0} />
+                /an
+              </>
+            ) : (
+              'Mensuelle'
+            )
+            return (
+              <PosteRow
+                key={planned.id}
+                kind="planned"
+                name={planned.name}
+                detail={
+                  <>
+                    {period} · {plural(rules, 'règle')}
+                  </>
+                }
+                onOpen={() => openEdit({ kind: 'planned', item: planned })}
+                // Une annuelle se lit à sa part du mois ; son volet donne son montant par an.
+                amount={<Amount cents={monthlyShare(planned, targets)} className="text-sm" />}
+              />
+            )
+          })}
+          <AddRow label="Nouvelle dépense prévue" onClick={() => openEdit({ kind: 'planned', item: null })} />
+        </Section>
+      )}
+
+      {shown('envelopes') && (
+        <Section title="Enveloppes" action={<Total cents={-envelopeTotal} />}>
+          {envelopes.map((envelope) => {
+            const fed = categoriesOf((id) => isExpense(id) && envelopeOf(id, settings) === envelope.id)
+            return (
+              <PosteRow
+                key={envelope.id}
+                kind="envelope"
+                name={envelope.name}
+                detail={fed.length ? names(fed) : 'Aucune catégorie'}
+                onOpen={() => openEdit({ kind: 'envelope', item: envelope })}
+                amount={<Amount cents={envelopeTarget(envelope.id, targets)} className="text-sm" />}
+              />
+            )
+          })}
+          <AddRow label="Nouvelle enveloppe" onClick={() => openEdit({ kind: 'envelope', item: null })} />
+        </Section>
+      )}
+
+      {shown('goals') && (
+        <Section title="Objectifs d'épargne" action={<Total cents={-goalTotal} />}>
+          {goals.map((goal) => {
+            const rules = rulesOf(goal.id)
+            return (
+              <PosteRow
+                key={goal.id}
+                kind={goal.type}
+                name={goal.name}
+                detail={plural(rules, 'règle')}
+                onOpen={() => openEdit({ kind: 'goal', item: goal })}
+                amount={<Amount cents={goalTarget(goal.id, targets)} className="text-sm" />}
+              />
+            )
+          })}
+          <AddRow label="Nouvel objectif d'épargne" onClick={() => openEdit({ kind: 'goal', item: null })} />
+        </Section>
+      )}
+
+      {shown('cushion') && (
+        <section aria-label="Marge prévue" className="space-y-3 rounded-xl border bg-card px-4 py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-sm font-medium">Marge prévue</h2>
+            <Amount cents={cushion} className={cn('text-2xl font-medium', cushion < 0 ? 'text-loss' : 'text-gain')} />
+          </div>
+          <dl className="space-y-1 border-t pt-2.5 text-xs">
+            <Delta label="Revenus prévus" value={incomeTotal} sign />
+            <Delta label="Dépenses prévues" value={-plannedTotal} sign />
+            <Delta label="Enveloppes" value={-envelopeTotal} sign />
+            <Delta label="Objectifs d'épargne" value={-goalTotal} sign />
+          </dl>
+          <BudgetEffect targets={targets} />
+        </section>
+      )}
 
       <Panel
         open={open}
