@@ -81,17 +81,13 @@ intérêts, autres revenus), deux d'épargne (épargne, investissement) et Virem
 objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue, aucune règle.
 
 Sur une base vierge (ni réglages enregistrés ni relevés), le **démarrage**
-(`src/domain/onboarding.ts`) remplace l'application : huit questions, chacune au-dessus d'un écran
-des réglages, avec des suggestions qu'un appui ajoute ou retire. Comment tes banques écrivent ton
-nom (**mes noms**), quels comptes tu suis (proposés par banque), combien tu gagnes, quelles
-dépenses reviennent (proposées, chacune avec sa périodicité habituelle), combien pour le quotidien
-(les enveloppes), combien mettre de côté (les objectifs, avec la marge prévue), quelles catégories
-garder et dans quelle enveloppe, à partir de quand (mois de départ et matelas d'urgence) ; puis
-l'import. Chaque réponse s'enregistre aussitôt, datée du mois de départ, et l'étape en cours avec
-les réglages (`onboardingStep`) : un rechargement ou un autre appareil reprend au même endroit, et
-une étape d'une version précédente reprend à la question équivalente. Il faut un nom et au moins
-un compte. Une base réglée avant lui ne le voit jamais : repartir de zéro, c'est vider ses données
-dans Convex, hors de l'application.
+(`src/domain/onboarding.ts`) remplace l'application : cinq écrans des réglages, chacun sous une
+question courte. Mes noms, les comptes, le budget (daté du mois de départ), les catégories, puis
+le mois de départ et le matelas d'urgence ; ensuite l'import. Chaque saisie s'enregistre comme
+ailleurs, et l'étape en cours avec les réglages (`onboardingStep`) : un rechargement ou un autre
+appareil reprend au même endroit, et une étape d'une version précédente reprend à l'écran
+équivalent. Il faut un nom et au moins un compte. Une base réglée avant lui ne le voit jamais :
+repartir de zéro, c'est vider ses données dans Convex, hors de l'application.
 
 Un compte se crée aussi à la main (Réglages → Données), sans numéro : banque, type et nom. Un
 compte Trade Republic y reçoit l'identifiant de ses relevés (`tr`, `pea`) et se retrouve à coup

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Account, newAccountId } from './accounts'
-import { ACCOUNT_PRESETS, currentStep, needsOnboarding, stepError } from './onboarding'
+import { currentStep, needsOnboarding, stepError } from './onboarding'
 
 describe('démarrage', () => {
   it("s'affiche sur une base vierge, puis tant qu'il n'est pas terminé", () => {
@@ -20,9 +19,9 @@ describe('démarrage', () => {
   })
 
   it("reprend une étape d'une version précédente à la question équivalente", () => {
-    expect(currentStep({ onboardingStep: 'plannedAmounts' })).toBe('planned')
+    expect(currentStep({ onboardingStep: 'plannedAmounts' })).toBe('budget')
+    expect(currentStep({ onboardingStep: 'goals' })).toBe('budget')
     expect(currentStep({ onboardingStep: 'ready' })).toBe('start')
-    expect(currentStep({ onboardingStep: 'budget' })).toBe('income')
   })
 
   it('demande un nom et au moins un compte', () => {
@@ -30,21 +29,6 @@ describe('démarrage', () => {
     expect(stepError({ ownerNames: ['Camille Dupont'] }, 'name')).toBeNull()
     expect(stepError({ accounts: [] }, 'accounts')).toBe('Au moins un compte')
     expect(stepError({ accounts: [{ id: 'tr', bank: 'traderepublic', type: 'current', name: 'TR' }] }, 'accounts')).toBeNull()
-    expect(stepError({}, 'goals')).toBeNull()
-  })
-})
-
-describe('suggestions', () => {
-  it('les comptes proposés reçoivent les identifiants que l’import reconnaît', () => {
-    const accounts = ACCOUNT_PRESETS.flatMap(({ bank, accounts }) => accounts.map((a) => ({ ...a, bank })))
-    const ids = accounts.reduce<Account[]>((list, a) => [...list, { ...a, id: newAccountId(a, list.map((x) => x.id)) }], [])
-    expect(ids.map((a) => a.id)).toEqual([
-      'boursobank:boursobank',
-      'boursobank:livret-a',
-      'tr',
-      'pea',
-      'caisseepargne:caisse-d-epargne',
-      'caisseepargne:livret-caisse-d-epargne',
-    ])
+    expect(stepError({}, 'budget')).toBeNull()
   })
 })

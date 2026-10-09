@@ -1,4 +1,4 @@
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect } from 'react'
 import { AppLogo } from '@/components/AppLogo'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -7,36 +7,20 @@ import { Button } from '@/components/ui/button'
 import { currentStep, needsOnboarding, ONBOARDING_STEPS, type OnboardingStep, stepError } from '@/domain/onboarding'
 import { todayIso } from '@/domain/pace'
 import { AccountsSection } from '@/features/settings/AccountsSection'
-import { type BudgetSection, BudgetTab } from '@/features/settings/BudgetTab'
+import { BudgetTab } from '@/features/settings/BudgetTab'
 import { CategoriesTab } from '@/features/settings/CategoriesTab'
 import { OwnerNames } from '@/features/settings/OwnerNames'
 import { StartSection } from '@/features/settings/StartSection'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
-import { AccountSuggestions, CategorySuggestions, PlannedSuggestions, StartSuggestions } from './Suggestions'
 
-/** La question de chaque étape, et au plus une phrase pour dire à quoi sert la réponse. */
+/** La question de chaque étape, et quelques mots sur ce qu'elle règle. */
 const QUESTIONS: Record<OnboardingStep, { title: string; hint: string }> = {
-  name: {
-    title: 'Comment tes banques écrivent-elles ton nom ?',
-    hint: 'Un virement qui porte ton nom va d’un de tes comptes à un autre : il ne compte ni en dépense ni en revenu.',
-  },
-  accounts: { title: 'Quels comptes suis-tu ?', hint: 'Coche ceux dont tu importeras les relevés, puis renomme-les si besoin.' },
-  income: { title: 'Combien gagnes-tu par mois ?', hint: 'Ton salaire net : versé à partir du 25, il finance le mois suivant.' },
-  planned: {
-    title: 'Quelles dépenses reviennent chaque mois ou chaque année ?',
-    hint: 'Coche celles qui te concernent, puis touche-en une pour son montant.',
-  },
-  envelopes: { title: 'Combien veux-tu pour le quotidien ?', hint: 'Courses, sorties, shopping : tout ce qui n’est pas prévu à part.' },
-  goals: { title: 'Combien veux-tu mettre de côté chaque mois ?', hint: 'Ce qui reste une fois tout prévu, c’est ta marge.' },
-  categories: {
-    title: 'Quelles catégories gardes-tu ?',
-    hint: 'Retire celles qui ne te servent pas ; chaque dépense va dans une enveloppe.',
-  },
-  start: {
-    title: 'À partir de quand suis-tu ce budget ?',
-    hint: 'Les mois d’avant servent de rodage, et le matelas reste intact sur tes livrets.',
-  },
+  name: { title: 'Comment tes banques écrivent-elles ton nom ?', hint: 'Pour reconnaître tes virements entre tes comptes.' },
+  accounts: { title: 'Quels comptes suis-tu ?', hint: 'Ceux dont tu importeras les relevés.' },
+  budget: { title: 'Quel est ton budget chaque mois ?', hint: 'Revenus, dépenses prévues, quotidien et épargne.' },
+  categories: { title: 'Quelles catégories gardes-tu ?', hint: 'Et dans quelle enveloppe va chaque dépense.' },
+  start: { title: 'À partir de quand suis-tu ce budget ?', hint: 'Et quel matelas gardes-tu sur tes livrets.' },
 }
 
 /** Le démarrage remplace l'application tant qu'il n'est pas terminé (`needsOnboarding`). */
@@ -48,9 +32,9 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Une question par écran, des suggestions qu'un appui ajoute, puis l'écran des réglages pour
- * corriger. Chaque réponse s'enregistre aussitôt, l'étape avec elle : un rechargement, ou un autre
- * appareil, reprend où on en était.
+ * Les écrans des réglages, l'un après l'autre, chacun sous sa question. Chaque saisie
+ * s'enregistre comme ailleurs, l'étape avec elle : un rechargement, ou un autre appareil, reprend
+ * où on en était.
  */
 function Onboarding() {
   const settings = useSettings()
@@ -72,12 +56,6 @@ function Onboarding() {
     window.scrollTo(0, 0)
   }, [step])
 
-  // Après la dernière question, l'étape s'efface : l'application s'ouvre sur l'import.
-  const goNext = () => {
-    if (error === null) settings.setOnboardingStep(next)
-  }
-  const budget = (sections: BudgetSection[]) => <BudgetTab from={settings.startMonth} sections={sections} />
-
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col px-4 pt-[calc(var(--safe-top)+1.25rem)] md:px-8">
       <header className="space-y-3">
@@ -85,7 +63,7 @@ function Onboarding() {
           <AppLogo />
           Budgette
           <span className="ml-auto text-xs font-normal text-muted-foreground">
-            Question {index + 1} sur {ONBOARDING_STEPS.length}
+            {index + 1} sur {ONBOARDING_STEPS.length}
           </span>
         </div>
         <div className="h-1 overflow-hidden rounded-full bg-secondary" aria-hidden>
@@ -96,51 +74,32 @@ function Onboarding() {
         </div>
       </header>
 
-      <main key={step} className="flex-1 animate-in space-y-6 pt-8 pb-8 duration-300 fade-in slide-in-from-right-4">
+      <main key={step} className="flex-1 animate-in space-y-6 pt-8 pb-8 duration-300 fade-in">
         <div>
           <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance">{question.title}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{question.hint}</p>
+          <p className="mt-1.5 text-sm text-muted-foreground">{question.hint}</p>
         </div>
         {step === 'name' && <OwnerNames />}
-        {step === 'accounts' && (
-          <>
-            <AccountSuggestions />
-            <AccountsSection />
-          </>
-        )}
-        {step === 'income' && budget(['incomes'])}
-        {step === 'planned' && (
-          <>
-            <PlannedSuggestions />
-            {budget(['planned'])}
-          </>
-        )}
-        {step === 'envelopes' && budget(['envelopes'])}
-        {step === 'goals' && budget(['goals', 'cushion'])}
-        {step === 'categories' && (
-          <>
-            <CategorySuggestions />
-            <CategoriesTab />
-          </>
-        )}
-        {step === 'start' && (
-          <>
-            <StartSuggestions />
-            <StartSection />
-          </>
-        )}
+        {step === 'accounts' && <AccountsSection />}
+        {step === 'budget' && <BudgetTab from={settings.startMonth} />}
+        {step === 'categories' && <CategoriesTab />}
+        {step === 'start' && <StartSection />}
       </main>
 
-      <footer className="sticky bottom-0 -mx-4 flex items-center gap-3 border-t bg-background/90 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur md:-mx-8 md:px-8">
-        {previous && (
-          <Button variant="ghost" onClick={() => settings.setOnboardingStep(previous)}>
-            <ChevronLeft /> Retour
+      <footer className="sticky bottom-0 -mx-4 space-y-2 border-t bg-background/90 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur md:-mx-8 md:px-8">
+        {error && <p className="text-center text-xs text-muted-foreground">{error}</p>}
+        <div className="flex gap-3">
+          {previous && (
+            <Button variant="secondary" className="h-12 flex-1 text-base" onClick={() => settings.setOnboardingStep(previous)}>
+              <ChevronLeft /> Retour
+            </Button>
+          )}
+          {/* Après la dernière étape, l'étape s'efface : l'application s'ouvre sur l'import. */}
+          <Button className="h-12 flex-[2] text-base" disabled={error !== null} onClick={() => settings.setOnboardingStep(next)}>
+            {next ? 'Suivant' : 'Importer mes relevés'}
+            {next && <ChevronRight />}
           </Button>
-        )}
-        <span className="ml-auto text-xs text-muted-foreground">{error}</span>
-        <Button size="lg" disabled={error !== null} onClick={goNext}>
-          {next ? 'Suivant' : 'Importer mes relevés'}
-        </Button>
+        </div>
       </footer>
 
       <Toaster />

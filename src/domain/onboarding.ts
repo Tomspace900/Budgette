@@ -1,51 +1,18 @@
-import type { Account } from './accounts'
-import type { PlannedExpense, Settings } from './settings'
-import type { Bank } from './types'
+import type { Settings } from './settings'
 
-/** Questions du démarrage, dans l'ordre : chacune pose sa question au-dessus d'un écran des réglages. */
-export const ONBOARDING_STEPS = ['name', 'accounts', 'income', 'planned', 'envelopes', 'goals', 'categories', 'start'] as const
+/** Étapes du démarrage, dans l'ordre : chacune pose sa question au-dessus d'un écran des réglages. */
+export const ONBOARDING_STEPS = ['name', 'accounts', 'budget', 'categories', 'start'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 
 /** Étapes enregistrées par une version précédente du démarrage, et la question qui les reprend. */
-const FORMER_STEPS: Record<string, OnboardingStep> = { plannedAmounts: 'planned', ready: 'start', budget: 'income' }
-
-/** Comptes proposés, par banque : ceux que les relevés de chaque banque décrivent. */
-export const ACCOUNT_PRESETS: { bank: Bank; accounts: Pick<Account, 'type' | 'name'>[] }[] = [
-  {
-    bank: 'boursobank',
-    accounts: [
-      { type: 'current', name: 'BoursoBank' },
-      { type: 'savings', name: 'Livret A' },
-    ],
-  },
-  {
-    bank: 'traderepublic',
-    accounts: [
-      { type: 'current', name: 'Trade Republic' },
-      { type: 'investment', name: 'PEA' },
-    ],
-  },
-  {
-    bank: 'caisseepargne',
-    accounts: [
-      { type: 'current', name: "Caisse d'Épargne" },
-      { type: 'savings', name: "Livret Caisse d'Épargne" },
-    ],
-  },
-]
-
-/** Dépenses prévues proposées, avec leur périodicité habituelle. */
-export const PLANNED_PRESETS: Required<Pick<PlannedExpense, 'name' | 'period'>>[] = [
-  { name: 'Loyer', period: 'monthly' },
-  { name: 'Énergie', period: 'monthly' },
-  { name: 'Internet', period: 'monthly' },
-  { name: 'Mobile', period: 'monthly' },
-  { name: 'Crédit', period: 'monthly' },
-  { name: 'Transports', period: 'monthly' },
-  { name: 'Abonnements', period: 'monthly' },
-  { name: 'Assurance habitation', period: 'yearly' },
-  { name: 'Impôts', period: 'yearly' },
-]
+const FORMER_STEPS: Record<string, OnboardingStep> = {
+  income: 'budget',
+  planned: 'budget',
+  plannedAmounts: 'budget',
+  envelopes: 'budget',
+  goals: 'budget',
+  ready: 'start',
+}
 
 /** Étape enregistrée (ou celle qui la reprend), sinon la première. */
 export function currentStep(settings: Pick<Settings, 'onboardingStep'>): OnboardingStep {
