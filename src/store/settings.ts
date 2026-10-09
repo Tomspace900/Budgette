@@ -45,8 +45,6 @@ interface SettingsState extends Settings {
   addCategory: (name: string) => string
   updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'nature' | 'part' | 'plannedId'>>) => void
   removeCategory: (id: string) => void
-  /** Remet une catégorie standard retirée, avec son identifiant et à sa place. */
-  addDefaultCategory: (id: string) => void
   /** Renvoie l'identifiant de l'enveloppe créée. */
   addEnvelope: (name: string) => string
   renameEnvelope: (id: string, name: string) => void
@@ -165,25 +163,6 @@ export const useSettings = create<SettingsState>()((set) => ({
           assignments: without(assignments, id),
         }))
       },
-
-      addDefaultCategory: (id) =>
-        set((state) => {
-          const order = DEFAULT_SETTINGS.categories.map((c) => c.id)
-          const standard = DEFAULT_SETTINGS.categories.find((c) => c.id === id)
-          if (!standard || state.categories.some((c) => c.id === id)) return {}
-          const envelopes = envelopesOf(state)
-          const category: Category = {
-            ...standard,
-            ...(standard.part !== undefined && {
-              part: envelopes.some((e) => e.id === standard.part) ? standard.part : envelopeOf(FALLBACK, state),
-            }),
-          }
-          // Devant la première catégorie standard qui la suit d'habitude.
-          const after = state.categories.findIndex((c) => order.indexOf(c.id) > order.indexOf(id))
-          return {
-            categories: after === -1 ? [...state.categories, category] : state.categories.toSpliced(after, 0, category),
-          }
-        }),
 
       addEnvelope: (name) => {
         const id = uid()
