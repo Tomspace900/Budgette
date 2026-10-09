@@ -2,20 +2,12 @@ import type { Account } from './accounts'
 import type { PlannedExpense, Settings } from './settings'
 import type { Bank } from './types'
 
-/** Questions du démarrage, dans l'ordre. */
-export const ONBOARDING_STEPS = [
-  'name',
-  'accounts',
-  'income',
-  'planned',
-  'plannedAmounts',
-  'envelopes',
-  'goals',
-  'categories',
-  'start',
-  'ready',
-] as const
+/** Questions du démarrage, dans l'ordre : chacune pose sa question au-dessus d'un écran des réglages. */
+export const ONBOARDING_STEPS = ['name', 'accounts', 'income', 'planned', 'envelopes', 'goals', 'categories', 'start'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
+
+/** Étapes enregistrées par une version précédente du démarrage, et la question qui les reprend. */
+const FORMER_STEPS: Record<string, OnboardingStep> = { plannedAmounts: 'planned', ready: 'start', budget: 'income' }
 
 /** Comptes proposés, par banque : ceux que les relevés de chaque banque décrivent. */
 export const ACCOUNT_PRESETS: { bank: Bank; accounts: Pick<Account, 'type' | 'name'>[] }[] = [
@@ -55,33 +47,10 @@ export const PLANNED_PRESETS: Required<Pick<PlannedExpense, 'name' | 'period'>>[
   { name: 'Impôts', period: 'yearly' },
 ]
 
-/** Étape enregistrée, ou la première si elle n'est pas connue. */
+/** Étape enregistrée (ou celle qui la reprend), sinon la première. */
 export function currentStep(settings: Pick<Settings, 'onboardingStep'>): OnboardingStep {
-  return ONBOARDING_STEPS.find((s) => s === settings.onboardingStep) ?? ONBOARDING_STEPS[0]
-}
-
-/** Étapes à poser : les montants des dépenses prévues seulement s'il y en a. */
-function stepsFor(settings: Pick<Settings, 'planned'>): OnboardingStep[] {
-  return ONBOARDING_STEPS.filter((s) => s !== 'plannedAmounts' || settings.planned.length > 0)
-}
-
-/** Étape suivante, ou `undefined` après la dernière. */
-export function nextStep(settings: Pick<Settings, 'planned'>, step: OnboardingStep): OnboardingStep | undefined {
-  const steps = stepsFor(settings)
-  return steps[steps.indexOf(step) + 1]
-}
-
-/** Étape précédente, ou `undefined` avant la première. */
-export function previousStep(settings: Pick<Settings, 'planned'>, step: OnboardingStep): OnboardingStep | undefined {
-  const steps = stepsFor(settings)
-  const index = steps.indexOf(step)
-  return index > 0 ? steps[index - 1] : undefined
-}
-
-/** Rang de l'étape (à partir de 0) et nombre d'étapes à poser, pour la progression. */
-export function stepProgress(settings: Pick<Settings, 'planned'>, step: OnboardingStep): { index: number; count: number } {
-  const steps = stepsFor(settings)
-  return { index: Math.max(0, steps.indexOf(step)), count: steps.length }
+  const saved = settings.onboardingStep
+  return ONBOARDING_STEPS.find((s) => s === saved) ?? (saved !== undefined ? FORMER_STEPS[saved] : undefined) ?? ONBOARDING_STEPS[0]
 }
 
 /**

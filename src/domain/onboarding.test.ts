@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type Account, newAccountId } from './accounts'
-import { ACCOUNT_PRESETS, currentStep, needsOnboarding, nextStep, previousStep, stepError, stepProgress } from './onboarding'
+import { ACCOUNT_PRESETS, currentStep, needsOnboarding, stepError } from './onboarding'
 
 describe('démarrage', () => {
   it("s'affiche sur une base vierge, puis tant qu'il n'est pas terminé", () => {
@@ -19,6 +19,12 @@ describe('démarrage', () => {
     expect(currentStep({})).toBe('name')
   })
 
+  it("reprend une étape d'une version précédente à la question équivalente", () => {
+    expect(currentStep({ onboardingStep: 'plannedAmounts' })).toBe('planned')
+    expect(currentStep({ onboardingStep: 'ready' })).toBe('start')
+    expect(currentStep({ onboardingStep: 'budget' })).toBe('income')
+  })
+
   it('demande un nom et au moins un compte', () => {
     expect(stepError({}, 'name')).toBe('Nom manquant')
     expect(stepError({ ownerNames: ['Camille Dupont'] }, 'name')).toBeNull()
@@ -28,27 +34,7 @@ describe('démarrage', () => {
   })
 })
 
-describe('questions', () => {
-  const rent = [{ id: 'rent', name: 'Loyer' }]
-
-  it('pose les montants des dépenses prévues seulement s’il y en a', () => {
-    expect(nextStep({ planned: rent }, 'planned')).toBe('plannedAmounts')
-    expect(nextStep({ planned: [] }, 'planned')).toBe('envelopes')
-    expect(previousStep({ planned: [] }, 'envelopes')).toBe('planned')
-    expect(previousStep({ planned: rent }, 'envelopes')).toBe('plannedAmounts')
-  })
-
-  it('commence au nom et finit sur le budget prêt', () => {
-    expect(previousStep({ planned: [] }, 'name')).toBeUndefined()
-    expect(nextStep({ planned: [] }, 'start')).toBe('ready')
-    expect(nextStep({ planned: [] }, 'ready')).toBeUndefined()
-  })
-
-  it('compte les questions posées', () => {
-    expect(stepProgress({ planned: [] }, 'name')).toEqual({ index: 0, count: 9 })
-    expect(stepProgress({ planned: rent }, 'ready')).toEqual({ index: 9, count: 10 })
-  })
-
+describe('suggestions', () => {
   it('les comptes proposés reçoivent les identifiants que l’import reconnaît', () => {
     const accounts = ACCOUNT_PRESETS.flatMap(({ bank, accounts }) => accounts.map((a) => ({ ...a, bank })))
     const ids = accounts.reduce<Account[]>((list, a) => [...list, { ...a, id: newAccountId(a, list.map((x) => x.id)) }], [])
