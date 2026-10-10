@@ -31,4 +31,9 @@ describe('démarrage', () => {
     expect(stepError({ accounts: [{ id: 'tr', bank: 'traderepublic', type: 'current', name: 'TR' }] }, 'accounts')).toBeNull()
     expect(stepError({}, 'budget')).toBeNull()
   })
+
+  it('laisse passer la banque sans la relier : les relevés CSV suffisent', () => {
+    expect(stepError({}, 'bank')).toBeNull()
+    expect(currentStep({ onboardingStep: 'bank' })).toBe('bank')
+  })
 })

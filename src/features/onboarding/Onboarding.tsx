@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect } from 'react'
+import { AccountPromptDialog } from '@/components/AccountPromptDialog'
 import { AppLogo } from '@/components/AppLogo'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Toaster } from '@/components/Toaster'
@@ -7,17 +8,20 @@ import { Button } from '@/components/ui/button'
 import { currentStep, needsOnboarding, ONBOARDING_STEPS, type OnboardingStep, stepError } from '@/domain/onboarding'
 import { todayIso } from '@/domain/pace'
 import { AccountsSection } from '@/features/settings/AccountsSection'
+import { BankSection } from '@/features/settings/BankSection'
 import { BudgetTab } from '@/features/settings/BudgetTab'
 import { CategoriesTab } from '@/features/settings/CategoriesTab'
 import { OwnerNames } from '@/features/settings/OwnerNames'
 import { StartSection } from '@/features/settings/StartSection'
+import { isDemo } from '@/lib/convex'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 
 /** La question de chaque étape, et quelques mots sur ce qu'elle règle. */
 const QUESTIONS: Record<OnboardingStep, { title: string; hint: string }> = {
   name: { title: 'Comment tes banques écrivent-elles ton nom ?', hint: 'Pour reconnaître tes virements entre tes comptes.' },
-  accounts: { title: 'Quels comptes suis-tu ?', hint: 'Ceux dont tu importeras les relevés.' },
+  bank: { title: 'Relies-tu ta banque ?', hint: 'Ses opérations arrivent alors seules ; sinon, par relevés CSV.' },
+  accounts: { title: 'Quels comptes suis-tu ?', hint: 'Ceux de tes banques reliées, et ceux dont tu importeras les relevés.' },
   budget: { title: 'Quel est ton budget chaque mois ?', hint: 'Revenus, dépenses prévues, quotidien et épargne.' },
   categories: { title: 'Quelles catégories gardes-tu ?', hint: 'Et dans quelle enveloppe va chaque dépense.' },
   start: { title: 'À partir de quand suis-tu ce budget ?', hint: 'Et quel matelas gardes-tu sur tes livrets.' },
@@ -80,6 +84,8 @@ function Onboarding() {
           <p className="mt-1.5 text-sm text-muted-foreground">{question.hint}</p>
         </div>
         {step === 'name' && <OwnerNames />}
+        {/* La banque renvoie sur cette étape, enregistrée : son retour y est traité. */}
+        {step === 'bank' && !isDemo && <BankSection />}
         {step === 'accounts' && <AccountsSection />}
         {step === 'budget' && <BudgetTab from={settings.startMonth} />}
         {step === 'categories' && <CategoriesTab />}
@@ -104,6 +110,8 @@ function Onboarding() {
 
       <Toaster />
       <ConfirmDialog />
+      {/* Comptes de la banque reliée qui ne se retrouvent pas d'eux-mêmes. */}
+      <AccountPromptDialog />
     </div>
   )
 }
