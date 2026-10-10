@@ -1,11 +1,13 @@
 import type { Settings } from './settings'
 
 /** Étapes du démarrage, dans l'ordre : chacune pose sa question au-dessus d'un écran des réglages. */
-export const ONBOARDING_STEPS = ['name', 'bank', 'accounts', 'budget', 'categories', 'start'] as const
+export const ONBOARDING_STEPS = ['name', 'banks', 'budget', 'categories', 'start'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 
 /** Étapes enregistrées par une version précédente du démarrage, et la question qui les reprend. */
 const FORMER_STEPS: Record<string, OnboardingStep> = {
+  bank: 'banks',
+  accounts: 'banks',
   income: 'budget',
   planned: 'budget',
   plannedAmounts: 'budget',
@@ -34,6 +36,6 @@ export function needsOnboarding(
 /** Ce qui empêche de passer l'étape, ou `null`. */
 export function stepError(settings: Pick<Settings, 'ownerNames' | 'accounts'>, step: OnboardingStep): string | null {
   if (step === 'name' && !settings.ownerNames?.length) return 'Nom manquant'
-  if (step === 'accounts' && !settings.accounts?.length) return 'Au moins un compte'
+  if (step === 'banks' && !settings.accounts?.length) return 'Au moins une banque'
   return null
 }

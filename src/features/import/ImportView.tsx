@@ -125,7 +125,8 @@ export function BackupSection() {
   )
 }
 
-function ImportRow({ record }: { record: ImportRecord }) {
+/** Un relevé importé : sa banque et ses comptes, sa période, ce qu'il a ajouté. */
+export function ImportRow({ record }: { record: ImportRecord }) {
   const accounts = useSettings((s) => s.accounts)
   const check = record.balanceCheck
   return (
