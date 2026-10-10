@@ -46,7 +46,7 @@ const added = (n: number) => `${n} opération${n > 1 ? 's' : ''} ajoutée${n > 1
  * relevé : reconnus par leur numéro, sinon confirmés. `false` : la question a été fermée.
  */
 async function attachAccounts(link: Link): Promise<boolean> {
-  const pending = link.accounts.filter((a) => a.account === undefined)
+  const pending = link.accounts.filter((a) => a.account === undefined && !a.ignored)
   if (pending.length === 0) return true
   const accounts = useSettings.getState().accounts ?? []
   const transactions = useLedger.getState().transactions
@@ -248,7 +248,7 @@ function BankCard({
 
   const link = links[0]
   const ending = link && !link.expired && Date.parse(link.validUntil) - now < RENEW_DAYS * 86_400_000
-  const unmapped = links.flatMap((l) => l.accounts.filter((a) => a.account === undefined))
+  const unmapped = links.flatMap((l) => l.accounts.filter((a) => a.account === undefined && !a.ignored))
 
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
@@ -284,7 +284,7 @@ function BankCard({
         ))}
       </div>
 
-      {links.some((l) => l.accounts.some((a) => a.account !== undefined)) && <Attachments links={links} />}
+      {links.some((l) => l.accounts.some((a) => a.account !== undefined || a.ignored)) && <Attachments links={links} />}
       {imports.length > 0 && (
         <details className="border-t px-3 py-2 text-xs">
           <summary className="cursor-pointer text-muted-foreground">
@@ -355,7 +355,14 @@ function Attachments({ links }: { links: Link[] }) {
       <ul className="mt-2 space-y-1.5">
         {links.flatMap((l) =>
           l.accounts.flatMap((a) =>
-            a.account === undefined
+            a.ignored
+              ? [
+                  <li key={`${l.id}:${a.uid}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="min-w-0 truncate">{a.proposal.name}</span>
+                    <span className="text-muted-foreground">· ignorée, déjà dans le compte courant</span>
+                  </li>,
+                ]
+              : a.account === undefined
               ? []
               : [
                   <li key={`${l.id}:${a.uid}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">

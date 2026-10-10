@@ -6,8 +6,10 @@ import {
   type EbBalance,
   type EbSessionAccount,
   type EbTransaction,
+  isCardAccount,
   sessionAccounts,
   syncedPrefix,
+  isSynced,
   toTransactions,
 } from '../src/domain/enableBanking'
 import type { Transaction } from '../src/domain/types'
@@ -24,7 +26,7 @@ import {
   query,
 } from './_generated/server'
 import { BankApiError, bankApi, bankApiConfigured } from './bankApi'
-import { upsertTransactions } from './flows'
+import { resolveDuplicates, upsertTransactions } from './flows'
 import { setBalances } from './ledger'
 import { allowedOrigins, firstUserId, ownerId, relyingParty, requireOwner } from './lib'
 import { scheduleNaming } from './naming'
@@ -43,6 +45,10 @@ const AUTH_TTL_MS = 30 * 60_000
 
 /** Compte de la banque qui est une carte (`sessionAccount`). */
 const isCard = (key: string) => key.includes(':carte:')
+
+/** Carte d'une banque reliée : marquée, ou d'avant leur reconnaissance (sans numéro, nommée carte). */
+const isLinkedCard = (a: { ignored?: boolean; proposal: { id: string; name: string; number?: string } }) =>
+  Boolean(a.ignored) || isCard(a.proposal.id) || (a.proposal.number === undefined && /\bcarte\b|\bcard\b/i.test(a.proposal.name))
 
 const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
 const daysBefore = (date: string, days: number) => today(Date.parse(`${date}T00:00:00Z`) - days * DAY_MS)
@@ -81,6 +87,7 @@ const linkAccount = v.object({
   account: v.optional(v.string()),
   from: v.optional(v.string()),
   previousKeys: v.optional(v.array(v.string())),
+  ignored: v.optional(v.boolean()),
 })
 const link = v.object({
   id: v.id('bankLinks'),
@@ -244,9 +251,11 @@ export const complete = action({
         access?: { valid_until?: string }
       }>('POST', '/sessions', { code })
       const read = session.accounts ?? []
+      // Une carte n'est pas lue : ses paiements arrivent déjà par le compte courant (débit immédiat).
       const accounts = sessionAccounts(read, auth.bank).map(({ id, type, name, number }, i) => ({
         uid: read[i].uid,
         proposal: { id, type, name, number },
+        ...(isCardAccount(read[i]) ? { ignored: true } : {}),
       }))
       return await ctx.runMutation(internal.banks.saveLink, {
         userId,
@@ -269,7 +278,7 @@ export const saveLink = internalMutation({
     aspsp,
     bank,
     validUntil: v.string(),
-    accounts: v.array(v.object({ uid: v.string(), proposal: linkAccount.fields.proposal })),
+    accounts: v.array(v.object({ uid: v.string(), proposal: linkAccount.fields.proposal, ignored: v.optional(v.boolean()) })),
   },
   returns: link,
   handler: async (ctx, { userId, accounts, ...session }) => {
@@ -286,6 +295,7 @@ export const saveLink = internalMutation({
     const newCards = accounts.filter((x) => isCard(x.proposal.id))
     const oldCards = before.filter((x) => isCard(x.proposal.id) || x.proposal.number === undefined)
     const merged = accounts.map((a) => {
+      if (a.ignored) return a
       const same =
         before.find((b) => b.proposal.id === a.proposal.id) ??
         (isCard(a.proposal.id) && newCards.length === 1 && oldCards.length === 1 ? oldCards[0] : undefined)
@@ -326,6 +336,7 @@ export const mapAccounts = mutation({
     ).flatMap((l) => l.accounts)
 
     const accounts = []
+    const moved = new Set<string>()
     for (const a of doc.accounts) {
       const choice = choices.find((c) => c.uid === a.uid)
       if (!choice || (choice.account === a.account && a.from)) {
@@ -347,8 +358,11 @@ export const mapAccounts = mutation({
         await renameTransaction(ctx, userId, t, `${syncedPrefix(a.proposal.id)}${t.txId.slice(prefix.length)}`, choice.account)
       }
       accounts.push({ ...a, account: choice.account })
+      moved.add(choice.account)
     }
     await ctx.db.patch(linkId, { accounts })
+    // Rejointes par un compte qui a ses relevés : les opérations doublées s'effacent devant eux.
+    if (moved.size > 0) await resolveDuplicates(ctx, userId, [...moved])
     return null
   },
 })
@@ -485,8 +499,17 @@ async function syncLinks(ctx: ActionCtx, userId: Id<'users'>): Promise<{ added: 
   let added = 0
   const errors: string[] = []
   for (const l of links) {
-    const mapped = l.accounts.filter((a) => a.account !== undefined)
-    if (l.expired || mapped.length === 0) continue
+    // Une carte rattachée par une version précédente : ses opérations doublaient le compte courant.
+    // Retirées après la lecture du compte courant, pour que leurs annotations y trouvent leur double.
+    const cards = l.accounts.filter((a) => a.account !== undefined && isLinkedCard(a))
+    const dropCards = async () => {
+      for (const a of cards) await ctx.runMutation(internal.banks.ignoreCard, { userId, linkId: l.id, uid: a.uid })
+    }
+    const mapped = l.accounts.filter((a) => a.account !== undefined && !isLinkedCard(a))
+    if (l.expired || mapped.length === 0) {
+      await dropCards()
+      continue
+    }
     const transactions: Transaction[] = []
     const balances: { account: string; amount: number; asOf: string }[] = []
     const renames: { to: string; from: string[] }[] = []
@@ -528,6 +551,7 @@ async function syncLinks(ctx: ActionCtx, userId: Id<'users'>): Promise<{ added: 
       expired: failure instanceof BankApiError && failure.expired,
     })
     added += stored
+    await dropCards()
     if (failure) errors.push(`${l.aspsp.name} : ${failure.message}`)
   }
   return { added, errors }
@@ -554,6 +578,57 @@ export const syncAll = internalAction({
     if (!bankApiConfigured()) return null
     const userId = await ctx.runQuery(internal.banks.firstUser, {})
     if (userId) await syncLinks(ctx, userId)
+    return null
+  },
+})
+
+/**
+ * Cesse de lire une carte et retire les opérations déjà lues par elle : ses paiements sont aussi
+ * dans le compte courant. Une annotation passe à l'opération du compte courant de même jour et de
+ * même montant ; sans elle, elle reste en attente, intacte.
+ */
+export const ignoreCard = internalMutation({
+  args: { userId: v.id('users'), linkId: v.id('bankLinks'), uid: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { userId, linkId, uid }) => {
+    const doc = await ctx.db.get(linkId)
+    const card = doc?.accounts.find((a) => a.uid === uid)
+    if (!doc || !card) return null
+    const others = doc.accounts.filter((a) => a.uid !== uid && a.account !== undefined)
+    const allLinked = (
+      await ctx.db
+        .query('bankLinks')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .collect()
+    ).flatMap((l) => l.accounts)
+    const prefixes = [card.proposal.id, ...(card.previousKeys ?? [])].map(syncedPrefix)
+    if (card.account && allLinked.filter((x) => x.account === card.account).length === 1) prefixes.push(syncedPrefix(card.account))
+    const docs = await ctx.db
+      .query('transactions')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+      .collect()
+    const targets = docs.filter((t) => others.some((o) => o.account === t.account) && isSynced(t.txId))
+    for (const t of docs) {
+      if (!prefixes.some((p) => t.txId.startsWith(p))) continue
+      const notes = await ctx.db
+        .query('annotations')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', t.txId))
+        .collect()
+      if (notes.length > 0) {
+        const twin = targets.find((x) => x.bookedOn === t.bookedOn && x.amount === t.amount)
+        const free =
+          twin &&
+          !(await ctx.db
+            .query('annotations')
+            .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', twin.txId))
+            .first())
+        if (twin && free) for (const n of notes) await ctx.db.patch(n._id, { txId: twin.txId })
+      }
+      await ctx.db.delete(t._id)
+    }
+    await ctx.db.patch(linkId, {
+      accounts: doc.accounts.map((a) => (a.uid === uid ? { uid: a.uid, proposal: a.proposal, ignored: true } : a)),
+    })
     return null
   },
 })

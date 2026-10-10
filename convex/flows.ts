@@ -1,4 +1,4 @@
-import { withoutOtherSource } from '../src/domain/enableBanking'
+import { duplicatePairs, withoutOtherSource } from '../src/domain/enableBanking'
 import { reconcile } from '../src/domain/reconcile'
 import type { Transaction } from '../src/domain/types'
 import type { Doc, Id } from './_generated/dataModel'
@@ -31,8 +31,8 @@ export async function reconciledTransactions(ctx: QueryCtx, userId: Id<'users'>)
 /**
  * Ajoute ou met à jour les opérations reçues, telles que lues dans le relevé (le dernier export
  * fait foi). Seules celles qui changent sont réécrites. Renvoie le nombre d'opérations nouvelles.
- * `otherSource` : écarte d'abord celles qu'un relevé CSV ou la synchronisation bancaire a déjà
- * apportées sous un autre identifiant (voir `withoutOtherSource`).
+ * `otherSource` : écarte d'abord les opérations de la banque qu'un relevé a déjà apportées sous un
+ * autre identifiant (voir `withoutOtherSource`).
  */
 export async function upsertTransactions(
   ctx: MutationCtx,
@@ -59,4 +59,37 @@ export async function upsertTransactions(
     }
   }
   return added
+}
+
+/**
+ * Sur ces comptes, retire les opérations de la banque qu'un relevé double (le relevé l'emporte,
+ * voir `duplicatePairs`) ; leurs annotations passent à l'opération du relevé qui n'en a pas.
+ * Renvoie le nombre d'opérations retirées.
+ */
+export async function resolveDuplicates(ctx: MutationCtx, userId: Id<'users'>, accounts: readonly string[]): Promise<number> {
+  const wanted = new Set(accounts)
+  const docs = (
+    await ctx.db
+      .query('transactions')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+      .collect()
+  ).filter((d) => wanted.has(d.account))
+  const byId = new Map(docs.map((d) => [d.txId, d]))
+  const pairs = duplicatePairs(docs.map((d) => ({ id: d.txId, account: d.account, bookedOn: d.bookedOn, amount: d.amount })))
+  for (const { synced, statement } of pairs) {
+    const notes = await ctx.db
+      .query('annotations')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', synced))
+      .collect()
+    const kept = await ctx.db
+      .query('annotations')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', statement))
+      .first()
+    for (const n of notes) {
+      if (kept) await ctx.db.delete(n._id)
+      else await ctx.db.patch(n._id, { txId: statement })
+    }
+    await ctx.db.delete(byId.get(synced)!._id)
+  }
+  return pairs.length
 }

@@ -45,7 +45,7 @@ Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats
 
 BoursoBank et Caisse d'Épargne peuvent aussi être lues directement, par l'API DSP2 d'[Enable
 Banking](https://enablebanking.com), en lecture seule (`convex/banks.ts`, conversion dans
-`src/domain/enableBanking.ts`). Trade Republic reste au CSV tant que l'API ne la propose pas.
+`src/domain/enableBanking.ts`), comme Trade Republic, qui n'y donne toutefois pas de libellé.
 
 Mise en place, une fois :
 
@@ -61,13 +61,15 @@ Mise en place, une fois :
 
 Au retour de la banque, ses comptes sont rattachés aux comptes Budgette comme ceux d'un relevé
 (par leur numéro, tiré de l'IBAN, sinon sur confirmation). Une carte que la banque présente comme
-un compte à part (BoursoBank) se rattache au compte courant de la même session. Le rattachement
-de chaque compte se change ensuite (« Comptes lus à la banque ») : les opérations déjà lues le
-suivent. L'API
-DSP2 ne couvre que les comptes de paiement : livrets et PEA restent aux relevés CSV. Un compte est lu à partir du dernier
-jour qu'il a déjà en base, ou des 90 derniers jours s'il est nouveau. Seules les opérations
-comptabilisées sont gardées ; le libellé est lu comme dans le relevé de la même banque, mais
-l'API ne donne ni les catégories ni le libellé suggéré de BoursoBank.
+un compte à part (BoursoBank, débit immédiat) n'est pas lue : ses paiements figurent déjà dans le
+compte courant. Le rattachement de chaque compte se change ensuite (« Comptes lus à la banque ») :
+les opérations déjà lues le suivent. L'API DSP2 ne couvre que les comptes de paiement : livrets et
+PEA restent aux relevés CSV. Trade Republic n'y donne que la date et le montant, sans libellé.
+
+Un compte est lu à partir du dernier jour qu'il a déjà en base, ou des 90 derniers jours s'il est
+nouveau. Seules les opérations comptabilisées sont gardées ; le libellé est la première ligne du
+motif, lue comme dans le relevé de la même banque, les lignes suivantes vont en note. L'API ne donne
+ni les catégories ni le libellé suggéré de BoursoBank.
 
 Pour voir ce que la banque renvoie (comptes, quelques opérations brutes) :
 `pnpm exec convex run banks:inspect --prod` ; chaque compte y coûte deux lectures.
@@ -76,10 +78,12 @@ La lecture se fait une fois par jour (`convex/crons.ts`) et sur « Synchroniser 
 limitent les lectures faites sans l'utilisateur à 4 par jour. L'accès dure ce que la banque
 permet (180 jours au plus), puis se renouvelle depuis la même section.
 
-Un même compte peut passer par un relevé CSV et par l'API : une opération inconnue qui a, sur
-le même compte, le même jour comptable et le même montant qu'une opération de l'autre source
-est écartée comme doublon (occurrences comptées : deux cafés identiques le même jour restent
-deux opérations).
+Un même compte peut passer par un relevé CSV et par l'API : une opération qui a, sur le même
+compte, le même jour comptable et le même montant qu'une opération de l'autre source est la même
+(occurrences comptées : deux cafés identiques le même jour restent deux opérations). Le relevé
+l'emporte, plus riche : une opération de la banque qu'il double est retirée, ses annotations
+passent à celle du relevé ; la banque ne la redonne pas ensuite. Il en va de même quand un compte
+relié est rattaché à un compte qui a déjà ses relevés.
 
 ## Règles du budget
 
