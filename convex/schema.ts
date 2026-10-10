@@ -235,6 +235,8 @@ export default defineSchema({
         account: v.optional(account),
         /** Premier jour comptable demandé à la banque : avant, les opérations viennent des relevés. */
         from: v.optional(v.string()),
+        /** Identifiants qu'ont portés ses opérations avant (accès précédent, ancien format). */
+        previousKeys: v.optional(v.array(v.string())),
       }),
     ),
     lastSyncAt: v.optional(v.string()),

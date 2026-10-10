@@ -29,6 +29,10 @@ export interface EbSessionAccount {
   details?: string | null
   product?: string | null
   currency?: string | null
+  /** Empreinte du compte, stable d'une session à l'autre (l'`uid` change à chaque accès). */
+  identification_hash?: string | null
+  /** Type ISO 20022 : `CACC` compte courant, `CARD` carte, `SVGS` épargne… */
+  cash_account_type?: string | null
 }
 
 export interface EbTransaction {
@@ -41,6 +45,10 @@ export interface EbTransaction {
   debtor_account?: { iban?: string | null } | null
   bank_transaction_code?: { description?: string | null; code?: string | null; sub_code?: string | null } | null
   credit_debit_indicator?: 'CRDT' | 'DBIT' | null
+  merchant_category_code?: string | null
+  /** Texte libre de la banque, quand le motif est vide (Trade Republic…). */
+  note?: string | null
+  additional_information?: string | null
   /** `BOOK` : comptabilisée ; `PDNG` : en attente. */
   status?: string | null
   booking_date?: string | null
@@ -59,6 +67,9 @@ export interface EbBalance {
 const SYNCED_PREFIX = 'eb:'
 
 export const isSynced = (id: string): boolean => id.startsWith(SYNCED_PREFIX)
+
+/** Préfixe des identifiants des opérations d'un compte de la banque (`key`) ou, avant, d'un compte Budgette. */
+export const syncedPrefix = (key: string): string => `${SYNCED_PREFIX}${key}:`
 
 const fold = (text: string) =>
   text
@@ -88,15 +99,36 @@ export function accountNumberOf(iban: string | null | undefined): string | undef
 /** Compte d'une session, en compte Budgette proposé : à rapprocher des comptes connus comme ceux d'un relevé. */
 export function sessionAccount(account: EbSessionAccount, bank: Bank): Account {
   const number = accountNumberOf(account.account_id?.iban)
-  const name = account.name?.trim() || account.details?.trim() || account.product?.trim() || BANK_NAME[bank]
+  const card = account.cash_account_type === 'CARD'
+  const name = account.name?.trim() || account.details?.trim() || account.product?.trim() || (card ? 'Carte' : BANK_NAME[bank])
   const kind = fold(`${name} ${account.product ?? ''}`)
+  // Sans IBAN (une carte), l'empreinte du compte le retrouve d'un accès à l'autre.
+  const key = number ?? account.identification_hash ?? account.uid
   return {
-    id: `${bank}:${number ?? account.uid}`,
+    id: card ? `${bank}:carte:${key}` : `${bank}:${key}`,
     bank,
-    type: /livret|ldd|lep\b/.test(kind) ? 'savings' : /\bpea\b|titres/.test(kind) ? 'investment' : 'current',
-    name,
+    type:
+      account.cash_account_type === 'SVGS' || /livret|ldd|lep\b/.test(kind)
+        ? 'savings'
+        : /\bpea\b|titres/.test(kind)
+          ? 'investment'
+          : 'current',
+    name: card && !/carte|card/i.test(name) ? `Carte ${name}` : name,
     number,
   }
+}
+
+/**
+ * Comptes d'une session. Une banque peut présenter la carte comme un compte à part (BoursoBank) :
+ * ses paiements partent du compte courant, elle prend donc son numéro, et se rattache à lui comme
+ * un relevé qui le nomme. Elle garde son propre identifiant, qui distingue ses opérations.
+ */
+export function sessionAccounts(accounts: readonly EbSessionAccount[], bank: Bank): Account[] {
+  const proposed = accounts.map((a) => sessionAccount(a, bank))
+  const current = proposed.filter((p, i) => accounts[i].cash_account_type !== 'CARD' && p.type === 'current' && p.number)
+  return proposed.map((p, i) =>
+    accounts[i].cash_account_type === 'CARD' && current.length === 1 ? { ...p, number: current[0].number } : p,
+  )
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -132,7 +164,7 @@ function describe(bank: Bank, raw: string, bankType: string): { kind: TxKind; na
  */
 export function toTransactions(
   raw: readonly EbTransaction[],
-  target: { account: AccountId; bank: Bank; accountNumber?: string },
+  target: { account: AccountId; bank: Bank; accountNumber?: string; key?: string },
 ): Transaction[] {
   const seen = new Map<string, number>()
   const result: Transaction[] = []
@@ -155,6 +187,8 @@ export function toTransactions(
         .filter(Boolean)
         .join(' ')
         .replace(/\s+/g, ' ') ||
+      tx.note?.trim() ||
+      tx.additional_information?.trim() ||
       counterparty ||
       bankType ||
       'Opération'
@@ -165,9 +199,10 @@ export function toTransactions(
     const date = purchase && purchase <= bookedOn ? purchase : bookedOn
 
     const reference = tx.entry_reference?.trim() || tx.transaction_id?.trim()
-    const key = reference
-      ? `${SYNCED_PREFIX}${target.account}:${reference}`
-      : `${SYNCED_PREFIX}${target.account}:${bookedOn}:${amount}:${rawLabel}`
+    // Identifiant tiré du compte de la banque, pas du compte Budgette : un rattachement changé
+    // garde les mêmes opérations, et deux comptes de la banque rattachés au même ne se mêlent pas.
+    const source = `${SYNCED_PREFIX}${target.key ?? target.account}:`
+    const key = reference ? `${source}${reference}` : `${source}${bookedOn}:${amount}:${rawLabel}`
     const rank = seen.get(key) ?? 0
     seen.set(key, rank + 1)
 
@@ -186,6 +221,7 @@ export function toTransactions(
       bankType,
       counterpartyName: counterparty,
       counterpartyIban,
+      mcc: tx.merchant_category_code?.trim() || undefined,
       accountNumber: target.accountNumber,
     })
   }
