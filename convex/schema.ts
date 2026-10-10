@@ -237,6 +237,8 @@ export default defineSchema({
         from: v.optional(v.string()),
         /** Identifiants qu'ont portés ses opérations avant (accès précédent, ancien format). */
         previousKeys: v.optional(v.array(v.string())),
+        /** Carte à débit immédiat : ses paiements sont déjà dans le compte courant, elle n'est pas lue. */
+        ignored: v.optional(v.boolean()),
       }),
     ),
     lastSyncAt: v.optional(v.string()),

@@ -3,6 +3,7 @@ import {
   accountNumberOf,
   bankOfAspsp,
   closingBalance,
+  duplicatePairs,
   type EbTransaction,
   isSynced,
   sessionAccount,
@@ -39,6 +40,12 @@ describe('banques et comptes', () => {
     expect(accountNumberOf('FR76 3000 4000 0100 0123 4567 890')).toBe('00012345678')
     expect(accountNumberOf('DE89370400440532013000')).toBe('DE89370400440532013000')
     expect(accountNumberOf(null)).toBeUndefined()
+  })
+
+  it('ne prend pas le nom du titulaire pour nom de compte courant', () => {
+    // Tel que BoursoBank et Trade Republic le renvoient.
+    expect(sessionAccount({ uid: 'u', account_id: { iban: 'FR7630004000010001234567890' }, name: 'M DUPONT CAMILLE', cash_account_type: 'CACC' }, 'boursobank').name).toBe('BoursoBank')
+    expect(sessionAccount({ uid: 'c', name: 'Carte Visa Ultim - MR CAMILLE DUPONT', cash_account_type: 'CARD' }, 'boursobank').name).toBe('Carte Visa Ultim')
   })
 
   it("propose un compte comme le ferait un relevé, type deviné d'après le nom", () => {
@@ -122,6 +129,18 @@ describe('opérations', () => {
     expect(t).toMatchObject({ label: 'Carrefour City', rawLabel: 'Carrefour City', mcc: '5411' })
   })
 
+  it('garde la première ligne du motif pour libellé, les suivantes en note, et le nom du tiers d’un virement', () => {
+    const [prlv, vir] = toTransactions(
+      [
+        tx({ entry_reference: 'a', remittance_information: ['PRLV SEPA MAIF 79038 NIORT CEDEX', 'ECHEANCE OCTOBRE 2026', 'RUM 001'] }),
+        tx({ entry_reference: 'b', credit_debit_indicator: 'CRDT', remittance_information: ['VIR les retrouvailles', 'DURAND PAUL'] }),
+      ],
+      BOURSO,
+    )
+    expect(prlv).toMatchObject({ kind: 'directDebit', rawLabel: 'PRLV SEPA MAIF 79038 NIORT CEDEX', note: 'ECHEANCE OCTOBRE 2026 · RUM 001' })
+    expect(vir).toMatchObject({ kind: 'transfer', label: 'les retrouvailles', counterpartyName: 'DURAND PAUL' })
+  })
+
   it('distingue une carte sans IBAN, qui prend le numéro du compte courant de la session', () => {
     const [courant, carte] = sessionAccounts(
       [
@@ -131,7 +150,7 @@ describe('opérations', () => {
       'boursobank',
     )
     expect(courant.id).toBe('boursobank:00012345678')
-    expect(carte).toEqual({ id: 'boursobank:carte:h', bank: 'boursobank', type: 'current', name: 'Carte VISA', number: '00012345678' })
+    expect(carte).toMatchObject({ id: 'boursobank:carte:h', name: 'Carte VISA', number: '00012345678' })
   })
 
   it("lit une carte Caisse d'Épargne et sa date de facture", () => {
@@ -168,10 +187,10 @@ describe('soldes', () => {
 describe('relevé CSV et API sur un même compte', () => {
   const op = (id: string, amount = -200, bookedOn = '2026-10-02') => ({ id, account: 'bourso', bookedOn, amount })
 
-  it("écarte une opération que l'autre source a déjà apportée", () => {
-    const stored = [op('b:csv-1')]
-    expect(withoutOtherSource([op('eb:1')], stored)).toEqual([])
-    expect(withoutOtherSource([op('b:csv-2')], [op('eb:1')])).toEqual([])
+  it("écarte une opération de la banque qu'un relevé a déjà apportée, jamais l'inverse", () => {
+    expect(withoutOtherSource([op('eb:1')], [op('b:csv-1')])).toEqual([])
+    // Le relevé passe : c'est lui qui l'emporte (`duplicatePairs`).
+    expect(withoutOtherSource([op('b:csv-2')], [op('eb:1')])).toHaveLength(1)
   })
 
   it('compte les occurrences : deux cafés le même jour restent deux', () => {
@@ -181,9 +200,15 @@ describe('relevé CSV et API sur un même compte', () => {
     expect(withoutOtherSource([op('eb:1'), op('eb:2')], [...stored, op('eb:2')]).map((t) => t.id)).toEqual(['eb:2'])
   })
 
-  it("laisse passer ce qui n'a pas d'équivalent, et les opérations d'une même source", () => {
+  it("laisse passer ce qui n'a pas d'équivalent", () => {
     expect(withoutOtherSource([op('eb:1', -300)], [op('b:csv-1')])).toHaveLength(1)
     expect(withoutOtherSource([op('eb:1', -200, '2026-10-03')], [op('b:csv-1')])).toHaveLength(1)
-    expect(withoutOtherSource([op('b:csv-2')], [op('b:csv-1')])).toHaveLength(1)
+  })
+
+  it('apparie chaque opération de la banque doublée par un relevé, occurrence par occurrence', () => {
+    expect(duplicatePairs([op('eb:1'), op('eb:2'), op('b:csv-1'), op('eb:3', -500), op('b:csv-2', -900)])).toEqual([
+      { synced: 'eb:1', statement: 'b:csv-1' },
+    ])
+    expect(duplicatePairs([op('eb:1'), op('eb:2')])).toEqual([])
   })
 })

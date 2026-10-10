@@ -1,7 +1,7 @@
 import { v } from 'convex/values'
 import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, query } from './_generated/server'
-import { reconciledTransactions, upsertTransactions } from './flows'
+import { reconciledTransactions, resolveDuplicates, upsertTransactions } from './flows'
 import { requireOwner } from './lib'
 import { bank, transactionFields } from './schema'
 import { scheduleNaming } from './naming'
@@ -67,7 +67,9 @@ export const importFile = mutation({
   returns: v.object({ added: v.number(), duplicates: v.number() }),
   handler: async (ctx, { transactions: incoming, closingBalances, ...file }) => {
     const userId = await requireOwner(ctx)
-    const added = await upsertTransactions(ctx, userId, incoming, { otherSource: true })
+    // Le relevé l'emporte sur les opérations que la banque reliée avait déjà données.
+    const inserted = await upsertTransactions(ctx, userId, incoming, { otherSource: true })
+    const added = Math.max(0, inserted - (await resolveDuplicates(ctx, userId, file.accounts)))
     await setBalances(ctx, userId, closingBalances)
     await ctx.db.insert('imports', {
       userId,
@@ -77,7 +79,7 @@ export const importFile = mutation({
       duplicates: incoming.length - added,
     })
     // Les opérations que les règles classent d'emblée sont nommées en arrière-plan.
-    if (added > 0) await scheduleNaming(ctx)
+    if (inserted > 0) await scheduleNaming(ctx)
     return { added, duplicates: incoming.length - added }
   },
 })

@@ -233,7 +233,8 @@ describe('banque reliée', () => {
       bank: 'boursobank',
       validUntil: '2027-04-01T00:00:00Z',
       expired: false,
-      accounts: [{ uid: 'uid-courant', proposal: { id: ACCOUNT, type: 'current', name: 'Perso', number: '00012345678' } }],
+      // Le nom de la session est celui du titulaire : le compte prend celui de la banque.
+      accounts: [{ uid: 'uid-courant', proposal: { id: ACCOUNT, type: 'current', name: 'BoursoBank', number: '00012345678' } }],
     })
   })
 })
@@ -261,15 +262,20 @@ describe('synchronisation', () => {
     expect(status.lastError).toBeUndefined()
   })
 
-  it("un relevé CSV importé après coup n'ajoute pas ce que la banque a déjà donné", async () => {
+  it("un relevé CSV importé après coup remplace ce que la banque a donné, annotations comprises", async () => {
     const { owner } = await setup()
     const calls = stubApi({ transactions: [ebTx('cafe')] })
     await link(owner, calls)
     await owner.action(api.banks.sync, {})
+    await owner.mutation(api.annotations.assign, { txId: 'eb:boursobank:00012345678:cafe', categoryId: 'restos' })
     expect(await owner.mutation(api.ledger.importFile, csvFile([csvTx('b:csv-cafe'), csvTx('b:csv-autre', { amount: -900 })]))).toEqual({
       added: 1,
       duplicates: 1,
     })
+    expect((await owner.query(api.ledger.transactions, {})).map((t) => t.id).sort()).toEqual(['b:csv-autre', 'b:csv-cafe'])
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'b:csv-cafe', assignment: 'restos' }])
+    // La banque ne la redonne pas ensuite.
+    expect(await owner.action(api.banks.sync, {})).toEqual({ added: 0, errors: [] })
   })
 
   it("marque l'accès expiré quand la banque le refuse, et ne le relit plus", async () => {
@@ -298,54 +304,74 @@ describe('synchronisation', () => {
     expect((await owner.query(api.banks.status, {})).links).toHaveLength(1)
   })
 
-  it('rattache la carte au compte courant : ses paiements y arrivent, son solde non', async () => {
+  it('ne lit pas une carte : ses paiements sont déjà dans le compte courant', async () => {
     const { owner } = await setup()
-    const calls = stubApi({ transactions: [ebTx('virement', { remittance_information: ['VIR SEPA LOYER'] })], card: [ebTx('cafe')] })
+    const calls = stubApi({ transactions: [ebTx('velib')], card: [ebTx('velib-carte')] })
     await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
     const { state } = calls.find((c) => c.url.endsWith('/auth'))!.body
     const linked = await owner.action(api.banks.complete, { code: 'x', state })
-    const card = linked.accounts.find((a) => a.uid === 'uid-carte')!
-    // Même numéro que le compte courant : l'app le retrouve sans rien demander.
-    expect(card.proposal).toEqual({ id: 'boursobank:carte:empreinte', type: 'current', name: 'Carte VISA ULTIM', number: '00012345678' })
-    await owner.mutation(api.banks.mapAccounts, {
-      linkId: linked.id,
-      accounts: [
-        { uid: 'uid-courant', account: ACCOUNT },
-        { uid: 'uid-carte', account: ACCOUNT },
-      ],
-    })
-    expect(await owner.action(api.banks.sync, {})).toEqual({ added: 2, errors: [] })
-    const all = await owner.query(api.ledger.transactions, {})
-    expect(all.map((t) => [t.id, t.account]).sort()).toEqual([
-      ['eb:boursobank:00012345678:virement', ACCOUNT],
-      ['eb:boursobank:carte:empreinte:cafe', ACCOUNT],
-    ])
-    expect((await owner.query(api.ledger.meta, {})).balances).toEqual([{ account: ACCOUNT, amount: 149040, asOf: '2026-10-05' }])
+    expect(linked.accounts.find((a) => a.uid === 'uid-carte')).toMatchObject({ ignored: true, proposal: { name: 'Carte VISA ULTIM' } })
+    await owner.mutation(api.banks.mapAccounts, { linkId: linked.id, accounts: [{ uid: 'uid-courant', account: ACCOUNT }] })
+    expect(await owner.action(api.banks.sync, {})).toEqual({ added: 1, errors: [] })
+    expect(calls.some((c) => c.url.includes('uid-carte'))).toBe(false)
   })
 
-  it('un rattachement changé emporte les opérations déjà lues et leurs annotations', async () => {
+  it('un rattachement changé emporte les opérations, qui s’effacent devant les relevés du compte rejoint', async () => {
     const { owner } = await setup()
-    const calls = stubApi({ transactions: [], card: [ebTx('cafe')] })
+    // Le relevé CSV avait déjà le café.
+    await owner.mutation(api.ledger.importFile, csvFile([csvTx('b:csv-cafe')]))
+    const calls = stubApi({ transactions: [ebTx('cafe'), ebTx('pain', { transaction_amount: { currency: 'EUR', amount: '1.20' } })] })
     await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
     const { state } = calls.find((c) => c.url.endsWith('/auth'))!.body
     const linked = await owner.action(api.banks.complete, { code: 'x', state })
-    // La carte prise par erreur pour le livret.
-    await owner.mutation(api.banks.mapAccounts, {
-      linkId: linked.id,
-      accounts: [
-        { uid: 'uid-courant', account: ACCOUNT },
-        { uid: 'uid-carte', account: 'livretA' },
-      ],
-    })
+    // Rattaché par erreur à un compte nouveau, à côté de celui des relevés.
+    await owner.mutation(api.banks.mapAccounts, { linkId: linked.id, accounts: [{ uid: 'uid-courant', account: 'boursobank:nouveau' }] })
     await owner.action(api.banks.sync, {})
-    await owner.mutation(api.annotations.assign, { txId: 'eb:boursobank:carte:empreinte:cafe', categoryId: 'restos' })
+    await owner.mutation(api.annotations.assign, { txId: 'eb:boursobank:00012345678:pain', categoryId: 'courses' })
 
-    await owner.mutation(api.banks.mapAccounts, { linkId: linked.id, accounts: [{ uid: 'uid-carte', account: ACCOUNT }] })
-    const [cafe] = await owner.query(api.ledger.transactions, {})
-    expect(cafe).toMatchObject({ id: 'eb:boursobank:carte:empreinte:cafe', account: ACCOUNT })
-    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'eb:boursobank:carte:empreinte:cafe', assignment: 'restos' }])
-    // Le passage suivant ne la double pas.
+    await owner.mutation(api.banks.mapAccounts, { linkId: linked.id, accounts: [{ uid: 'uid-courant', account: ACCOUNT }] })
+    const all = await owner.query(api.ledger.transactions, {})
+    expect(all.map((t) => [t.id, t.account]).sort()).toEqual([
+      ['b:csv-cafe', ACCOUNT],
+      ['eb:boursobank:00012345678:pain', ACCOUNT],
+    ])
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'eb:boursobank:00012345678:pain', assignment: 'courses' }])
     expect(await owner.action(api.banks.sync, {})).toEqual({ added: 0, errors: [] })
+  })
+
+  it("une carte rattachée par une version précédente cesse d'être lue, ses opérations retirées", async () => {
+    const { t, owner } = await setup()
+    const calls = stubApi({ transactions: [ebTx('velib')], card: [ebTx('velib-carte')] })
+    await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
+    const { state } = calls.find((c) => c.url.endsWith('/auth'))!.body
+    const linked = await owner.action(api.banks.complete, { code: 'x', state })
+    const CARD = 'boursobank:uid-carte'
+    // Comme enregistrée avant la reconnaissance des cartes : un compte à part, déjà lu et annoté.
+    const ownerId = await t.run(async (ctx) => {
+      const doc = (await ctx.db.get(linked.id))!
+      await ctx.db.patch(linked.id, {
+        accounts: doc.accounts.map((a) =>
+          a.uid === 'uid-carte'
+            ? { uid: a.uid, proposal: { id: CARD, type: 'current' as const, name: 'Carte Visa Ultim - MR CAMILLE DUPONT' }, account: CARD, from: '2026-10-01' }
+            : a,
+        ),
+      })
+      return (await ctx.db.query('users').first())!._id
+    })
+    await owner.mutation(api.banks.mapAccounts, { linkId: linked.id, accounts: [{ uid: 'uid-courant', account: ACCOUNT }] })
+    await t.run(async (ctx) => {
+      const { id: _id, ...fields } = csvTx('eb:boursobank:uid-carte:velib-carte', { account: CARD })
+      await ctx.db.insert('transactions', { userId: ownerId, txId: 'eb:boursobank:uid-carte:velib-carte', ...fields })
+    })
+    await owner.mutation(api.annotations.assign, { txId: 'eb:boursobank:uid-carte:velib-carte', categoryId: 'transports' })
+
+    await owner.action(api.banks.sync, {})
+    expect((await owner.query(api.ledger.transactions, {})).map((x) => x.id)).toEqual(['eb:boursobank:00012345678:velib'])
+    expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'eb:boursobank:00012345678:velib', assignment: 'transports' }])
+    const [status] = (await owner.query(api.banks.status, {})).links
+    expect(status.accounts.find((a) => a.uid === 'uid-carte')).toMatchObject({ ignored: true })
+    expect(status.accounts.find((a) => a.uid === 'uid-carte')?.account).toBeUndefined()
+    expect(calls.some((c) => c.url.includes('/accounts/uid-carte'))).toBe(false)
   })
 
   it("reprend les opérations lues sous l'ancien format d'identifiant, sans les doubler", async () => {
@@ -366,44 +392,6 @@ describe('synchronisation', () => {
     expect(await owner.action(api.banks.sync, {})).toEqual({ added: 0, errors: [] })
     expect((await owner.query(api.ledger.transactions, {})).map((x) => x.id)).toEqual(['eb:boursobank:00012345678:cafe'])
     expect(await owner.query(api.annotations.list, {})).toEqual([{ txId: 'eb:boursobank:00012345678:cafe', exceptional: true }])
-  })
-
-  it("une carte reliée avant d'être reconnue, rattachée au compte courant, n'en prend pas le solde", async () => {
-    const { t, owner } = await setup()
-    const calls = stubApi({ transactions: [], card: [ebTx('cafe')] })
-    await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
-    const { state } = calls.find((c) => c.url.endsWith('/auth'))!.body
-    const linked = await owner.action(api.banks.complete, { code: 'x', state })
-    // Comme enregistrée par la version précédente : sans numéro ni marque de carte.
-    await t.run(async (ctx) => {
-      const doc = (await ctx.db.get(linked.id))!
-      await ctx.db.patch(linked.id, {
-        accounts: doc.accounts.map((a) =>
-          a.uid === 'uid-carte' ? { ...a, proposal: { id: 'boursobank:uid-carte', type: 'current' as const, name: 'VISA ULTIM' } } : a,
-        ),
-      })
-    })
-    await owner.mutation(api.banks.mapAccounts, {
-      linkId: linked.id,
-      accounts: [
-        { uid: 'uid-courant', account: ACCOUNT },
-        { uid: 'uid-carte', account: ACCOUNT },
-      ],
-    })
-    await owner.action(api.banks.sync, {})
-    expect((await owner.query(api.ledger.meta, {})).balances).toEqual([{ account: ACCOUNT, amount: 149040, asOf: '2026-10-05' }])
-
-    // Au renouvellement, la carte désormais reconnue garde son rattachement et ses opérations.
-    await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
-    const renewal = calls.filter((c) => c.url.endsWith('/auth')).at(-1)!.body.state
-    const renewed = await owner.action(api.banks.complete, { code: 'y', state: renewal })
-    expect(renewed.accounts.find((a) => a.uid === 'uid-carte')).toMatchObject({
-      account: ACCOUNT,
-      proposal: { id: 'boursobank:carte:empreinte' },
-      previousKeys: ['boursobank:uid-carte'],
-    })
-    expect(await owner.action(api.banks.sync, {})).toEqual({ added: 0, errors: [] })
-    expect((await owner.query(api.ledger.transactions, {})).map((x) => x.id)).toEqual(['eb:boursobank:carte:empreinte:cafe'])
   })
 
   it('la synchronisation de fond ne fait rien sans configuration', async () => {

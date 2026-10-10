@@ -96,26 +96,25 @@ export function accountNumberOf(iban: string | null | undefined): string | undef
   return /^FR\d{2}[0-9A-Z]{23}$/.test(compact) ? compact.slice(14, 25) : compact
 }
 
-/** Compte d'une session, en compte Budgette proposé : à rapprocher des comptes connus comme ceux d'un relevé. */
+/** Une carte : la banque la présente comme un compte à part (BoursoBank). */
+export const isCardAccount = (account: EbSessionAccount): boolean => account.cash_account_type === 'CARD'
+
+/**
+ * Compte d'une session, en compte Budgette proposé : à rapprocher des comptes connus comme ceux
+ * d'un relevé. Le `name` d'un compte courant est souvent le nom du titulaire : on ne le garde que
+ * pour une carte (« Carte Visa Ultim - M. … » → « Carte Visa Ultim ») ou un livret.
+ */
 export function sessionAccount(account: EbSessionAccount, bank: Bank): Account {
   const number = accountNumberOf(account.account_id?.iban)
-  const card = account.cash_account_type === 'CARD'
-  const name = account.name?.trim() || account.details?.trim() || account.product?.trim() || (card ? 'Carte' : BANK_NAME[bank])
-  const kind = fold(`${name} ${account.product ?? ''}`)
+  const card = isCardAccount(account)
+  const given = account.name?.split(' - ')[0]?.trim() ?? ''
+  const kind = fold(`${given} ${account.product ?? ''} ${account.details ?? ''}`)
+  const type =
+    account.cash_account_type === 'SVGS' || /livret|ldd|lep\b/.test(kind) ? 'savings' : /\bpea\b|titres/.test(kind) ? 'investment' : 'current'
+  const name = card ? (/carte|card/i.test(given) ? given : `Carte ${given}`.trim()) : type === 'current' ? BANK_NAME[bank] : given || BANK_NAME[bank]
   // Sans IBAN (une carte), l'empreinte du compte le retrouve d'un accès à l'autre.
   const key = number ?? account.identification_hash ?? account.uid
-  return {
-    id: card ? `${bank}:carte:${key}` : `${bank}:${key}`,
-    bank,
-    type:
-      account.cash_account_type === 'SVGS' || /livret|ldd|lep\b/.test(kind)
-        ? 'savings'
-        : /\bpea\b|titres/.test(kind)
-          ? 'investment'
-          : 'current',
-    name: card && !/carte|card/i.test(name) ? `Carte ${name}` : name,
-    number,
-  }
+  return { id: card ? `${bank}:carte:${key}` : `${bank}:${key}`, bank, type, name, number }
 }
 
 /**
@@ -181,12 +180,11 @@ export function toTransactions(
     const counterparty = (outgoing ? tx.creditor : tx.debtor)?.name?.trim() || undefined
     const counterpartyIban = (outgoing ? tx.creditor_account : tx.debtor_account)?.iban?.replace(/\s/g, '') || undefined
     const bankType = tx.bank_transaction_code?.description?.trim() || undefined
+    // Première ligne du motif : celle que le relevé CSV donne comme libellé ; les suivantes
+    // (échéance, référence, nom de l'émetteur d'un virement) vont en note.
+    const [first, ...rest] = (tx.remittance_information ?? []).map((line) => line.trim().replace(/\s+/g, ' ')).filter(Boolean)
     const rawLabel =
-      (tx.remittance_information ?? [])
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .join(' ')
-        .replace(/\s+/g, ' ') ||
+      first ||
       tx.note?.trim() ||
       tx.additional_information?.trim() ||
       counterparty ||
@@ -195,6 +193,8 @@ export function toTransactions(
     const read = describe(target.bank, rawLabel, bankType ?? '')
     // Un libellé que la banque n'a pas su découper : le nom du tiers, quand l'API le donne, est plus lisible.
     const label = read.kind === 'other' && read.name === rawLabel && counterparty ? counterparty : read.name
+    // Virement reçu ou émis : la ligne suivante du motif est le nom de l'autre partie (BoursoBank).
+    const party = counterparty ?? (read.kind === 'transfer' && rest.length === 1 ? rest[0] : undefined)
     const purchase = [read.date, tx.transaction_date].find((d) => d && ISO_DATE.test(d))
     const date = purchase && purchase <= bookedOn ? purchase : bookedOn
 
@@ -219,7 +219,8 @@ export function toTransactions(
       rawLabel,
       isSalary: false,
       bankType,
-      counterpartyName: counterparty,
+      note: rest.length > 0 ? rest.join(' · ') : undefined,
+      counterpartyName: party,
       counterpartyIban,
       mcc: tx.merchant_category_code?.trim() || undefined,
       accountNumber: target.accountNumber,
@@ -245,29 +246,43 @@ export function closingBalance(balances: readonly EbBalance[], today: string): {
   return { amount: parseDecimalAmount(best.balance_amount.amount), asOf }
 }
 
+type Keyed = Pick<Transaction, 'id' | 'account' | 'bookedOn' | 'amount'>
+const sameOperation = (t: Keyed) => `${t.account}|${t.bookedOn}|${t.amount}`
+
 /**
- * Opérations reçues sans celles que l'autre source a déjà apportées. Un même compte peut passer
- * par un relevé CSV puis par l'API (ou l'inverse) : leurs identifiants diffèrent, mais une
- * opération inconnue qui a, sur le même compte, le même jour comptable et le même montant
- * qu'une opération de l'autre source est la même. On compte les occurrences : deux cafés à 2 €
- * le même jour restent deux opérations.
+ * Opérations reçues de la banque sans celles qu'un relevé CSV a déjà apportées. Un même compte
+ * peut passer par les deux : leurs identifiants diffèrent, mais une opération inconnue qui a, sur
+ * le même compte, le même jour comptable et le même montant qu'une opération d'un relevé est la
+ * même. Le relevé l'emporte : il est plus riche (catégories de la banque, libellé complet). On
+ * compte les occurrences : deux cafés à 2 € le même jour restent deux opérations. Les opérations
+ * d'un relevé passent toutes ; `duplicatePairs` retire ensuite celles de la banque qu'elles
+ * remplacent.
  */
-export function withoutOtherSource<T extends Pick<Transaction, 'id' | 'account' | 'bookedOn' | 'amount'>>(
-  incoming: readonly T[],
-  existing: readonly Pick<Transaction, 'id' | 'account' | 'bookedOn' | 'amount'>[],
-): T[] {
+export function withoutOtherSource<T extends Keyed>(incoming: readonly T[], existing: readonly Keyed[]): T[] {
   const known = new Set(existing.map((t) => t.id))
-  const key = (t: Pick<Transaction, 'id' | 'account' | 'bookedOn' | 'amount'>) =>
-    `${isSynced(t.id)}|${t.account}|${t.bookedOn}|${t.amount}`
-  // Opérations enregistrées de chaque source, par clé ; une opération entrante cherche celles de l'autre.
-  const stored = new Map<string, number>()
-  for (const t of existing) stored.set(key(t), (stored.get(key(t)) ?? 0) + 1)
+  const fromStatements = new Map<string, number>()
+  for (const t of existing) if (!isSynced(t.id)) fromStatements.set(sameOperation(t), (fromStatements.get(sameOperation(t)) ?? 0) + 1)
   return incoming.filter((t) => {
-    if (known.has(t.id)) return true
-    const other = key({ ...t, id: isSynced(t.id) ? '' : SYNCED_PREFIX })
-    const left = stored.get(other) ?? 0
+    if (known.has(t.id) || !isSynced(t.id)) return true
+    const left = fromStatements.get(sameOperation(t)) ?? 0
     if (left === 0) return true
-    stored.set(other, left - 1)
+    fromStatements.set(sameOperation(t), left - 1)
     return false
   })
+}
+
+/**
+ * Opérations de la banque doublées par celles d'un relevé (même compte, même jour comptable,
+ * même montant, occurrences comptées) : `synced` est à retirer, au profit de `statement`.
+ */
+export function duplicatePairs(operations: readonly Keyed[]): { synced: string; statement: string }[] {
+  const groups = new Map<string, { synced: string[]; statement: string[] }>()
+  for (const t of operations) {
+    const group = groups.get(sameOperation(t)) ?? { synced: [], statement: [] }
+    groups.set(sameOperation(t), group)
+    group[isSynced(t.id) ? 'synced' : 'statement'].push(t.id)
+  }
+  return [...groups.values()].flatMap(({ synced, statement }) =>
+    synced.slice(0, statement.length).map((id, i) => ({ synced: id, statement: statement[i] })),
+  )
 }
