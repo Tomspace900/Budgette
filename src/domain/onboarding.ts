@@ -1,7 +1,7 @@
 import type { Settings } from './settings'
 
 /** Étapes du démarrage, dans l'ordre : chacune pose sa question au-dessus d'un écran des réglages. */
-export const ONBOARDING_STEPS = ['name', 'accounts', 'budget', 'categories', 'start'] as const
+export const ONBOARDING_STEPS = ['name', 'bank', 'accounts', 'budget', 'categories', 'start'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 
 /** Étapes enregistrées par une version précédente du démarrage, et la question qui les reprend. */

@@ -67,7 +67,7 @@ export const importFile = mutation({
   returns: v.object({ added: v.number(), duplicates: v.number() }),
   handler: async (ctx, { transactions: incoming, closingBalances, ...file }) => {
     const userId = await requireOwner(ctx)
-    const added = await upsertTransactions(ctx, userId, incoming)
+    const added = await upsertTransactions(ctx, userId, incoming, { otherSource: true })
     await setBalances(ctx, userId, closingBalances)
     await ctx.db.insert('imports', {
       userId,
@@ -131,7 +131,7 @@ export const restore = mutation({
   },
 })
 
-async function setBalances(
+export async function setBalances(
   ctx: MutationCtx,
   userId: Id<'users'>,
   balances: { account: Doc<'balances'>['account']; amount: number; asOf: string }[],
