@@ -2,6 +2,7 @@ import { useAction, useMutation, useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
 import { type Account, type AccountChoice, BANK_DOT, BANK_NAME, accountOf, defaultChoices, knownAccounts, proposeAccounts } from '@/domain/accounts'
 import { errorMessage } from '@/features/copilot/errors'
@@ -210,7 +211,9 @@ function LinkRow({ link }: { link: Link }) {
   const [now] = useState(() => Date.now())
   const unmapped = link.accounts.filter((a) => a.account === undefined).length
   const ending = !link.expired && Date.parse(link.validUntil) - now < RENEW_DAYS * 86_400_000
-  const names = link.accounts.flatMap((a) => (a.account ? [accountOf(a.account, accounts).name] : []))
+  const transactions = useLedger((s) => s.transactions)
+  const known = knownAccounts(accounts, transactions)
+  const options = known.map((a) => ({ value: a.id, label: `${a.name} · ${BANK_NAME[a.bank]}` }))
 
   const run = async (task: () => Promise<unknown>) => {
     setBusy(true)
@@ -229,12 +232,34 @@ function LinkRow({ link }: { link: Link }) {
         <p className="flex min-w-0 items-center gap-2 text-sm font-medium">
           <span className={cn('size-2 shrink-0 rounded-full', BANK_DOT[link.bank])} aria-hidden />
           <span className="truncate">{link.aspsp.name}</span>
-          {names.length > 0 && <span className="truncate font-normal text-muted-foreground">· {names.join(', ')}</span>}
         </p>
         <p className={cn('num shrink-0 text-xs', link.expired ? 'text-loss' : ending ? 'text-warn' : 'text-muted-foreground')}>
           {link.expired ? 'Accès expiré' : `jusqu'au ${day(link.validUntil)}`}
         </p>
       </div>
+      {/* Chaque compte de la banque, le compte Budgette où vont ses opérations, et depuis quand. */}
+      <ul className="space-y-1.5 py-1">
+        {link.accounts.flatMap((a) =>
+          a.account === undefined
+            ? []
+            : [
+                <li key={a.uid} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                  <span className="min-w-0 truncate">{a.proposal.name}</span>
+                  <span className="text-muted-foreground" aria-hidden>
+                    →
+                  </span>
+                  <Picker
+                    size="sm"
+                    label={`Compte de ${a.proposal.name}`}
+                    value={a.account}
+                    options={options.some((o) => o.value === a.account) ? options : [...options, { value: a.account, label: accountOf(a.account, accounts).name }]}
+                    onChange={(account) => void run(() => convex.mutation(api.banks.mapAccounts, { linkId: link.id, accounts: [{ uid: a.uid, account }] }))}
+                  />
+                  {a.from && <span className="num text-muted-foreground">depuis le {day(a.from)}</span>}
+                </li>,
+              ],
+        )}
+      </ul>
       {link.lastSyncAt && (
         <p className="text-xs text-muted-foreground">
           Lue le <span className="num">{moment(link.lastSyncAt)}</span>

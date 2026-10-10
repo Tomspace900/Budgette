@@ -6,6 +6,7 @@ import {
   type EbTransaction,
   isSynced,
   sessionAccount,
+  sessionAccounts,
   toTransactions,
   withoutOtherSource,
 } from './enableBanking'
@@ -111,6 +112,26 @@ describe('opérations', () => {
       BOURSO,
     )
     expect(t).toMatchObject({ label: 'EMPLOYEUR SA', counterpartyName: 'EMPLOYEUR SA', counterpartyIban: 'FR7611112222333344445555666' })
+  })
+
+  it('se rabat sur la note de la banque quand le motif est vide, et garde le code marchand', () => {
+    const [t] = toTransactions(
+      [tx({ remittance_information: null, note: 'Carrefour City', merchant_category_code: '5411' })],
+      { account: 'tr', bank: 'traderepublic' },
+    )
+    expect(t).toMatchObject({ label: 'Carrefour City', rawLabel: 'Carrefour City', mcc: '5411' })
+  })
+
+  it('distingue une carte sans IBAN, qui prend le numéro du compte courant de la session', () => {
+    const [courant, carte] = sessionAccounts(
+      [
+        { uid: 'u1', account_id: { iban: 'FR7630004000010001234567890' }, name: 'Perso', cash_account_type: 'CACC' },
+        { uid: 'u2', name: 'VISA', cash_account_type: 'CARD', identification_hash: 'h' },
+      ],
+      'boursobank',
+    )
+    expect(courant.id).toBe('boursobank:00012345678')
+    expect(carte).toEqual({ id: 'boursobank:carte:h', bank: 'boursobank', type: 'current', name: 'Carte VISA', number: '00012345678' })
   })
 
   it("lit une carte Caisse d'Épargne et sa date de facture", () => {

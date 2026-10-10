@@ -60,10 +60,16 @@ Mise en place, une fois :
 3. Réglages → Données → Banques reliées → « Relier une banque ».
 
 Au retour de la banque, ses comptes sont rattachés aux comptes Budgette comme ceux d'un relevé
-(par leur numéro, tiré de l'IBAN, sinon sur confirmation). Un compte est lu à partir du dernier
+(par leur numéro, tiré de l'IBAN, sinon sur confirmation). Une carte que la banque présente comme
+un compte à part (BoursoBank) se rattache au compte courant de la même session. Le rattachement
+de chaque compte se change ensuite dans la section : les opérations déjà lues le suivent. L'API
+DSP2 ne couvre que les comptes de paiement : livrets et PEA restent aux relevés CSV. Un compte est lu à partir du dernier
 jour qu'il a déjà en base, ou des 90 derniers jours s'il est nouveau. Seules les opérations
 comptabilisées sont gardées ; le libellé est lu comme dans le relevé de la même banque, mais
 l'API ne donne ni les catégories ni le libellé suggéré de BoursoBank.
+
+Pour voir ce que la banque renvoie (comptes, quelques opérations brutes) :
+`pnpm exec convex run banks:inspect --prod` ; chaque compte y coûte deux lectures.
 
 La lecture se fait une fois par jour (`convex/crons.ts`) et sur « Synchroniser » ; les banques
 limitent les lectures faites sans l'utilisateur à 4 par jour. L'accès dure ce que la banque

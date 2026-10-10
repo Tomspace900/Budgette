@@ -6,7 +6,8 @@ import {
   type EbBalance,
   type EbSessionAccount,
   type EbTransaction,
-  sessionAccount,
+  sessionAccounts,
+  syncedPrefix,
   toTransactions,
 } from '../src/domain/enableBanking'
 import type { Transaction } from '../src/domain/types'
@@ -14,6 +15,7 @@ import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import {
   type ActionCtx,
+  type MutationCtx,
   action,
   internalAction,
   internalMutation,
@@ -38,6 +40,9 @@ const FIRST_SYNC_DAYS = 90
 const OVERLAP_DAYS = 10
 /** Temps laissé pour passer par la banque avant que l'autorisation commencée ne soit oubliée. */
 const AUTH_TTL_MS = 30 * 60_000
+
+/** Compte de la banque qui est une carte (`sessionAccount`). */
+const isCard = (key: string) => key.includes(':carte:')
 
 const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
 const daysBefore = (date: string, days: number) => today(Date.parse(`${date}T00:00:00Z`) - days * DAY_MS)
@@ -75,6 +80,7 @@ const linkAccount = v.object({
   }),
   account: v.optional(v.string()),
   from: v.optional(v.string()),
+  previousKeys: v.optional(v.array(v.string())),
 })
 const link = v.object({
   id: v.id('bankLinks'),
@@ -237,10 +243,11 @@ export const complete = action({
         accounts?: EbSessionAccount[]
         access?: { valid_until?: string }
       }>('POST', '/sessions', { code })
-      const accounts = (session.accounts ?? []).map((a) => {
-        const { id, type, name, number } = sessionAccount(a, auth.bank)
-        return { uid: a.uid, proposal: { id, type, name, number } }
-      })
+      const read = session.accounts ?? []
+      const accounts = sessionAccounts(read, auth.bank).map(({ id, type, name, number }, i) => ({
+        uid: read[i].uid,
+        proposal: { id, type, name, number },
+      }))
       return await ctx.runMutation(internal.banks.saveLink, {
         userId,
         sessionId: session.session_id,
@@ -273,10 +280,18 @@ export const saveLink = internalMutation({
         .withIndex('by_user', (q) => q.eq('userId', userId))
         .collect()
     ).filter((l) => l.aspsp.name === session.aspsp.name && l.aspsp.country === session.aspsp.country)
-    const before = previous.flatMap((l) => l.accounts)
+    const before = previous.flatMap((l) => l.accounts).filter((b) => b.account !== undefined)
+    // Une carte n'a pas d'IBAN : l'ancienne (carte, ou compte sans numéro d'un accès antérieur à
+    // leur reconnaissance) se retrouve quand chaque accès n'en compte qu'une.
+    const newCards = accounts.filter((x) => isCard(x.proposal.id))
+    const oldCards = before.filter((x) => isCard(x.proposal.id) || x.proposal.number === undefined)
     const merged = accounts.map((a) => {
-      const same = before.find((b) => b.proposal.id === a.proposal.id && b.account !== undefined)
-      return same ? { ...a, account: same.account, from: same.from } : a
+      const same =
+        before.find((b) => b.proposal.id === a.proposal.id) ??
+        (isCard(a.proposal.id) && newCards.length === 1 && oldCards.length === 1 ? oldCards[0] : undefined)
+      if (!same) return a
+      const previousKeys = [...new Set([same.proposal.id, ...(same.previousKeys ?? [])])].filter((k) => k !== a.proposal.id)
+      return { ...a, account: same.account, from: same.from, ...(previousKeys.length > 0 ? { previousKeys } : {}) }
     })
     for (const old of previous) await ctx.db.delete(old._id)
     const id = await ctx.db.insert('bankLinks', { userId, ...session, accounts: merged })
@@ -287,7 +302,8 @@ export const saveLink = internalMutation({
 /**
  * Rattache les comptes de la banque aux comptes Budgette. Un compte nouvellement rattaché est lu
  * à partir du dernier jour qu'il a déjà en base (relevés CSV compris) : le jour commun est
- * dédoublonné, les jours d'avant restent aux relevés.
+ * dédoublonné, les jours d'avant restent aux relevés. Un rattachement changé emporte les
+ * opérations déjà lues, avec leurs annotations.
  */
 export const mapAccounts = mutation({
   args: { linkId: v.id('bankLinks'), accounts: v.array(v.object({ uid: v.string(), account: v.string() })) },
@@ -302,16 +318,67 @@ export const mapAccounts = mutation({
       .collect()
     const lastDay = (account: string) =>
       transactions.reduce<string | undefined>((last, t) => (t.account === account && (!last || t.bookedOn > last) ? t.bookedOn : last), undefined)
-    const accounts = doc.accounts.map((a) => {
+    const allLinked = (
+      await ctx.db
+        .query('bankLinks')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .collect()
+    ).flatMap((l) => l.accounts)
+
+    const accounts = []
+    for (const a of doc.accounts) {
       const choice = choices.find((c) => c.uid === a.uid)
-      if (!choice) return a
-      if (choice.account === a.account && a.from) return a
-      return { ...a, account: choice.account, from: lastDay(choice.account) ?? daysBefore(today(), FIRST_SYNC_DAYS) }
-    })
+      if (!choice || (choice.account === a.account && a.from)) {
+        accounts.push(a)
+        continue
+      }
+      if (a.account === undefined) {
+        accounts.push({ ...a, account: choice.account, from: lastDay(choice.account) ?? daysBefore(today(), FIRST_SYNC_DAYS) })
+        continue
+      }
+      // Changement de compte : ses opérations le suivent. Celles d'avant les identifiants par
+      // compte de la banque ne se reconnaissent qu'à leur ancien compte, s'il n'est qu'à lui.
+      const old = a.account
+      const prefixes = [a.proposal.id, ...(a.previousKeys ?? [])].map(syncedPrefix)
+      if (allLinked.filter((x) => x.account === old).length === 1) prefixes.push(syncedPrefix(old))
+      for (const t of transactions) {
+        const prefix = prefixes.find((p) => t.txId.startsWith(p))
+        if (!prefix) continue
+        await renameTransaction(ctx, userId, t, `${syncedPrefix(a.proposal.id)}${t.txId.slice(prefix.length)}`, choice.account)
+      }
+      accounts.push({ ...a, account: choice.account })
+    }
     await ctx.db.patch(linkId, { accounts })
     return null
   },
 })
+
+/** Donne à une opération son identifiant et son compte, annotations comprises. */
+async function renameTransaction(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  doc: Doc<'transactions'>,
+  txId: string,
+  account: string,
+): Promise<void> {
+  if (txId !== doc.txId) {
+    const taken = await ctx.db
+      .query('transactions')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId))
+      .unique()
+    // Déjà là sous son nouvel identifiant : l'ancienne copie est en trop.
+    if (taken) {
+      await ctx.db.delete(doc._id)
+      return
+    }
+    const notes = await ctx.db
+      .query('annotations')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', doc.txId))
+      .collect()
+    for (const n of notes) await ctx.db.patch(n._id, { txId })
+  }
+  await ctx.db.patch(doc._id, { txId, account })
+}
 
 /** Retire une banque reliée : ses opérations restent, l'accès est rendu à la banque. */
 export const remove = mutation({
@@ -356,12 +423,30 @@ export const storeSync = internalMutation({
     userId: v.id('users'),
     linkId: v.id('bankLinks'),
     transactions: v.array(v.object({ id: v.string(), ...transactionInput })),
+    /** Anciens identifiants possibles de chaque opération reçue : elle les reprend plutôt que de doubler. */
+    renames: v.optional(v.array(v.object({ to: v.string(), from: v.array(v.string()) }))),
     balances: v.array(v.object({ account: v.string(), amount: v.number(), asOf: v.string() })),
     error: v.optional(v.string()),
     expired: v.optional(v.boolean()),
   },
   returns: v.number(),
-  handler: async (ctx, { userId, linkId, transactions, balances, error, expired }) => {
+  handler: async (ctx, { userId, linkId, transactions, renames = [], balances, error, expired }) => {
+    if (renames.length > 0) {
+      const docs = await ctx.db
+        .query('transactions')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+        .collect()
+      const byId = new Map(docs.map((d) => [d.txId, d]))
+      const accountOf = new Map(transactions.map((t) => [t.id, t.account]))
+      for (const { to, from } of renames) {
+        if (byId.has(to)) continue
+        const old = from.map((id) => byId.get(id)).find((d) => d !== undefined)
+        if (!old) continue
+        await renameTransaction(ctx, userId, old, to, accountOf.get(to) ?? old.account)
+        byId.delete(old.txId)
+        byId.set(to, old)
+      }
+    }
     const added = await upsertTransactions(ctx, userId, transactions, { otherSource: true })
     await setBalances(ctx, userId, balances)
     if (await ctx.db.get(linkId)) {
@@ -404,6 +489,7 @@ async function syncLinks(ctx: ActionCtx, userId: Id<'users'>): Promise<{ added: 
     if (l.expired || mapped.length === 0) continue
     const transactions: Transaction[] = []
     const balances: { account: string; amount: number; asOf: string }[] = []
+    const renames: { to: string; from: string[] }[] = []
     let failure: BankApiError | Error | undefined
     try {
       for (const a of mapped) {
@@ -411,9 +497,21 @@ async function syncLinks(ctx: ActionCtx, userId: Id<'users'>): Promise<{ added: 
         const since = l.lastSyncAt ? daysBefore(l.lastSyncAt.slice(0, 10), OVERLAP_DAYS) : undefined
         const from = [a.from ?? daysBefore(today(), FIRST_SYNC_DAYS), since].filter((d): d is string => d !== undefined).sort().at(-1)!
         const raw = await allTransactions(a.uid, from, today())
-        transactions.push(...toTransactions(raw, { account, bank: l.bank, accountNumber: a.proposal.number }))
-        const { balances: read = [] } = await bankApi<{ balances?: EbBalance[] }>('GET', `/accounts/${encodeURIComponent(a.uid)}/balances`)
-        const closing = closingBalance(read, today())
+        const read = toTransactions(raw, { account, bank: l.bank, accountNumber: a.proposal.number, key: a.proposal.id })
+        transactions.push(...read)
+        const keys = [account, ...(a.previousKeys ?? [])].filter((k) => k !== a.proposal.id)
+        if (keys.length > 0) {
+          const prefix = syncedPrefix(a.proposal.id)
+          for (const t of read) renames.push({ to: t.id, from: keys.map((k) => `${syncedPrefix(k)}${t.id.slice(prefix.length)}`) })
+        }
+        // Le solde d'une carte n'est pas celui du compte courant auquel elle se rattache ; une
+        // carte reliée avant d'être reconnue se voit à son absence de numéro.
+        const card =
+          isCard(a.proposal.id) ||
+          (a.proposal.number === undefined && mapped.some((b) => b !== a && b.account === account && b.proposal.number !== undefined))
+        if (card) continue
+        const { balances: amounts = [] } = await bankApi<{ balances?: EbBalance[] }>('GET', `/accounts/${encodeURIComponent(a.uid)}/balances`)
+        const closing = closingBalance(amounts, today())
         if (closing) balances.push({ account, ...closing })
       }
     } catch (error) {
@@ -424,6 +522,7 @@ async function syncLinks(ctx: ActionCtx, userId: Id<'users'>): Promise<{ added: 
       userId,
       linkId: l.id,
       transactions,
+      renames,
       balances,
       error: failure?.message,
       expired: failure instanceof BankApiError && failure.expired,
@@ -456,5 +555,38 @@ export const syncAll = internalAction({
     const userId = await ctx.runQuery(internal.banks.firstUser, {})
     if (userId) await syncLinks(ctx, userId)
     return null
+  },
+})
+
+/**
+ * Diagnostic : ce que la banque renvoie pour chaque compte relié, à lancer depuis un terminal
+ * (`pnpm exec convex run banks:inspect --prod`). Chaque compte coûte deux lectures de fond.
+ */
+export const inspect = internalAction({
+  args: { days: v.optional(v.number()), limit: v.optional(v.number()) },
+  returns: v.any(),
+  handler: async (ctx, { days = 30, limit = 5 }) => {
+    const userId = await ctx.runQuery(internal.banks.firstUser, {})
+    if (!userId) return null
+    const links: (Link & { sessionId: string })[] = await ctx.runQuery(internal.banks.linksOf, { userId })
+    const failed = (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })
+    const result = []
+    for (const l of links) {
+      const accounts = []
+      for (const a of l.accounts) {
+        const uid = encodeURIComponent(a.uid)
+        accounts.push({
+          proposal: a.proposal,
+          account: a.account,
+          from: a.from,
+          details: await bankApi('GET', `/accounts/${uid}/details`).catch(failed),
+          sample: await allTransactions(a.uid, daysBefore(today(), days), today())
+            .then((list) => list.slice(0, limit))
+            .catch(failed),
+        })
+      }
+      result.push({ bank: l.aspsp.name, validUntil: l.validUntil, expired: l.expired, lastError: l.lastError, accounts })
+    }
+    return result
   },
 })
