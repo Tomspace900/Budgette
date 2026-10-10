@@ -24,7 +24,7 @@ import {
 import { BankApiError, bankApi, bankApiConfigured } from './bankApi'
 import { upsertTransactions } from './flows'
 import { setBalances } from './ledger'
-import { firstUserId, ownerId, relyingParty, requireOwner } from './lib'
+import { allowedOrigins, firstUserId, ownerId, relyingParty, requireOwner } from './lib'
 import { scheduleNaming } from './naming'
 import { bank, transactionFields } from './schema'
 
@@ -45,6 +45,23 @@ const daysBefore = (date: string, days: number) => today(Date.parse(`${date}T00:
 /** Adresse où la banque renvoie après l'autorisation : à déclarer dans l'application Enable Banking. */
 export function redirectUrl(): string {
   return `${relyingParty().origin}/reglages/donnees`
+}
+
+const RETURN_PATH = '/reglages/donnees'
+const withoutSlash = (url: string) => url.trim().replace(/\/+$/, '')
+
+/**
+ * Adresse de retour telle que l'application Enable Banking la déclare : l'API refuse toute autre
+ * écriture (barre finale, `www.`). Absente, l'erreur donne les deux adresses à comparer.
+ */
+export function registeredRedirect(registered: readonly string[]): string {
+  const ours = allowedOrigins().map((origin) => `${origin}${RETURN_PATH}`)
+  const found = registered.find((url) => ours.includes(withoutSlash(url)))
+  if (found) return found.trim()
+  throw new BankApiError(
+    `L'application Enable Banking ne déclare pas l'adresse de retour ${redirectUrl()} (déclarées : ${registered.join(', ') || 'aucune'}).`,
+    400,
+  )
 }
 
 const aspsp = v.object({ name: v.string(), country: v.string() })
@@ -161,11 +178,12 @@ export const start = action({
           .then((r) => (Array.isArray(r) ? r : r.aspsps).find((a) => a.name === name)?.maximum_consent_validity ?? undefined)
           .catch(() => undefined))
       const consentMs = Math.min(max ? max * 1000 : DEFAULT_CONSENT_MS, MAX_CONSENT_MS)
+      const application = await bankApi<{ redirect_urls?: string[] | null }>('GET', '/application')
       const { url } = await bankApi<{ url: string }>('POST', '/auth', {
         access: { valid_until: new Date(Date.now() + consentMs - 60_000).toISOString() },
         aspsp: { name, country },
         state,
-        redirect_url: redirectUrl(),
+        redirect_url: registeredRedirect(application.redirect_urls ?? []),
         psu_type: 'personal',
       })
       return url
