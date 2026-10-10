@@ -36,6 +36,8 @@ async function appKey() {
 
 interface Bank {
   transactions: EbTransaction[]
+  /** Adresses de retour déclarées par l'application ; par défaut, celle du site avec une barre finale. */
+  redirectUrls?: string[]
   /** Réponse forcée pour les lectures de comptes (accès expiré…). */
   failure?: Response
 }
@@ -57,6 +59,9 @@ function stubApi(bank: Bank) {
           { name: 'Banque Inconnue', country: 'FR' },
         ],
       })
+    }
+    if (url.pathname === '/application') {
+      return json({ name: 'Budgette', redirect_urls: bank.redirectUrls ?? ['https://budget.example.fr/reglages/donnees/'] })
     }
     if (url.pathname === '/auth') return json({ url: 'https://banque.example/autorisation', authorization_id: 'auth-1' })
     if (url.pathname === '/sessions' && method === 'POST') {
@@ -176,10 +181,24 @@ describe('banque reliée', () => {
     const auth = calls.find((c) => c.url.endsWith('/auth'))!
     expect(auth.body).toMatchObject({
       aspsp: { name: 'Boursorama', country: 'FR' },
-      redirect_url: 'https://budget.example.fr/reglages/donnees',
+      // Telle que l'application la déclare : l'API compare les adresses à la lettre.
+      redirect_url: 'https://budget.example.fr/reglages/donnees/',
       psu_type: 'personal',
     })
     expect(auth.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/)
+  })
+
+  it("retrouve l'adresse de retour déclarée avec ou sans www, et nomme les deux adresses sinon", async () => {
+    const { owner } = await setup()
+    const bank: Bank = { transactions: [], redirectUrls: ['https://www.budget.example.fr/reglages/donnees'] }
+    const calls = stubApi(bank)
+    await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
+    expect(calls.find((c) => c.url.endsWith('/auth'))!.body.redirect_url).toBe('https://www.budget.example.fr/reglages/donnees')
+
+    bank.redirectUrls = ['https://budgette.vercel.app/reglages/donnees']
+    await expect(owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })).rejects.toThrow(
+      "L'application Enable Banking ne déclare pas l'adresse de retour https://budget.example.fr/reglages/donnees (déclarées : https://budgette.vercel.app/reglages/donnees).",
+    )
   })
 
   it('refuse un retour dont l’autorisation est inconnue ou déjà utilisée', async () => {
