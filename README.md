@@ -57,12 +57,13 @@ Mise en place, une fois :
    pnpm exec convex env set ENABLE_BANKING_APP_ID <id> --prod
    pnpm exec convex env set ENABLE_BANKING_PRIVATE_KEY --prod < <id>.pem
    ```
-3. Réglages → Données → Banques reliées → « Relier une banque ».
+3. Réglages → Données → la banque → « Relier ».
 
 Au retour de la banque, ses comptes sont rattachés aux comptes Budgette comme ceux d'un relevé
 (par leur numéro, tiré de l'IBAN, sinon sur confirmation). Une carte que la banque présente comme
 un compte à part (BoursoBank) se rattache au compte courant de la même session. Le rattachement
-de chaque compte se change ensuite dans la section : les opérations déjà lues le suivent. L'API
+de chaque compte se change ensuite (« Comptes lus à la banque ») : les opérations déjà lues le
+suivent. L'API
 DSP2 ne couvre que les comptes de paiement : livrets et PEA restent aux relevés CSV. Un compte est lu à partir du dernier
 jour qu'il a déjà en base, ou des 90 derniers jours s'il est nouveau. Seules les opérations
 comptabilisées sont gardées ; le libellé est lu comme dans le relevé de la même banque, mais
@@ -121,17 +122,19 @@ objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue
 
 Sur une base vierge (ni réglages enregistrés ni relevés), le **démarrage**
 (`src/domain/onboarding.ts`) remplace l'application : cinq écrans des réglages, chacun sous une
-question courte. Mes noms, les comptes, le budget (daté du mois de départ), les catégories, puis
-le mois de départ et le matelas d'urgence ; ensuite l'import. Chaque saisie s'enregistre comme
+question courte. Mes noms, les banques (reliées ou par un premier relevé, qui créent les comptes),
+le budget (daté du mois de départ), les catégories, puis le mois de départ et le matelas
+d'urgence. Chaque saisie s'enregistre comme
 ailleurs, et l'étape en cours avec les réglages (`onboardingStep`) : un rechargement ou un autre
 appareil reprend au même endroit, et une étape d'une version précédente reprend à l'écran
-équivalent. Il faut un nom et au moins un compte. Une base réglée avant lui ne le voit jamais :
+équivalent. Il faut un nom et au moins une banque. Une base réglée avant lui ne le voit jamais :
 repartir de zéro, c'est vider ses données dans Convex, hors de l'application.
 
-Un compte se crée aussi à la main (Réglages → Données), sans numéro : banque, type et nom. Un
-compte Trade Republic y reçoit l'identifiant de ses relevés (`tr`, `pea`) et se retrouve à coup
-sûr ; un compte BoursoBank ou Caisse d'Épargne est proposé au premier import qui le concerne, puis
-reconnu par le numéro de ses opérations. Un compte sans opérations se retire. Le mois de départ se
+Réglages → Données présente une carte par banque : ses comptes (nom et type modifiables), d'où
+viennent leurs opérations (« synchronisé depuis le … » pour une banque reliée, « relevés jusqu'au
+… » sinon), ses relevés importés, et de quoi la relier, importer un relevé ou renouveler l'accès.
+Un compte naît d'une banque reliée ou d'un relevé, jamais à la main ; un compte sans opérations
+ni liaison se retire. Le mois de départ se
 change dans Réglages → Budget ; les montants datés de l'ancien mois le suivent, tant qu'ils ne
 dépassent aucune autre modification datée.
 
@@ -274,7 +277,7 @@ compris), sinon règle.
 
 Un **objectif d'épargne** (Réglages → Budget) a un nom, un type (livrets ou placements) et une
 cible mensuelle datée. La règle créée pour un compte d'épargne ou de placement y rattache ses
-opérations : l'objectif choisi pour le compte dans Réglages → Données → Comptes, sinon le premier
+opérations : l'objectif choisi pour le compte dans Réglages → Données, sinon le premier
 de son type. Une base vierge en a deux, « Investissement » et « Épargne », qui reprennent les
 cibles d'avant les objectifs. Un déplacement d'un objectif à l'autre (Livret A → compte
 courant → Trade Republic → PEA) se lit en moins sur l'un et en plus sur l'autre : le total mis de

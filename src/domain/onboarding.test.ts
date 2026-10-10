@@ -24,16 +24,16 @@ describe('démarrage', () => {
     expect(currentStep({ onboardingStep: 'ready' })).toBe('start')
   })
 
-  it('demande un nom et au moins un compte', () => {
+  it('demande un nom et au moins une banque', () => {
     expect(stepError({}, 'name')).toBe('Nom manquant')
     expect(stepError({ ownerNames: ['Camille Dupont'] }, 'name')).toBeNull()
-    expect(stepError({ accounts: [] }, 'accounts')).toBe('Au moins un compte')
-    expect(stepError({ accounts: [{ id: 'tr', bank: 'traderepublic', type: 'current', name: 'TR' }] }, 'accounts')).toBeNull()
+    expect(stepError({ accounts: [] }, 'banks')).toBe('Au moins une banque')
+    expect(stepError({ accounts: [{ id: 'tr', bank: 'traderepublic', type: 'current', name: 'TR' }] }, 'banks')).toBeNull()
     expect(stepError({}, 'budget')).toBeNull()
   })
 
-  it('laisse passer la banque sans la relier : les relevés CSV suffisent', () => {
-    expect(stepError({}, 'bank')).toBeNull()
-    expect(currentStep({ onboardingStep: 'bank' })).toBe('bank')
+  it('reprend les étapes banque et comptes, réunies en une', () => {
+    expect(currentStep({ onboardingStep: 'bank' })).toBe('banks')
+    expect(currentStep({ onboardingStep: 'accounts' })).toBe('banks')
   })
 })
