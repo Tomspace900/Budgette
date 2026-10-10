@@ -101,7 +101,7 @@ function isoDate(raw: string, line: number): string {
   return `${yyyy}-${mm}-${dd}`
 }
 
-function kindOf(type: string, rawLabel: string): TxKind {
+export function kindOf(type: string, rawLabel: string): TxKind {
   const t = type
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
@@ -119,7 +119,7 @@ function kindOf(type: string, rawLabel: string): TxKind {
 }
 
 /** « CB EASYJET AIR KD4 FACT 120826 » → « EASYJET AIR KD4 », « VIR SEPA DUPONT » → « DUPONT » */
-function cleanLabel(label: string): string {
+export function cleanLabel(label: string): string {
   const name = label
     .replace(/^(CB|PRLV SEPA|PRLV|VIR SEPA|VIR INST|VIR)\s+/, '')
     .replace(/\s+FACT\s+\d{6}$/, '')

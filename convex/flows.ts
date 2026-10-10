@@ -1,3 +1,4 @@
+import { withoutOtherSource } from '../src/domain/enableBanking'
 import { reconcile } from '../src/domain/reconcile'
 import type { Transaction } from '../src/domain/types'
 import type { Doc, Id } from './_generated/dataModel'
@@ -30,17 +31,21 @@ export async function reconciledTransactions(ctx: QueryCtx, userId: Id<'users'>)
 /**
  * Ajoute ou met à jour les opérations reçues, telles que lues dans le relevé (le dernier export
  * fait foi). Seules celles qui changent sont réécrites. Renvoie le nombre d'opérations nouvelles.
+ * `otherSource` : écarte d'abord celles qu'un relevé CSV ou la synchronisation bancaire a déjà
+ * apportées sous un autre identifiant (voir `withoutOtherSource`).
  */
 export async function upsertTransactions(
   ctx: MutationCtx,
   userId: Id<'users'>,
-  incoming: Transaction[],
+  received: Transaction[],
+  { otherSource = false }: { otherSource?: boolean } = {},
 ): Promise<number> {
   const existing = await ctx.db
     .query('transactions')
     .withIndex('by_user_txId', (q) => q.eq('userId', userId))
     .collect()
   const known = new Map(existing.map((d) => [d.txId, d]))
+  const incoming = otherSource ? withoutOtherSource(received, existing.map((d) => ({ ...d, id: d.txId }))) : received
   let added = 0
   for (const t of incoming) {
     const { id, ...fields } = t

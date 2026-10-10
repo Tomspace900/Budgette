@@ -213,6 +213,46 @@ export default defineSchema({
     expiresAt: v.number(),
   }),
 
+  // Accès à une banque par Enable Banking (DSP2, lecture seule) : une session par banque reliée,
+  // valable quelques mois. Ses comptes sont rattachés aux comptes Budgette.
+  bankLinks: defineTable({
+    userId: v.id('users'),
+    sessionId: v.string(),
+    aspsp: v.object({ name: v.string(), country: v.string() }),
+    bank,
+    validUntil: v.string(),
+    accounts: v.array(
+      v.object({
+        uid: v.string(),
+        /** Compte tel que la banque le décrit, proposé comme un compte lu dans un relevé. */
+        proposal: v.object({
+          id: v.string(),
+          type: v.union(v.literal('current'), v.literal('savings'), v.literal('investment')),
+          name: v.string(),
+          number: v.optional(v.string()),
+        }),
+        /** Compte Budgette rattaché ; absent, pas encore choisi. */
+        account: v.optional(account),
+        /** Premier jour comptable demandé à la banque : avant, les opérations viennent des relevés. */
+        from: v.optional(v.string()),
+      }),
+    ),
+    lastSyncAt: v.optional(v.string()),
+    lastAdded: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    /** La banque a refusé l'accès comme fini, avant même `validUntil`. */
+    expired: v.optional(v.boolean()),
+  }).index('by_user', ['userId']),
+
+  // Autorisations bancaires en cours : à usage unique, valables le temps de passer par la banque.
+  bankAuths: defineTable({
+    userId: v.id('users'),
+    state: v.string(),
+    aspsp: v.object({ name: v.string(), country: v.string() }),
+    bank,
+    expiresAt: v.number(),
+  }).index('by_state', ['state']),
+
   messages: defineTable({
     userId: v.id('users'),
     role: v.union(v.literal('user'), v.literal('model')),

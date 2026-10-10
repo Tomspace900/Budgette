@@ -41,6 +41,39 @@ Les comptes des premiers imports gardent leurs identifiants (`bourso`, `livretA`
 `ce`).
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
+### Banques reliées (Enable Banking)
+
+BoursoBank et Caisse d'Épargne peuvent aussi être lues directement, par l'API DSP2 d'[Enable
+Banking](https://enablebanking.com), en lecture seule (`convex/banks.ts`, conversion dans
+`src/domain/enableBanking.ts`). Trade Republic reste au CSV tant que l'API ne la propose pas.
+
+Mise en place, une fois :
+
+1. Sur le portail Enable Banking, créer une application **Production** (mode restreint, gratuit
+   pour ses propres comptes) avec l'adresse de retour `https://<site>/reglages/donnees`, puis y
+   relier ses banques (« Activate by linking accounts »).
+2. Donner l'application au déploiement Convex :
+   ```bash
+   pnpm exec convex env set ENABLE_BANKING_APP_ID <id> --prod
+   pnpm exec convex env set ENABLE_BANKING_PRIVATE_KEY "$(cat <id>.pem)" --prod
+   ```
+3. Réglages → Données → Banques reliées → « Relier une banque ».
+
+Au retour de la banque, ses comptes sont rattachés aux comptes Budgette comme ceux d'un relevé
+(par leur numéro, tiré de l'IBAN, sinon sur confirmation). Un compte est lu à partir du dernier
+jour qu'il a déjà en base, ou des 90 derniers jours s'il est nouveau. Seules les opérations
+comptabilisées sont gardées ; le libellé est lu comme dans le relevé de la même banque, mais
+l'API ne donne ni les catégories ni le libellé suggéré de BoursoBank.
+
+La lecture se fait une fois par jour (`convex/crons.ts`) et sur « Synchroniser » ; les banques
+limitent les lectures faites sans l'utilisateur à 4 par jour. L'accès dure ce que la banque
+permet (180 jours au plus), puis se renouvelle depuis la même section.
+
+Un même compte peut passer par un relevé CSV et par l'API : une opération inconnue qui a, sur
+le même compte, le même jour comptable et le même montant qu'une opération de l'autre source
+est écartée comme doublon (occurrences comptées : deux cafés identiques le même jour restent
+deux opérations).
+
 ## Règles du budget
 
 Un seul budget, tous comptes confondus : le compte qui paie ne change aucun calcul. Le code de
