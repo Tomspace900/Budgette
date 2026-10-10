@@ -102,7 +102,7 @@ export function BankSection() {
         <div className="space-y-2 px-3 py-3 text-xs">
           <pre className="num overflow-x-auto rounded-lg border bg-background px-3 py-2">
             {`pnpm exec convex env set ENABLE_BANKING_APP_ID <id> --prod
-pnpm exec convex env set ENABLE_BANKING_PRIVATE_KEY "$(cat <id>.pem)" --prod`}
+pnpm exec convex env set ENABLE_BANKING_PRIVATE_KEY --prod < <id>.pem`}
           </pre>
           <p className="text-muted-foreground">
             Adresse de retour : <span className="num break-all text-foreground">{status.redirectUrl}</span>

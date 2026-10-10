@@ -55,7 +55,7 @@ Mise en place, une fois :
 2. Donner l'application au déploiement Convex :
    ```bash
    pnpm exec convex env set ENABLE_BANKING_APP_ID <id> --prod
-   pnpm exec convex env set ENABLE_BANKING_PRIVATE_KEY "$(cat <id>.pem)" --prod
+   pnpm exec convex env set ENABLE_BANKING_PRIVATE_KEY --prod < <id>.pem
    ```
 3. Réglages → Données → Banques reliées → « Relier une banque ».
 

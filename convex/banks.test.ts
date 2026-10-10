@@ -154,6 +154,15 @@ describe('jeton', () => {
     const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, bytes, new TextEncoder().encode(`${header}.${payload}`))
     expect(ok).toBe(true)
   })
+  it("lit la clé quelle que soit sa saisie : retours à la ligne gardés, échappés ou remplacés par des espaces", async () => {
+    const { pem, publicKey } = await appKey()
+    for (const saisie of [pem, pem.replace(/\n/g, '\\n'), pem.replace(/\n/g, ' ')]) {
+      vi.stubEnv('ENABLE_BANKING_PRIVATE_KEY', saisie)
+      const [header, payload, signature] = (await bankApiToken()).split('.')
+      const bytes = Uint8Array.from(atob(signature.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+      expect(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, bytes, new TextEncoder().encode(`${header}.${payload}`))).toBe(true)
+    }
+  })
 })
 
 describe('banque reliée', () => {
