@@ -25,7 +25,4 @@
   vigueur, `docs/plan-budget.md` les questions ouvertes et les décisions pas encore codées. Un
   changement de calcul met à jour le README et retire du plan ce qui est fait.
 - Pas de textes d'aide ni d'infobulles qui expliquent l'app à un utilisateur : l'utilisateur est
-  le développeur. On garde les libellés, les états, les erreurs et les alertes calculées. Seule
-  exception, le démarrage (`src/features/onboarding`) : une question et au plus une phrase par
-  écran.
-- L'app tutoie l'utilisateur, copilote compris.
+  le développeur. On garde les libellés, les états, les erreurs et les alertes calculées.

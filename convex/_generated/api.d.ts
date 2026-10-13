@@ -11,10 +11,7 @@
 import type * as ai from "../ai.js";
 import type * as annotations from "../annotations.js";
 import type * as auth from "../auth.js";
-import type * as bankApi from "../bankApi.js";
-import type * as banks from "../banks.js";
 import type * as chat from "../chat.js";
-import type * as crons from "../crons.js";
 import type * as flows from "../flows.js";
 import type * as http from "../http.js";
 import type * as ledger from "../ledger.js";
@@ -34,10 +31,7 @@ declare const fullApi: ApiFromModules<{
   ai: typeof ai;
   annotations: typeof annotations;
   auth: typeof auth;
-  bankApi: typeof bankApi;
-  banks: typeof banks;
   chat: typeof chat;
-  crons: typeof crons;
   flows: typeof flows;
   http: typeof http;
   ledger: typeof ledger;

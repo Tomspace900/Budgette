@@ -12,17 +12,6 @@ import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/
 
 const DEMO_OWNER_NAMES = ['Camille Dupont']
 
-/** Base vierge, sans réglages ni relevés : le démarrage s'affiche. */
-export function loadBlank(): void {
-  receiveRemoteSettings(null)
-  useLedger.setState({ loaded: true })
-  // Comme `ConvexSync` : un livret ou un placement créé reçoit sa règle de compte.
-  useSettings.subscribe((settings, previous) => {
-    if (settings.accounts !== previous.accounts) ensureAccountRules([])
-  })
-  Object.assign(window, { budgetteDemo: { useAi, useLedger, useSettings } })
-}
-
 export function loadDemo(): void {
   const files = [
     ...[BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv)),

@@ -55,7 +55,7 @@ export function authErrorMessage(error: unknown): string {
     if (/Invalid password/.test(error.message)) return 'Le mot de passe doit faire au moins 8 caractères.'
   }
   const detail = error instanceof Error ? ` (${error.name} : ${error.message})` : ''
-  return `La connexion a échoué. Réessaie.${detail}`
+  return `La connexion a échoué. Réessayez.${detail}`
 }
 
 interface Challenge {

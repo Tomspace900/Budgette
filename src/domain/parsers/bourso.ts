@@ -121,7 +121,7 @@ export function parseBourso(text: string): ParsedFile {
 
 const CARD = /^(CARTE|AVOIR|RETRAIT DAB) (\d{2})\/(\d{2})\/(\d{2}) (.*?)(?: CB\*\d+)?$/
 
-export function readLabel(raw: string): { kind: TxKind; name: string; date?: string } {
+function readLabel(raw: string): { kind: TxKind; name: string; date?: string } {
   const card = CARD.exec(raw)
   if (card) {
     const [, prefix, dd, mm, yy, name] = card

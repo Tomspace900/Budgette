@@ -237,11 +237,6 @@ export interface Settings {
    * Revenu de référence (`referenceIncomeOf`) : versé à partir du 25, il finance le mois suivant.
    */
   referenceIncome?: string
-  /**
-   * Étape du démarrage en cours (`ONBOARDING_STEPS`) ; absente, le démarrage est fait (ou date
-   * d'avant le démarrage).
-   */
-  onboardingStep?: string
   /** Hypothèses de la projection des placements. */
   projection: {
     /** Rendement annuel supposé (0.05 = 5 %). */

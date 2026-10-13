@@ -5,13 +5,7 @@ const mutation = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 
 import { DEFAULT_SETTINGS } from '@/domain/settings'
-import {
-  ensureAccountRules,
-  receiveRemoteSettings,
-  restoreSettings,
-  snapshotSettings,
-  useSettings,
-} from './settings'
+import { ensureAccountRules, receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
 
 const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
 const saves = () => mutation.mock.calls.filter(([, args]) => 'settings' in args).map(([, args]) => args.settings)
@@ -219,54 +213,5 @@ describe('enveloppes et revenus prévus', () => {
     expect(state.referenceIncome).toBe(caf)
     expect(state.categories.find((c) => c.id === 'salary')?.plannedId).toBeUndefined()
     await vi.runAllTimersAsync()
-  })
-})
-
-describe('démarrage', () => {
-  it("une base vierge n'a pas de réglages enregistrés ; des réglages reçus comptent comme enregistrés", () => {
-    receiveRemoteSettings(null)
-    expect(useSettings.getState().saved).toBe(false)
-    receiveRemoteSettings({ ...defaults })
-    expect(useSettings.getState().saved).toBe(true)
-  })
-
-  it("l'étape s'enregistre avec les réglages, et disparaît une fois le démarrage terminé", async () => {
-    useSettings.getState().setOnboardingStep('accounts')
-    await vi.runAllTimersAsync()
-    expect(saves().at(-1).onboardingStep).toBe('accounts')
-    useSettings.getState().setOnboardingStep(undefined)
-    await vi.runAllTimersAsync()
-    expect(saves().at(-1)).not.toHaveProperty('onboardingStep')
-  })
-
-  it('les montants datés du mois de départ le suivent', () => {
-    const { setTargets, setStartMonth } = useSettings.getState()
-    useSettings.setState({ startMonth: '2026-09', targetHistory: DEFAULT_SETTINGS.targetHistory })
-    setTargets('2026-09', (t) => ({ ...t, incomes: { salary: 250_000 } }))
-    setStartMonth('2026-07')
-    const { startMonth, targetHistory } = useSettings.getState()
-    expect(startMonth).toBe('2026-07')
-    expect(targetHistory.map((h) => h.from)).toEqual(['2000-01', '2026-07'])
-    expect(targetHistory[1].targets.incomes).toEqual({ salary: 250_000 })
-  })
-
-  it("une modification datée entre les deux mois n'est pas dépassée", () => {
-    const { setTargets, setStartMonth } = useSettings.getState()
-    useSettings.setState({ startMonth: '2026-09', targetHistory: DEFAULT_SETTINGS.targetHistory })
-    setTargets('2026-09', (t) => ({ ...t, incomes: { salary: 250_000 } }))
-    setTargets('2026-11', (t) => ({ ...t, incomes: { salary: 260_000 } }))
-    setStartMonth('2026-12')
-    expect(useSettings.getState().targetHistory.map((h) => h.from)).toEqual(['2000-01', '2026-09', '2026-11'])
-  })
-
-  it('un compte créé à la main reçoit sa règle ; retiré, il la retire', () => {
-    useSettings.setState({ accounts: [], rules: [], accountRules: [] })
-    const { addAccount } = useSettings.getState()
-    addAccount({ bank: 'boursobank', type: 'savings', name: 'Livret A' })
-    ensureAccountRules([])
-    expect(useSettings.getState().rules.map((r) => r.id)).toEqual(['account-boursobank:livret-a'])
-    useSettings.getState().removeAccount('boursobank:livret-a')
-    const { accounts, rules, accountRules } = useSettings.getState()
-    expect({ accounts, rules, accountRules }).toEqual({ accounts: [], rules: [], accountRules: [] })
   })
 })

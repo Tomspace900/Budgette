@@ -18,8 +18,6 @@ Le projet utilise `pnpm` ; `npm install` ne fonctionne pas sur ce dépôt.
 Pour parcourir l'interface sans se connecter, ouvrir `http://localhost:5173/?demo` : l'app
 tourne alors sur des relevés fictifs gardés en mémoire, sans rien écrire sur Convex. Ce mode
 n'existe que sur le serveur de développement.
-`http://localhost:5173/?demo&onboarding` part au contraire d'une base vierge, pour parcourir le
-démarrage.
 
 ## Organisation
 
@@ -40,50 +38,6 @@ modifient ensuite dans les réglages.
 Les comptes des premiers imports gardent leurs identifiants (`bourso`, `livretA`, `tr`, `pea`,
 `ce`).
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
-
-### Banques reliées (Enable Banking)
-
-BoursoBank et Caisse d'Épargne peuvent aussi être lues directement, par l'API DSP2 d'[Enable
-Banking](https://enablebanking.com), en lecture seule (`convex/banks.ts`, conversion dans
-`src/domain/enableBanking.ts`), comme Trade Republic, qui n'y donne toutefois pas de libellé.
-
-Mise en place, une fois :
-
-1. Sur le portail Enable Banking, créer une application **Production** (mode restreint, gratuit
-   pour ses propres comptes) avec l'adresse de retour `https://<site>/reglages/donnees`, puis y
-   relier ses banques (« Activate by linking accounts »).
-2. Donner l'application au déploiement Convex :
-   ```bash
-   pnpm exec convex env set ENABLE_BANKING_APP_ID <id> --prod
-   pnpm exec convex env set ENABLE_BANKING_PRIVATE_KEY --prod < <id>.pem
-   ```
-3. Réglages → Données → la banque → « Relier ».
-
-Au retour de la banque, ses comptes sont rattachés aux comptes Budgette comme ceux d'un relevé
-(par leur numéro, tiré de l'IBAN, sinon sur confirmation). Une carte que la banque présente comme
-un compte à part (BoursoBank, débit immédiat) n'est pas lue : ses paiements figurent déjà dans le
-compte courant. Le rattachement de chaque compte se change ensuite (« Comptes lus à la banque ») :
-les opérations déjà lues le suivent. L'API DSP2 ne couvre que les comptes de paiement : livrets et
-PEA restent aux relevés CSV. Trade Republic n'y donne que la date et le montant, sans libellé.
-
-Un compte est lu à partir du dernier jour qu'il a déjà en base, ou des 90 derniers jours s'il est
-nouveau. Seules les opérations comptabilisées sont gardées ; le libellé est la première ligne du
-motif, lue comme dans le relevé de la même banque, les lignes suivantes vont en note. L'API ne donne
-ni les catégories ni le libellé suggéré de BoursoBank.
-
-Pour voir ce que la banque renvoie (comptes, quelques opérations brutes) :
-`pnpm exec convex run banks:inspect --prod` ; chaque compte y coûte deux lectures.
-
-La lecture se fait une fois par jour (`convex/crons.ts`) et sur « Synchroniser » ; les banques
-limitent les lectures faites sans l'utilisateur à 4 par jour. L'accès dure ce que la banque
-permet (180 jours au plus), puis se renouvelle depuis la même section.
-
-Un même compte peut passer par un relevé CSV et par l'API : une opération qui a, sur le même
-compte, le même jour comptable et le même montant qu'une opération de l'autre source est la même
-(occurrences comptées : deux cafés identiques le même jour restent deux opérations). Le relevé
-l'emporte, plus riche : une opération de la banque qu'il double est retirée, ses annotations
-passent à celle du relevé ; la banque ne la redonne pas ensuite. Il en va de même quand un compte
-relié est rattaché à un compte qui a déjà ses relevés.
 
 ## Règles du budget
 
@@ -122,25 +76,8 @@ standard, à renommer ou supprimer : quatorze de dépense (logement, courses, re
 santé, abonnements et télécoms, shopping, loisirs, voyages, enfants, impôts, banque et
 assurances, cadeaux, divers), cinq de revenu (salaire, aides et allocations, cadeaux reçus,
 intérêts, autres revenus), deux d'épargne (épargne, investissement) et Virement interne, plus deux
-objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue, aucune règle.
-
-Sur une base vierge (ni réglages enregistrés ni relevés), le **démarrage**
-(`src/domain/onboarding.ts`) remplace l'application : cinq écrans des réglages, chacun sous une
-question courte. Mes noms, les banques (reliées ou par un premier relevé, qui créent les comptes),
-le budget (daté du mois de départ), les catégories, puis le mois de départ et le matelas
-d'urgence. Chaque saisie s'enregistre comme
-ailleurs, et l'étape en cours avec les réglages (`onboardingStep`) : un rechargement ou un autre
-appareil reprend au même endroit, et une étape d'une version précédente reprend à l'écran
-équivalent. Il faut un nom et au moins une banque. Une base réglée avant lui ne le voit jamais :
-repartir de zéro, c'est vider ses données dans Convex, hors de l'application.
-
-Réglages → Données présente une carte par banque : ses comptes (nom et type modifiables), d'où
-viennent leurs opérations (« synchronisé depuis le … » pour une banque reliée, « relevés jusqu'au
-… » sinon), ses relevés importés, et de quoi la relier, importer un relevé ou renouveler l'accès.
-Un compte naît d'une banque reliée ou d'un relevé, jamais à la main ; un compte sans opérations
-ni liaison se retire. Le mois de départ se
-change dans Réglages → Budget ; les montants datés de l'ancien mois le suivent, tant qu'ils ne
-dépassent aucune autre modification datée.
+objectifs d'épargne vides. Aucun compte, aucun montant, aucune dépense prévue, aucune règle : tout
+cela se crée dans l'application.
 
 Une catégorie créée est une dépense, un revenu ou de l'épargne. Seules les catégories que le code
 désigne, les replis « Divers » et « Autres revenus » et « Virement interne », ne se suppriment pas
@@ -281,7 +218,7 @@ compris), sinon règle.
 
 Un **objectif d'épargne** (Réglages → Budget) a un nom, un type (livrets ou placements) et une
 cible mensuelle datée. La règle créée pour un compte d'épargne ou de placement y rattache ses
-opérations : l'objectif choisi pour le compte dans Réglages → Données, sinon le premier
+opérations : l'objectif choisi pour le compte dans Réglages → Données → Comptes, sinon le premier
 de son type. Une base vierge en a deux, « Investissement » et « Épargne », qui reprennent les
 cibles d'avant les objectifs. Un déplacement d'un objectif à l'autre (Livret A → compte
 courant → Trade Republic → PEA) se lit en moins sur l'un et en plus sur l'autre : le total mis de

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { type Account, knownAccounts, newAccountId } from '@/domain/accounts'
+import { type Account, knownAccounts } from '@/domain/accounts'
 import {
   type Category,
   DEFAULT_SETTINGS,
@@ -27,8 +27,6 @@ import { toastUndo } from './toast'
 import { api } from '../../convex/_generated/api'
 
 interface SettingsState extends Settings {
-  /** Des réglages sont enregistrés sur le serveur ; une base vierge n'en a pas avant le démarrage. */
-  saved: boolean
   /** Classe une opération à la main ; `null` rend la main aux règles. */
   assign: (transactionId: string, categoryId: string | null, options?: { fromAi?: boolean }) => void
   /**
@@ -77,14 +75,6 @@ interface SettingsState extends Settings {
   /** Ses comptes rejoignent le premier objectif de leur type ; ses cibles restent dans l'historique. */
   removeGoal: (id: string) => void
   setLivretFloor: (amount: number) => void
-  /** Les montants datés de l'ancien mois de départ le suivent, s'ils ne dépassent aucune autre modification. */
-  setStartMonth: (month: string) => void
-  /** Étape du démarrage ; `undefined` le termine. */
-  setOnboardingStep: (step: string | undefined) => void
-  /** Crée un compte à la main : banque, type et nom, sans numéro. */
-  addAccount: (account: Pick<Account, 'bank' | 'type' | 'name'>) => void
-  /** Retire un compte sans opérations ; ses règles de compte partent avec lui. */
-  removeAccount: (id: string) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -108,7 +98,6 @@ const withChoice = (choices: Record<string, string>, txId: string, id: string | 
 
 export const useSettings = create<SettingsState>()((set) => ({
       ...DEFAULT_SETTINGS,
-      saved: false,
 
       // Les classements manuels vivent dans Convex : affichage immédiat, puis écriture serveur.
       assign: (transactionId, categoryId, options) => {
@@ -264,35 +253,6 @@ export const useSettings = create<SettingsState>()((set) => ({
         }))
       },
       setLivretFloor: (livretFloor) => set({ livretFloor }),
-      setStartMonth: (month) =>
-        set(({ startMonth, targetHistory }) => {
-          if (month === startMonth) return {}
-          // Seulement sans autre modification datée entre les deux mois : l'ordre des cibles reste.
-          const [lo, hi] = [startMonth, month].sort()
-          const moved =
-            targetHistory.some((h) => h.from === startMonth) &&
-            !targetHistory.some((h) => h.from !== startMonth && h.from >= lo && h.from <= hi)
-          return {
-            startMonth: month,
-            ...(moved && {
-              targetHistory: targetHistory
-                .map((h) => (h.from === startMonth ? { ...h, from: month } : h))
-                .sort((a, b) => a.from.localeCompare(b.from)),
-            }),
-          }
-        }),
-      setOnboardingStep: (onboardingStep) => set({ onboardingStep }),
-      addAccount: (account) =>
-        set(({ accounts = [] }) => {
-          const id = newAccountId(account, accounts.map((a) => a.id))
-          return { accounts: [...accounts, { ...account, id }] }
-        }),
-      removeAccount: (id) =>
-        set(({ accounts = [], rules, accountRules = [] }) => ({
-          accounts: accounts.filter((a) => a.id !== id),
-          rules: rules.filter((r) => r.id !== `account-${id}`),
-          accountRules: accountRules.filter((a) => a !== id),
-        })),
       addAccounts: (added) =>
         set(({ accounts = [] }) => ({
           accounts: [...accounts, ...added.filter((a) => !accounts.some((x) => x.id === a.id))],
@@ -319,7 +279,6 @@ function syncedPart(state: Settings): SyncedSettings {
     envelopes,
     incomes,
     referenceIncome,
-    onboardingStep,
     projection,
   } = state
   return {
@@ -337,7 +296,6 @@ function syncedPart(state: Settings): SyncedSettings {
     envelopes,
     incomes,
     referenceIncome,
-    onboardingStep,
     projection,
   }
 }
@@ -409,7 +367,7 @@ function applyLatestRemote(): void {
   const remote = latestRemote ?? syncedPart(DEFAULT_SETTINGS)
   const next = cleaned(remote)
   applyingRemote = true
-  useSettings.setState({ ...next, saved: latestRemote !== null })
+  useSettings.setState(next)
   applyingRemote = false
   // Des réglages enregistrés remis au propre sont réenregistrés tels quels, une fois.
   if (latestRemote && next !== remote) schedulePush()

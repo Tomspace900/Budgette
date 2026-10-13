@@ -59,14 +59,12 @@ const names = (list: string[], max = 3) =>
  * Le budget du mois : quatre listes de postes, chacun avec sa cible, puis la marge. Un poste
  * s'ouvre dans son volet, montant prêt à être retapé ; il s'enregistre à partir du mois choisi.
  */
-export function BudgetTab({ from }: { from?: string } = {}) {
+export function BudgetTab() {
   const settings = useSettings()
   const transactions = useLedger((s) => s.transactions)
   const current = todayIso().slice(0, 7)
-  // Une modification vaut à partir du mois en cours, sauf choix explicite d'un autre mois ;
-  // `from` impose le mois, sans en-tête (le démarrage date tout du mois de départ).
-  const [chosenMonth, setMonth] = useState(current)
-  const month = from ?? chosenMonth
+  // Une modification vaut à partir du mois en cours, sauf choix explicite d'un autre mois.
+  const [month, setMonth] = useState(current)
   const months = budgetMonths(monthsOf(transactions), current)
   const targets = targetsFor(settings, month)
 
@@ -96,22 +94,20 @@ export function BudgetTab({ from }: { from?: string } = {}) {
 
   return (
     <div className="space-y-6">
-      {from === undefined && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h2 className="text-sm font-medium">Budget du mois</h2>
-          <Picker
-            label="Mois à partir duquel les montants s'appliquent"
-            value={month}
-            onChange={setMonth}
-            options={months.map((m) => ({
-              value: m,
-              label: `Montants dès ${formatMonth(m).toLowerCase()}`,
-              icon: <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
-            }))}
-            className="w-auto"
-          />
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="text-sm font-medium">Budget du mois</h2>
+        <Picker
+          label="Mois à partir duquel les montants s'appliquent"
+          value={month}
+          onChange={setMonth}
+          options={months.map((m) => ({
+            value: m,
+            label: `Montants dès ${formatMonth(m).toLowerCase()}`,
+            icon: <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+          }))}
+          className="w-auto"
+        />
+      </div>
 
       <Section title="Revenus prévus" action={<Total cents={incomeTotal} gain />}>
         {incomes.map((income) => {
