@@ -88,7 +88,7 @@ export const finishRegistration = action({
       kind: 'registration',
       userId: userId ?? undefined,
     })
-    if (!userId || !challenge) throw new ConvexError('La demande a expiré, recommence.')
+    if (!userId || !challenge) throw new ConvexError('La demande a expiré, recommencez.')
 
     const { rpID } = relyingParty()
     const { verified, registrationInfo } = await verifyRegistrationResponse({

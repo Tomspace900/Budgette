@@ -1,23 +1,34 @@
-import { X } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
-import { Button } from '@/components/ui/button'
-import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_DOT, BANK_NAME } from '@/domain/accounts'
+import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_DOT, BANK_NAME, knownAccounts } from '@/domain/accounts'
 import { goalOf, goalsOf } from '@/domain/settings'
 import { cn } from '@/lib/utils'
-import { removeWithUndo, useSettings } from '@/store/settings'
+import { useLedger } from '@/store/ledger'
+import { useSettings } from '@/store/settings'
+import { Section } from './parts'
 
 const TYPES = (Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map((type) => ({
   value: type,
   label: ACCOUNT_TYPE_LABEL[type],
 }))
 
-/**
- * Compte suivi : son nom, et son type, qui décide de l'épargne et des placements. `detail` : la
- * ligne sous le nom (d'où viennent ses opérations) ; absente, sa banque et la fin de son numéro.
- */
-export function AccountRow({ account, removable, detail }: { account: Account; removable: boolean; detail?: React.ReactNode }) {
+/** Comptes découverts par les imports : leur nom, et leur type, qui décide de l'épargne et des placements. */
+export function AccountsSection() {
+  const stored = useSettings((s) => s.accounts)
+  const transactions = useLedger((s) => s.transactions)
+  const accounts = useMemo(() => knownAccounts(stored, transactions), [stored, transactions])
+  if (accounts.length === 0) return null
+  return (
+    <Section title="Comptes">
+      {accounts.map((account) => (
+        <AccountRow key={`${account.id}:${account.name}`} account={account} />
+      ))}
+    </Section>
+  )
+}
+
+function AccountRow({ account }: { account: Account }) {
   const updateAccount = useSettings((s) => s.updateAccount)
   const settings = useSettings()
   // L'objectif ne se choisit que s'il y en a plusieurs du type du compte.
@@ -45,12 +56,8 @@ export function AccountRow({ account, removable, detail }: { account: Account; r
             className={cn(inputClass, 'h-9 w-full')}
           />
           <p className="truncate text-xs text-muted-foreground">
-            {detail ?? (
-              <>
-                {BANK_NAME[account.bank]}
-                {account.number && <span className="num"> · …{account.number.slice(-4)}</span>}
-              </>
-            )}
+            {BANK_NAME[account.bank]}
+            {account.number && <span className="num"> · …{account.number.slice(-4)}</span>}
           </p>
         </div>
         <Picker
@@ -59,18 +66,8 @@ export function AccountRow({ account, removable, detail }: { account: Account; r
           value={account.type}
           onChange={(type) => updateAccount(account, { type: type as AccountType })}
           options={TYPES}
-          className="w-36 shrink-0"
+          className="shrink-0"
         />
-        {removable && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Retirer ${account.name}`}
-            onClick={() => removeWithUndo(`« ${account.name} » retiré`, () => useSettings.getState().removeAccount(account.id))}
-          >
-            <X />
-          </Button>
-        )}
       </div>
       {goals.length > 1 && goal && (
         <div className="flex items-center justify-between gap-3 pl-4.5">

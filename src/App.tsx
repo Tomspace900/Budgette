@@ -417,7 +417,7 @@ export default function App() {
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm">
           <div className="rounded-xl border border-dashed border-ring px-10 py-8 text-sm font-medium">
-            Relâche pour importer
+            Relâchez pour importer
           </div>
         </div>
       )}

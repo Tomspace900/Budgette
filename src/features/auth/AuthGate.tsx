@@ -119,7 +119,7 @@ function SignIn({ setup }: { setup: boolean }) {
       <Brand />
       {setup && (
         <p className="mt-3 max-w-xs text-sm text-muted-foreground">
-          Crée ton compte. Il sera le seul à pouvoir accéder à ce budget.
+          Créez votre compte. Il sera le seul à pouvoir accéder à ce budget.
         </p>
       )}
 
@@ -160,7 +160,7 @@ function SignIn({ setup }: { setup: boolean }) {
             </label>
             {setup && (
               <p className="text-xs text-muted-foreground">
-                8 caractères minimum. Il sert de secours : au quotidien, tu utiliseras une clé
+                8 caractères minimum. Il sert de secours : au quotidien, vous utiliserez une clé
                 d'accès.
               </p>
             )}
@@ -283,7 +283,7 @@ export function Loading() {
     <>
       <WifiOff className="size-6 text-muted-foreground" aria-hidden />
       <p className="mt-3 max-w-xs text-sm text-muted-foreground">
-        Pas de connexion. Budgette a besoin du réseau pour charger tes données ; elles
+        Pas de connexion. Budgette a besoin du réseau pour charger vos données ; elles
         s'afficheront dès son retour.
       </p>
     </>

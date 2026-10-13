@@ -1,23 +1,22 @@
 import { useAuthActions } from '@convex-dev/auth/react'
-import { LogOut } from 'lucide-react'
+import { FileUp, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { Button } from '@/components/ui/button'
 import { PasskeySection } from '@/features/auth/PasskeySection'
 import { GeminiConnection } from '@/features/copilot/GeminiConnection'
-import { BackupSection } from '@/features/import/ImportView'
+import { BackupSection, ImportHistory } from '@/features/import/ImportView'
 import { isDemo } from '@/lib/convex'
 import { hapticsSupported } from '@/lib/haptics'
 import { navigation } from '@/lib/useBackToClose'
 import { toast } from '@/store/toast'
 import { useUi } from '@/store/ui'
 import { checkForUpdate, restart, useUpdate } from '@/store/update'
-import { BanksSection } from './BanksSection'
+import { AccountsSection } from './AccountsSection'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
 import { Section } from './parts'
 import { RulesTab } from './RulesTab'
-import { StartSection } from './StartSection'
 
 /** `path` : la fin de l'adresse (`/reglages/regles`) ; le premier onglet n'en a pas. */
 const TABS = [
@@ -44,12 +43,7 @@ export function SettingsView({ onImport }: { onImport: () => void }) {
   // onglets de l'application.
   return (
     <SwipeTabs label="Réglages" tabs={TABS} value={tab} onChange={setTab} className="space-y-6">
-      {tab === 'budget' && (
-        <>
-          <BudgetTab />
-          <StartSection />
-        </>
-      )}
+      {tab === 'budget' && <BudgetTab />}
       {tab === 'categories' && <CategoriesTab />}
       {tab === 'rules' && <RulesTab />}
       {tab === 'data' && <DataTab onImport={onImport} />}
@@ -58,11 +52,15 @@ export function SettingsView({ onImport }: { onImport: () => void }) {
   )
 }
 
-/** Banques et leurs comptes (reliées ou par relevés), puis sauvegardes. */
+/** Comptes, relevés importés et sauvegardes. */
 function DataTab({ onImport }: { onImport: () => void }) {
   return (
     <div className="space-y-8">
-      <BanksSection onImport={onImport} />
+      <Button variant="secondary" size="sm" onClick={onImport}>
+        <FileUp /> Importer des relevés CSV
+      </Button>
+      <AccountsSection />
+      <ImportHistory />
       <BackupSection />
     </div>
   )
