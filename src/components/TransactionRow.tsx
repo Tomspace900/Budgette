@@ -36,7 +36,9 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
           <CategoryIcon category={category} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn('block truncate text-sm', internal && 'text-muted-foreground')}>{shownLabel(t)}</span>
+          <span className={cn('block truncate text-sm', internal && 'text-muted-foreground')}>{shownLabel(t)}
+            {t.description && <span className="text-muted-foreground"> · {t.description}</span>}
+          </span>
           <span className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
             {showDate && (
               <>

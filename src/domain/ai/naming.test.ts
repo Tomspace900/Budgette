@@ -46,10 +46,10 @@ describe('nommage du mois', () => {
     expect(prompt).toContain('"ref":"o1","libelle":"LE BISTROT","brut":"bistrot","type":"Carte","montant":-18,"date":"2026-09-10","categorie":"Restos et sorties","budget":"enveloppe Plaisir, lissée sur 6 mois"')
     expect(prompt).toContain('"ref":"o2","libelle":"EDF","brut":"PRLV EDF CLIENTS","type":"Carte","montant":-11.99,"date":"2026-09-10","categorie":"Logement","budget":"dépense prévue Énergie"')
     expect(prompt).not.toContain('"id"')
-    expect(NAMING_SYSTEM).toContain('« PAYPAL *STEAMGAMES » → « Steam »')
-    // Un type devant le nom quand il est utile ; une description courte du marchand.
-    expect(NAMING_SYSTEM).toContain('« APRR » → « Péage APRR »')
-    expect(NAMING_SYSTEM).toContain('« société d\'autoroute », « fast-food »')
+    expect(NAMING_SYSTEM).toContain('« PAYPAL *STEAMGAMES » → « PayPal Steamgames »')
+    // Le nom reste celui du relevé, nettoyé ; la description, courte et facultative, dit ce que c'est.
+    expect(NAMING_SYSTEM).toContain('« CB CARREFOURMARKET 12/09 » → « Carrefour Market »')
+    expect(NAMING_SYSTEM).toContain("N'ajoute pas de type devant")
   })
 
   it('garde ce que Gemini apporte, sans libellé identique au relevé', () => {
