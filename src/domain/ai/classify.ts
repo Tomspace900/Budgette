@@ -31,6 +31,9 @@ export interface Suggestion {
   label?: string
   /** Ce qu'est l'opération, en quelques mots. */
   description?: string
+  /** Choisis pendant la revue (jamais par Gemini) : lissage en mois, ou exceptionnelle. */
+  smoothing?: number
+  exceptional?: boolean
   /** Ce qui empêche de trancher, quand Gemini laisse l'opération en place. */
   reason: string
 }
@@ -72,8 +75,8 @@ const NEW = 'new'
 export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
 
 /** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
-export const NAMING_RULES = `"nom" : le libellé lisible de l'opération, qui dit d'un coup d'œil ce que c'était. Mets devant le nom du commerce ou du tiers ce qu'il est, quand le nom seul ne le dit pas : « APRR » → « Péage APRR », « LE BRIXTON » → « Bar Le Brixton », « LA PETITE TABLE » → « Restaurant La Petite Table », « SNCF CONNECT » → « Train SNCF ». Une enseigne connue de tous se suffit : « MCDONALDS 1234 » → « McDonald's », « CARREFOURMARKET » → « Carrefour Market », « PAYPAL *STEAMGAMES » → « Steam ». Majuscules usuelles, sans bruit bancaire (CB, PRLV, VIR, numéros, références, dates, villes, intermédiaire de paiement quand le commerce réel est connu) ; un virement à un particulier porte son nom (« VIR INST M MARTIN LEA » → « Léa Martin »). Court : quatre mots au plus. Laisse vide si tu ne reconnais rien.
-"description" : facultative. Laisse-la vide quand le nom est explicite (« Péage APRR », « McDonald's », « Carrefour Market ») ; sinon quelques mots, trois au plus si possible, qui précisent le commerce ou le tiers sans répéter le nom : « société d'autoroute », « fast-food », « supermarché », « bar à cocktails », « salle d'escalade », « trottinettes en libre-service », « part d'un repas remboursée ». Vide si tu ne reconnais rien.`
+export const NAMING_RULES = `"nom" : le libellé du relevé, à peine retouché. Garde ses mots et leur ordre, et nettoie seulement : retire le bruit bancaire (CB, PRLV SEPA, VIR, numéros de carte ou de terminal, références, dates, heures), sépare les mots collés, complète un mot tronqué quand c'est évident, mets les majuscules usuelles. N'ajoute pas de type devant et ne remplace pas le nom par un autre. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo », « PAYPAL *STEAMGAMES » → « PayPal Steamgames », « LE BRIXTON » → « Le Brixton », « PRLV SEPA ASSURANCE EXEMPLE FACT 0326 » → « Assurance Exemple », « VIR INST M MARTIN LEA » → « M. Martin Léa ». Reprends le libellé tel quel s'il est déjà propre.
+"description" : facultative. Laisse-la vide quand le nom dit déjà ce que c'est (« McDonald's », « Carrefour Market », « Netflix ») ; sinon quelques mots, trois au plus si possible, qui précisent le commerce ou le tiers sans répéter le nom : « péage d'autoroute », « fast-food », « supermarché », « bar à cocktails », « salle d'escalade », « trottinettes en libre-service », « part d'un repas remboursée ». Vide si tu ne reconnais rien.`
 
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {

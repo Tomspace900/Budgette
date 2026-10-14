@@ -1,14 +1,25 @@
 import { useAction, useMutation } from 'convex/react'
-import { CalendarDays, Check, Sparkles } from 'lucide-react'
+import { CalendarDays, CalendarRange, Check, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
 import { CategoryPicker } from '@/components/CategoryPicker'
+import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
+import { PostePicker } from '@/components/PostePicker'
 import { classificationCandidates, type Suggestion } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
-import { shownLabel } from '@/domain/labels'
-import { natureOf, plannedPoste, POSTE_NATURE, resolveCategory, type Settings } from '@/domain/settings'
+import { DESCRIPTION_MAX, LABEL_MAX, shownLabel } from '@/domain/labels'
+import {
+  envelopeOf,
+  envelopesOf,
+  natureOf,
+  NOT_PLANNED,
+  plannedPoste,
+  POSTE_NATURE,
+  resolveCategory,
+  type Settings,
+} from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
@@ -28,19 +39,35 @@ const NEW_PREFIX = 'new:'
 
 const valueOf = (s: Suggestion) => s.categoryId ?? `${NEW_PREFIX}${s.newCategory}`
 
-/** Catégorie choisie dans le sélecteur ; la ligne du budget ne reste que si elle est de même nature. */
+/** Catégorie retenue : celle choisie, ou une catégorie à créer, qui sera une dépense. */
+const natureFor = (s: Suggestion, settings: Settings) => (s.categoryId === null ? 'expense' : natureOf(s.categoryId, settings))
+
+/** Proposition modifiée pendant la revue ; un champ remis à `undefined` disparaît. */
+function edited(s: Suggestion, change: Partial<Suggestion>): Suggestion {
+  const next: Record<string, unknown> = { ...s, ...change }
+  for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
+  return next as unknown as Suggestion
+}
+
+/**
+ * Catégorie choisie dans le sélecteur. Le libellé et la description proposés restent ; la ligne du
+ * budget ne reste que si elle est de même nature, le lissage et l'exceptionnelle que pour une dépense.
+ */
 function retarget(s: Suggestion, value: string, settings: Settings): Suggestion {
   const created = value.startsWith(NEW_PREFIX)
-  const nature = created ? 'expense' : natureOf(value, settings)
+  const target = { ...s, categoryId: created ? null : value, newCategory: created ? value.slice(NEW_PREFIX.length) : undefined }
+  const nature = natureFor(target, settings)
   const poste = plannedPoste(s.plannedId, settings)
-  return {
-    transactionId: s.transactionId,
-    reason: s.reason,
-    categoryId: created ? null : value,
-    ...(created ? { newCategory: value.slice(NEW_PREFIX.length) } : {}),
-    ...(poste && POSTE_NATURE[poste.kind] === nature ? { plannedId: poste.id } : {}),
-  }
+  const keepsLine = s.plannedId === NOT_PLANNED || (poste && POSTE_NATURE[poste.kind] === nature)
+  return edited(target, {
+    plannedId: keepsLine ? s.plannedId : undefined,
+    ...(nature !== 'expense' ? { smoothing: undefined, exceptional: undefined } : {}),
+  })
 }
+
+type Treatment = 'month' | 'smoothed' | 'exceptional'
+const DEFAULT_SMOOTHING = 12
+const treatmentIcon = <CalendarRange className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 
 const formatDay = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -80,9 +107,13 @@ export function Classifier({
   const suggestions = ai.suggestions.filter((s) => byId.has(s.transactionId))
 
   const currentOf = (s: Suggestion) => resolveCategory(byId.get(s.transactionId)!, settings)
+  // Ligne du budget retenue : celle choisie dans la revue, sinon celle en place.
+  const plannedOf = (s: Suggestion) => s.plannedId ?? currentOf(s).plannedId ?? NOT_PLANNED
   // Une ligne change quelque chose si la catégorie ou la ligne du budget retenue diffère de celle en place.
   const changes = (s: Suggestion) =>
-    s.categoryId === null || s.categoryId !== currentOf(s).categoryId || s.plannedId !== currentOf(s).plannedId
+    s.categoryId === null || s.categoryId !== currentOf(s).categoryId || plannedOf(s) !== (currentOf(s).plannedId ?? NOT_PLANNED)
+  // Opération ouverte pour en modifier le détail (libellé, description, ligne, place dans le budget).
+  const [openId, setOpenId] = useState<string | null>(null)
   // Les plus récentes d'abord, comme la liste des opérations.
   const byDate = (a: Suggestion, b: Suggestion) => {
     const x = byId.get(a.transactionId)!
@@ -125,6 +156,8 @@ export function Classifier({
 
   const choose = (id: string, value: string) =>
     ai.setSuggestions(ai.suggestions.map((s) => (s.transactionId === id ? retarget(s, value, settings) : s)))
+  const edit = (id: string, change: Partial<Suggestion>) =>
+    ai.setSuggestions(ai.suggestions.map((s) => (s.transactionId === id ? edited(s, change) : s)))
 
   /**
    * Applique d'un coup tout ce qui a été relu : chaque opération reçoit un choix manuel, même
@@ -139,7 +172,11 @@ export function Classifier({
         state().categories.find((c) => c.name.toLowerCase() === s.newCategory!.toLowerCase())?.id ??
         state().addCategory(s.newCategory!)
       state().assign(s.transactionId, categoryId, { fromAi: changes(s) })
-      if (s.plannedId && s.plannedId !== currentOf(s).plannedId) state().linkPlanned(s.transactionId, s.plannedId)
+      if (plannedOf(s) !== (currentOf(s).plannedId ?? NOT_PLANNED)) state().linkPlanned(s.transactionId, plannedOf(s))
+      if (s.smoothing) state().smooth(s.transactionId, s.smoothing)
+      if (s.exceptional && !useLedger.getState().exceptionalIds.includes(s.transactionId)) {
+        useLedger.getState().toggleExceptional(s.transactionId)
+      }
     }
     // Gemini a regardé chaque opération : ses noms s'enregistrent, et elle ne lui sera plus soumise
     // pour être nommée. Le reste du classé (par les règles, à la main) se nomme en arrière-plan.
@@ -147,8 +184,8 @@ export function Classifier({
       suggestions.map((s) => ({
         txId: s.transactionId,
         named: true,
-        ...(s.label ? { label: s.label } : {}),
-        ...(s.description ? { description: s.description } : {}),
+        ...(s.label?.trim() ? { label: s.label.trim() } : {}),
+        ...(s.description?.trim() ? { description: s.description.trim() } : {}),
       })),
     )
     requestNaming().catch(() => {})
@@ -162,43 +199,141 @@ export function Classifier({
 
   const row = (s: Suggestion) => {
     const t: Transaction = byId.get(s.transactionId)!
-    const line = plannedPoste(s.plannedId, settings)?.name
-    const about = s.description ?? t.description ?? s.reason
+    const name = s.label?.trim() || shownLabel(t)
+    const about = s.description?.trim() || t.description
+    const line = plannedPoste(plannedOf(s), settings)?.name
+    const placement = s.exceptional ? 'exceptionnelle' : s.smoothing ? `lissée sur ${s.smoothing} mois` : undefined
+    const open = openId === s.transactionId
     return (
-      <li key={s.transactionId} className="flex items-center gap-3 py-2.5">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm">
-            {s.label ?? shownLabel(t)}
-            {/* Un libellé proposé laisse voir celui du relevé. */}
-            {s.label && <span className="text-xs text-muted-foreground"> · {t.label}</span>}
-          </p>
-          <p className="truncate text-xs text-muted-foreground" title={about}>
-            <span className="num">{formatDay(t.date)}</span> · <Amount cents={t.amount} tone="auto" />
-            {line && <> · {line}</>}
-            {about && <> · {about}</>}
-          </p>
+      <li key={s.transactionId} className="py-2.5">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setOpenId(open ? null : s.transactionId)}
+            aria-expanded={open}
+            className="min-w-0 flex-1 cursor-pointer text-left"
+          >
+            <p className="truncate text-sm">
+              {name}
+              {about && <span className="text-muted-foreground"> · {about}</span>}
+            </p>
+            <p className="truncate text-xs text-muted-foreground" title={s.reason || undefined}>
+              <span className="num">{formatDay(t.date)}</span> · <Amount cents={t.amount} tone="auto" />
+              {line && <> · {line}</>}
+              {placement && <> · {placement}</>}
+              {s.reason && <> · {s.reason}</>}
+            </p>
+          </button>
+          <CategoryPicker
+            label={`Catégorie de ${name}`}
+            value={valueOf(s)}
+            onChange={(value) => choose(s.transactionId, value)}
+            muted={!changes(s)}
+            className={cn('w-40 shrink-0 sm:w-48', changes(s) && 'border-ai/40')}
+            after={
+              s.newCategory
+                ? [
+                    {
+                      value: valueOf(s),
+                      label: `Nouvelle : ${s.newCategory}`,
+                      icon: <Sparkles className="size-3.5 shrink-0 text-ai" aria-hidden />,
+                    },
+                  ]
+                : []
+            }
+          />
         </div>
-        <CategoryPicker
-          label={`Catégorie de ${s.label ?? shownLabel(t)}`}
-          value={valueOf(s)}
-          onChange={(value) => choose(s.transactionId, value)}
-          muted={!changes(s)}
-          className={cn('w-40 shrink-0 sm:w-48', changes(s) && 'border-ai/40')}
-          after={
-            s.newCategory
-              ? [
-                  {
-                    value: valueOf(s),
-                    label: `Nouvelle : ${s.newCategory}`,
-                    icon: <Sparkles className="size-3.5 shrink-0 text-ai" aria-hidden />,
-                  },
-                ]
-              : []
-          }
-        />
+        {open && details(s, t)}
       </li>
     )
   }
+
+  /** Détail modifiable d'une opération de la revue, appliqué avec le reste à la validation. */
+  const details = (s: Suggestion, t: Transaction) => {
+    const nature = natureFor(s, settings)
+    const envelope = s.categoryId ? envelopesOf(settings).find((e) => e.id === envelopeOf(s.categoryId!, settings)) : undefined
+    const treatment: Treatment = s.exceptional ? 'exceptional' : s.smoothing ? 'smoothed' : 'month'
+    const field = 'space-y-1 text-xs text-muted-foreground'
+    return (
+      <div className="mt-2 grid gap-3 rounded-lg border bg-background/50 p-3 sm:grid-cols-2">
+        <label className={field}>
+          <span>Libellé</span>
+          <input
+            value={s.label ?? ''}
+            placeholder={shownLabel(t)}
+            maxLength={LABEL_MAX}
+            onChange={(e) => edit(s.transactionId, { label: e.target.value || undefined })}
+            className={cn(inputClass, 'h-9 w-full text-foreground')}
+          />
+        </label>
+        <label className={field}>
+          <span>Description</span>
+          <input
+            value={s.description ?? ''}
+            placeholder={t.description}
+            maxLength={DESCRIPTION_MAX}
+            onChange={(e) => edit(s.transactionId, { description: e.target.value || undefined })}
+            className={cn(inputClass, 'h-9 w-full text-foreground')}
+          />
+        </label>
+        {nature !== 'internal' && (
+          <div className={field}>
+            <span>Ligne du budget</span>
+            <PostePicker
+              label={`Ligne du budget de ${s.label?.trim() || shownLabel(t)}`}
+              nature={nature}
+              envelopeName={envelope?.name}
+              value={plannedOf(s)}
+              onChange={(value) => edit(s.transactionId, { plannedId: value })}
+              settings={settings}
+            />
+          </div>
+        )}
+        {nature === 'expense' && (
+          <div className={field}>
+            <span>Prise en compte</span>
+            <div className="flex items-center gap-2">
+              <Picker
+                label={`Place de ${s.label?.trim() || shownLabel(t)} dans le budget`}
+                value={treatment}
+                onChange={(next) =>
+                  edit(s.transactionId, {
+                    smoothing: next === 'smoothed' ? DEFAULT_SMOOTHING : undefined,
+                    exceptional: next === 'exceptional' ? true : undefined,
+                  })
+                }
+                className="h-9 min-w-0 flex-1"
+                options={[
+                  { value: 'month', label: 'Dans le budget du mois', icon: treatmentIcon },
+                  { value: 'smoothed', label: 'Lissée sur plusieurs mois', icon: treatmentIcon },
+                  { value: 'exceptional', label: 'Exceptionnelle, hors budget', icon: treatmentIcon },
+                ]}
+              />
+              {treatment === 'smoothed' && (
+                <label className="flex shrink-0 items-center gap-1.5 text-sm text-foreground">
+                  <input
+                    key={s.smoothing}
+                    aria-label="Nombre de mois du lissage"
+                    inputMode="numeric"
+                    defaultValue={s.smoothing}
+                    onBlur={(e) => {
+                      const n = Math.round(Number(e.target.value))
+                      if (!Number.isInteger(n) || n < 2 || n > 60) e.target.value = String(s.smoothing)
+                      else edit(s.transactionId, { smoothing: n })
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                    className={cn(inputClass, 'num h-9 w-14 text-right')}
+                  />
+                  mois
+                </label>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const group = (title: string, list: Suggestion[]) =>
     list.length > 0 && (
       <div>

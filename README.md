@@ -137,8 +137,9 @@ sans remplacer ce qui a été posé à la main entre-temps. Chaque opération à
 répond est marquée regardée (`named` dans ses annotations), qu'il change son libellé ou non, et
 ne lui est plus soumise ; une opération oubliée est redemandée une fois, puis au passage
 suivant. Le classement redemande aussi une fois les opérations oubliées. Le libellé choisi
-s'affiche partout à la place de celui du relevé, la recherche lit les deux et la description.
-Les règles et l'historique du classement lisent toujours le libellé du relevé.
+s'affiche partout à la place de celui du relevé, suivi de la description dans la liste des
+opérations, la recherche lit les deux et la description. Les règles et l'historique du
+classement lisent toujours le libellé du relevé.
 
 **Règles.** Une règle (Réglages → Règles) combine des conditions, toutes à remplir : libellé
 (qui **contient** un texte, cherché dans le libellé brut, le libellé affiché et la note, ou qui
@@ -177,16 +178,20 @@ prélèvement, dans sa catégorie.
 
 Une opération qui tombe dans le repli est « à classer ». Gemini classe ces opérations mois par
 mois, une à une, parmi les dépenses, les revenus et l'épargne, avec au besoin leur ligne du
-budget de même nature. Il propose aussi pour chacune un libellé lisible : le marchand ou le
-tiers, précédé de ce qu'il est quand c'est sûr et utile (« APRR » → « Péage APRR », « LE BRIXTON
-» → « Bar Le Brixton », « PAYPAL *STEAMGAMES » → « Steam »), et, seulement si le nom ne suffit
-pas, une description courte du marchand (« société d'autoroute »), enregistrés à la validation
-sans remplacer ceux posés à la main. Il ne crée aucune règle : sa mémoire est l'historique, la
-façon dont les opérations au même libellé ont déjà été classées (par une règle ou à la main),
-qu'il voit pour chaque opération, avec les règles de l'utilisateur en exemple. La revue liste
-toutes les opérations, les plus récentes d'abord ; à la validation, chacune reçoit un choix
-manuel, même laissée dans sa catégorie de repli, et n'est plus « à classer ». Les règles restent
-celles qu'on crée soi-même (« Toujours » dans la fiche, Réglages → Règles).
+budget de même nature. Il propose aussi pour chacune un libellé : celui du relevé à peine
+retouché, nettoyé du bruit bancaire, mots collés séparés, mots tronqués complétés, sans type
+ajouté (« CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp
+Jolo »), et, seulement si le nom ne suffit pas, une description courte du marchand (« péage
+d'autoroute », « fast-food »), enregistrés à la validation sans remplacer ceux posés à la main.
+Il ne crée aucune règle : sa mémoire est l'historique, la façon dont les opérations au même
+libellé ont déjà été classées (par une règle ou à la main), qu'il voit pour chaque opération,
+avec les règles de l'utilisateur en exemple. La revue liste toutes les opérations, les plus
+récentes d'abord ; changer la catégorie garde le libellé et la description proposés, et une
+opération s'ouvre pour modifier son libellé, sa description, sa ligne du budget et sa prise en
+compte (dans le mois, lissée sur N mois, exceptionnelle), appliqués avec le reste ; à la
+validation, chacune reçoit un choix manuel, même laissée dans sa catégorie de repli, et n'est
+plus « à classer ». Les règles restent celles qu'on crée soi-même (« Toujours » dans la fiche,
+Réglages → Règles).
 
 Le **copilote** (le chat) répond à partir des données des douze derniers mois et peut, à la
 demande, proposer des modifications : sur des opérations (catégorie, ligne du budget, lissage,
