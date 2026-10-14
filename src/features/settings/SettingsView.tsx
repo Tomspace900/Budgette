@@ -1,11 +1,11 @@
 import { useAuthActions } from '@convex-dev/auth/react'
-import { FileUp, LogOut } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { Button } from '@/components/ui/button'
 import { PasskeySection } from '@/features/auth/PasskeySection'
 import { GeminiConnection } from '@/features/copilot/GeminiConnection'
-import { BackupSection, ImportHistory } from '@/features/import/ImportView'
+import { BackupSection } from '@/features/import/ImportView'
 import { isDemo } from '@/lib/convex'
 import { hapticsSupported } from '@/lib/haptics'
 import { navigation } from '@/lib/useBackToClose'
@@ -56,11 +56,7 @@ export function SettingsView({ onImport }: { onImport: () => void }) {
 function DataTab({ onImport }: { onImport: () => void }) {
   return (
     <div className="space-y-8">
-      <Button variant="secondary" size="sm" onClick={onImport}>
-        <FileUp /> Importer des relevés CSV
-      </Button>
-      <AccountsSection />
-      <ImportHistory />
+      <AccountsSection onImport={onImport} />
       <BackupSection />
     </div>
   )
