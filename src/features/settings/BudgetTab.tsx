@@ -1,15 +1,16 @@
-import { CalendarDays, Copy, Flag, Trash2 } from 'lucide-react'
+import { CalendarRange, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
-import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
+import { formatPeriod } from '@/domain/budgetMonth'
 import { monthsOf } from '@/domain/months'
 import { todayIso } from '@/domain/pace'
 import {
+  budgetPeriods,
   cushionTarget,
+  EMPTY_TARGETS,
   type Envelope,
   envelopeOf,
   envelopesOf,
@@ -27,22 +28,14 @@ import {
   type SavingsGoal,
   type Targets,
   targetsFor,
-  versionsToCopy,
+  periodAt,
 } from '@/domain/settings'
 import { useProjection } from '@/features/savings/useProjection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
-import { changeWithUndo, removeWithUndo, useSettings } from '@/store/settings'
+import { removeWithUndo, useSettings } from '@/store/settings'
+import { BudgetsPanel } from './BudgetsPanel'
 import { AddRow, Field, ListRow, PosteIcon, Section } from './parts'
-
-/**
- * Mois proposés pour dater une modification du budget : ceux des relevés, le mois en cours et
- * les deux suivants, du plus récent au plus ancien.
- */
-function budgetMonths(dataMonths: string[], current: string): string[] {
-  const all = new Set([...dataMonths, current, shiftMonth(current, 1), shiftMonth(current, 2)])
-  return [...all].sort().reverse()
-}
 
 /** Volet ouvert : un poste existant, ou `null` pour en créer un. */
 type Edit =
@@ -50,7 +43,6 @@ type Edit =
   | { kind: 'planned'; item: PlannedExpense | null }
   | { kind: 'envelope'; item: Envelope | null }
   | { kind: 'goal'; item: SavingsGoal | null }
-  | { kind: 'copy' }
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
 /** Quelques noms, puis le nombre des autres. */
@@ -58,19 +50,23 @@ const names = (list: string[], max = 3) =>
   list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} +${list.length - max}`
 
 /**
- * Le budget du mois : quatre listes de postes, chacun avec sa cible, puis la marge. Un poste
- * s'ouvre dans son volet, montant prêt à être retapé ; il s'enregistre à partir du mois choisi.
+ * Un budget : quatre listes de postes, chacun avec sa cible, puis la marge. Un poste s'ouvre dans
+ * son volet, montant prêt à être retapé ; il vaut pour toute la période du budget.
  */
 export function BudgetTab() {
   const settings = useSettings()
   const transactions = useLedger((s) => s.transactions)
   const current = todayIso().slice(0, 7)
-  // Une modification vaut à partir du mois en cours, sauf choix explicite d'un autre mois.
-  const [month, setMonth] = useState(current)
   const dataMonths = monthsOf(transactions)
-  const months = budgetMonths(dataMonths, current)
-  const targets = targetsFor(settings, month)
-  const copyable = versionsToCopy(settings, month)
+  const periods = budgetPeriods(settings)
+  // Le budget en cours, sauf un autre ouvert depuis le volet des budgets ; l'onglet rouvert revient
+  // au budget en cours.
+  const [shownFrom, setShownFrom] = useState<string>()
+  const [budgetsOpen, setBudgetsOpen] = useState(false)
+  const period = periods.find((p) => p.from === shownFrom) ?? periodAt(periods, current)
+  // Premier mois du budget affiché ; sans budget, un montant saisi en commence un ce mois-ci.
+  const month = period?.from ?? current
+  const targets = period?.targets ?? EMPTY_TARGETS
 
   const [edit, setEdit] = useState<Edit | null>(null)
   const [open, setOpen] = useState(false)
@@ -99,25 +95,21 @@ export function BudgetTab() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-sm font-medium">Budget du mois</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <Picker
-            label="Mois à partir duquel les montants s'appliquent"
-            value={month}
-            onChange={setMonth}
-            options={months.map((m) => ({
-              value: m,
-              label: `Montants dès ${formatMonth(m).toLowerCase()}`,
-              icon: <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
-            }))}
-            className="w-auto"
-          />
-          {copyable.length > 0 && (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => openEdit({ kind: 'copy' })}>
-              <Copy /> Reprendre un mois
-            </Button>
+        <h2 className="text-sm font-medium">{period ? formatPeriod(period.from, period.to) : 'Aucun budget'}</h2>
+        <button
+          type="button"
+          onClick={() => setBudgetsOpen(true)}
+          className={cn(
+            'inline-flex h-8 flex-none items-center gap-1.5 rounded-full border px-3 text-xs whitespace-nowrap transition-colors active:scale-[0.97]',
+            // Un autre budget que celui en cours : la pastille le signale.
+            period && period !== periodAt(periods, current)
+              ? 'border-foreground/20 bg-secondary text-foreground'
+              : 'border-border text-muted-foreground hover:text-foreground',
           )}
-        </div>
+        >
+          <CalendarRange className="size-3.5" aria-hidden />
+          Budgets · <span className="num">{periods.length}</span>
+        </button>
       </div>
 
       <Section title="Revenus prévus" action={<Total cents={incomeTotal} gain />}>
@@ -216,37 +208,21 @@ export function BudgetTab() {
         <BudgetEffect targets={targets} />
       </section>
 
-      <StartMonth dataMonths={dataMonths} current={current} />
+      <BudgetsPanel
+        open={budgetsOpen}
+        onClose={() => setBudgetsOpen(false)}
+        current={current}
+        dataMonths={dataMonths}
+        shown={period?.from}
+        onShow={setShownFrom}
+      />
 
       <Panel
         open={open}
         onClose={() => setOpen(false)}
         title={panelTitle(edit)}
-        initialFocus={edit && 'item' in edit && edit.item ? amountRef : undefined}
+        initialFocus={edit?.item ? amountRef : undefined}
       >
-        {edit?.kind === 'copy' && (
-          <ul className="divide-y">
-            {copyable.map((from) => (
-              <li key={from}>
-                <ListRow
-                  icon={<CalendarDays className="size-4 text-foreground" aria-hidden />}
-                  label={`Montants dès ${formatMonth(from).toLowerCase()}`}
-                  detail={
-                    <>
-                      Marge prévue <Amount cents={cushionTarget(settings, targetsFor(settings, from))} />
-                    </>
-                  }
-                  onClick={() => {
-                    changeWithUndo(`Montants repris dès ${formatMonth(month).toLowerCase()}`, () =>
-                      useSettings.getState().setTargets(month, () => targetsFor(useSettings.getState(), from)),
-                    )
-                    setOpen(false)
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
         {edit?.kind === 'income' && (
           <IncomeForm
             key={edit.item?.id ?? 'new'}
@@ -290,7 +266,6 @@ export function BudgetTab() {
 
 function panelTitle(edit: Edit | null): string {
   if (!edit) return ''
-  if (edit.kind === 'copy') return 'Reprendre les montants de…'
   if (edit.item) return edit.item.name
   return {
     income: 'Nouveau revenu prévu',
@@ -298,34 +273,6 @@ function panelTitle(edit: Edit | null): string {
     envelope: 'Nouvelle enveloppe',
     goal: "Nouvel objectif d'épargne",
   }[edit.kind]
-}
-
-/**
- * Mois de départ : la marge se cumule à partir de lui. Un mois d'avant le premier relevé revient à
- * tout compter.
- */
-function StartMonth({ dataMonths, current }: { dataMonths: string[]; current: string }) {
-  const startMonth = useSettings((s) => s.startMonth)
-  const setStartMonth = useSettings((s) => s.setStartMonth)
-  const first = dataMonths[0] ?? current
-  const months = [...new Set([...dataMonths, current, startMonth])].sort().reverse()
-  return (
-    <Section title="Suivi">
-      <div className="flex min-h-12 items-center gap-3 px-3 py-2 text-sm">
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary">
-          <Flag className="size-4" aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1">Mois de départ</span>
-        <Picker
-          label="Mois de départ"
-          size="sm"
-          value={startMonth}
-          onChange={setStartMonth}
-          options={months.map((m) => ({ value: m, label: m < first ? 'Premier relevé' : formatMonth(m) }))}
-        />
-      </div>
-    </Section>
-  )
 }
 
 function Total({ cents, gain }: { cents: number; gain?: boolean }) {
@@ -423,22 +370,20 @@ function NameField({ value, onChange, label, placeholder }: { value: string; onC
 
 type AmountRef = React.RefObject<HTMLInputElement | null>
 
-/** Montant prévu d'un poste, à partir du mois choisi. */
+/** Montant prévu d'un poste, pour toute la période du budget affiché. */
 function AmountField({
-  month,
   value,
   onChange,
   yearly,
   inputRef,
 }: {
-  month: string
   value: number
   onChange: (v: number) => void
   yearly?: boolean
   inputRef: AmountRef
 }) {
   return (
-    <Field label={`Montant prévu ${yearly ? 'par an ' : 'par mois '}à partir de ${formatMonth(month).toLowerCase()}`}>
+    <Field label={yearly ? 'Montant prévu par an' : 'Montant prévu par mois'}>
       <MoneyInput ref={inputRef} value={value} onChange={onChange} label="Montant prévu" className="h-10 w-full text-base" />
     </Field>
   )
@@ -480,7 +425,7 @@ function IncomeForm({
       }}
     >
       <NameField value={name} onChange={setName} label="Nom du revenu prévu" placeholder="Salaire, allocations…" />
-      <AmountField month={month} value={amount} onChange={setAmount} inputRef={amountRef} />
+      <AmountField value={amount} onChange={setAmount} inputRef={amountRef} />
       <Field label="Référence du mois">
         <div className="flex gap-2" role="group" aria-label="Référence du mois">
           {(
@@ -554,7 +499,7 @@ function EnvelopeForm({
       }}
     >
       <NameField value={name} onChange={setName} label="Nom de l'enveloppe" placeholder="Essentiel, plaisir, voiture…" />
-      <AmountField month={month} value={amount} onChange={setAmount} inputRef={amountRef} />
+      <AmountField value={amount} onChange={setAmount} inputRef={amountRef} />
       <FormActions
         editing={!!envelope}
         valid={valid}
@@ -635,7 +580,7 @@ function PlannedForm({
           ))}
         </div>
       </Field>
-      <AmountField month={month} value={amount} onChange={setAmount} yearly={yearly} inputRef={amountRef} />
+      <AmountField value={amount} onChange={setAmount} yearly={yearly} inputRef={amountRef} />
       <FormActions
         editing={!!planned}
         valid={valid}
@@ -710,7 +655,7 @@ function GoalForm({
           </Field>
         </>
       )}
-      <AmountField month={month} value={amount} onChange={setAmount} inputRef={amountRef} />
+      <AmountField value={amount} onChange={setAmount} inputRef={amountRef} />
       <FormActions
         editing={!!goal}
         valid={valid}

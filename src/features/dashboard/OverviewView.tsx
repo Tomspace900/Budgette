@@ -8,6 +8,7 @@ import { computeMonth, type LineResult } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
+import { trackingStart } from '@/domain/settings'
 import { categoryAverages, monthlySpending } from '@/domain/trends'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
@@ -92,7 +93,7 @@ export function OverviewView({
     [transactions, month, settings],
   )
 
-  const startLabel = formatMonth(settings.startMonth).toLowerCase()
+  const start = trackingStart(settings)
   const live = pace.status === 'current'
   const topCategory = Math.max(...b.categories.map((c) => Math.max(c.actual, averages.get(c.id) ?? 0)), 1)
   const categories = allCategories ? b.categories : b.categories.slice(0, TOP_CATEGORIES)
@@ -182,7 +183,7 @@ export function OverviewView({
             <div className="flex items-center justify-between gap-3 text-xs">
               <span className="text-muted-foreground">Marge cumulée</span>
               {cushion.cumulative === null ? (
-                <span className="text-muted-foreground">dès {startLabel}</span>
+                <span className="text-muted-foreground">{start ? `dès ${formatMonth(start).toLowerCase()}` : 'aucun budget'}</span>
               ) : (
                 <Amount
                   cents={cushion.cumulative + margin}

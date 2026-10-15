@@ -195,7 +195,7 @@ describe('nouvelles catégories', () => {
 describe('contexte du copilote', () => {
   it("résume l'état du mois et liste les opérations avec leur catégorie", () => {
     const context = buildChatContext(all, '2026-09', TEST_SETTINGS, new Set(), '2026-09-30').system
-    expect(context).toContain("Mois affiché dans l'application : Septembre 2026.")
+    expect(context).toContain("Mois affiché dans l'application : Septembre 2026 (mois sans budget).")
     expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (budget quotidien)\n')
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et télécoms (dépense prévue : Box et mobile)')
     expect(context).toContain('- Divers : 66.89')

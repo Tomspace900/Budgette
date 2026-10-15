@@ -85,9 +85,13 @@ et gardent leur nature ; toutes les autres, Salaire compris, se suppriment et ch
 comme celles qu'on crée.
 
 Le budget (Réglages → Budget) est fait de **lignes** : chacune un nom, une périodicité pour une
-dépense prévue, et une cible mensuelle datée. S'y règle aussi le mois de départ (voir « Cumulée »
-plus bas). Une cible modifiée vaut à partir du mois choisi, jusqu'à la version datée suivante ; un
-mois peut aussi reprendre d'un coup toutes les cibles d'une autre version datée, puis s'éditer.
+dépense prévue, et une cible mensuelle. Les cibles forment des **budgets** qui se suivent sans
+trou ni chevauchement, chacun de son premier mois jusqu'au mois d'avant le suivant (le dernier,
+sans fin). L'onglet ouvre le budget en cours ; le volet « Budgets » les montre sur une frise, en
+ouvre un autre, le copie à partir d'un mois (la copie dure jusqu'au budget suivant et remplace
+celui qui commençait ce mois-là) ou le supprime (ses mois reviennent au budget d'avant). Une cible
+modifiée vaut pour tout le budget affiché. Avant le premier budget, aucune cible : c'est le
+budget à zéro d'une base vierge.
 Une opération rejoint une ligne de deux façons seulement :
 
 | Ligne | Combien | Une opération y va par |
@@ -202,7 +206,7 @@ vérifie chaque proposition (opération, catégorie et ligne connues, ligne de l
 catégorie, lissage de 2 à 60 mois et seulement pour une dépense, lissée ou exceptionnelle mais
 pas les deux) et renvoie les erreurs au modèle. Rien n'est appliqué sans la carte affichée sous
 la réponse : « Appliquer », puis « Annuler » remet tout comme avant ; une carte déjà appliquée
-l'indique. Une ligne prévue créée prend sa cible à partir du mois affiché pendant la demande. Le
+l'indique. Une ligne prévue créée prend sa cible dans le budget du mois affiché pendant la demande. Le
 copilote sait dire ce qu'il fait et ne fait pas : il renvoie vers « À classer » pour tout un
 mois, et vers l'application pour les réglages, les suppressions et les imports.
 
@@ -270,9 +274,8 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
   regonfle pas la marge, la dépense se voit dans le budget quotidien.
 - L'Aperçu montre la marge réelle **à ce jour**, sans rien anticiper, face à la marge cible
   (« Prévue au budget »).
-- **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`, le mois de
-  départ de Réglages → Budget), plus celle du mois affiché, à ce jour. Avant ce mois, les mois
-  sont du rodage.
+- **Cumulée** : la marge des mois clos depuis le premier budget, plus celle du mois affiché, à
+  ce jour. Les mois d'avant n'ont pas de budget et n'y entrent pas.
 
 ### Aperçu
 

@@ -172,7 +172,7 @@ ${inMonth.map(row).join('\n')}`
   const data = `<donnees>
 Fonctionnement de l'appli : un budget global, tous comptes confondus ; le compte qui paie ne change rien. Les revenus (les revenus prévus, comme le salaire, et tous les autres) financent les dépenses prévues (loyer, abonnements…, rattachées par des règles), le budget quotidien (toutes les dépenses ni prévues ni exceptionnelles, réparties en enveloppes selon leur catégorie, par exemple l'essentiel et le plaisir) et des objectifs d'épargne (livrets, placements), comptés à leur cible. Ce qui reste est la « marge » : tout dépassement l'entame, tout revenu l'augmente. Une dépense exceptionnelle (rare, comme un acompte de logement) sort du budget et de la marge. Chaque paiement d'une dépense prévue annuelle se lisse de lui-même sur les douze mois qui commencent au sien. Une dépense lissée sur N mois compte comme N petites dépenses de 1/N de son montant, une par mois à partir du sien : dans sa catégorie, son poste (budget quotidien ou dépense prévue), la marge et l'épargne réelle. L'« épargne réelle » compte tous les revenus moins toutes les dépenses (exceptionnelles comprises, lissées pour leur part du mois).
 
-Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois de rodage, avant le démarrage du système)' : ''}.
+Date du jour : ${today} (${weekday(today)}). Mois affiché dans l'application : ${formatMonth(month)}${b.isTransition ? ' (mois sans budget)' : ''}.
 
 ## État du mois affiché
 

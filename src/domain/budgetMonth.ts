@@ -29,3 +29,11 @@ export function formatMonth(month: string): string {
   }).format(new Date(Date.UTC(y, m - 1, 1)))
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
+
+/** Période d'un budget : « Septembre 2026 », « Septembre → novembre 2026 », « Depuis octobre 2026 ». */
+export function formatPeriod(from: string, to?: string): string {
+  if (to === undefined) return `Depuis ${formatMonth(from).toLowerCase()}`
+  if (to === from) return formatMonth(from)
+  const start = from.slice(0, 4) === to.slice(0, 4) ? formatMonth(from).replace(/ \d{4}$/, '') : formatMonth(from)
+  return `${start} → ${formatMonth(to).toLowerCase()}`
+}
