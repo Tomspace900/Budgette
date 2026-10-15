@@ -65,14 +65,6 @@ function retarget(s: Suggestion, value: string, settings: Settings): Suggestion 
   })
 }
 
-/** Entrée valide un champ de la revue, sans rien faire d'autre. */
-const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
-  if (e.key !== 'Enter') return
-  e.preventDefault()
-  e.stopPropagation()
-  e.currentTarget.blur()
-}
-
 type Treatment = 'month' | 'smoothed' | 'exceptional'
 const DEFAULT_SMOOTHING = 12
 const treatmentIcon = <CalendarRange className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -122,6 +114,14 @@ export function Classifier({
     s.categoryId === null || s.categoryId !== currentOf(s).categoryId || plannedOf(s) !== (currentOf(s).plannedId ?? NOT_PLANNED)
   // Opération ouverte pour en modifier le détail (libellé, description, ligne, place dans le budget).
   const [openId, setOpenId] = useState<string | null>(null)
+  /** Entrée valide le champ (sa sortie enregistre ce qu'il faut) et referme le détail. */
+  const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    e.stopPropagation()
+    e.currentTarget.blur()
+    setOpenId(null)
+  }
   // Les plus récentes d'abord, comme la liste des opérations.
   const byDate = (a: Suggestion, b: Suggestion) => {
     const x = byId.get(a.transactionId)!
