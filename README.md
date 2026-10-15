@@ -185,27 +185,29 @@ prélèvement, dans sa catégorie.
 
 Une opération qui tombe dans le repli est « à classer ». Gemini classe ces opérations mois par
 mois, une à une, parmi les dépenses, les revenus et l'épargne, avec au besoin leur ligne du
-budget de même nature. Il propose aussi pour chacune un libellé : celui du relevé à peine
-retouché, nettoyé du bruit bancaire, mots collés séparés, mots tronqués complétés, sans type
-ajouté (« CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp
-Jolo »), et une description de deux à quatre mots, plus fine que la catégorie (« Péage autoroute
-», « Fast-food », « Abonnement IA », « Prêt étudiant »), vide quand le nom contient déjà ce mot,
-quand elle ne pourrait que répéter la catégorie, ou pour « none », enregistrés à la validation
-sans remplacer ceux posés à la main. Il ne crée aucune règle : sa mémoire est l'historique, la
-façon dont les opérations au même libellé ont déjà été classées (par une règle ou à la main),
-qu'il voit pour chaque opération, avec les règles de l'utilisateur en exemple. La revue liste
-toutes les opérations, les plus récentes d'abord, chacune avec la confiance de Gemini en trois
-barres (sur la seule catégorie ; sûr : historique ou règles concordants, ou enseigne reconnue à
-l'activité unique ; probable : enseigne connue mais multi-catégories, ou nom qui porte un indice
-confirmé par la banque ; incertain : commerce inconnu classé sur la seule foi du code marchand
-ou de la banque ; aucune barre : laissée en place), avec pour catégories celles du sens de
-l'opération (un débit en dépense ou épargne, un crédit en revenu ou épargne, en dépense
-seulement comme remboursement) ; changer la catégorie garde le libellé et la description
-proposés, et une opération s'ouvre pour modifier son libellé, sa description, sa ligne du budget
-et sa prise en compte (dans le mois, lissée sur N mois, exceptionnelle), appliqués avec le reste
-; à la validation, chacune reçoit un choix manuel, même laissée dans sa catégorie de repli, et
-n'est plus « à classer ». Les règles restent celles qu'on crée soi-même (« Toujours » dans la
-fiche, Réglages → Règles).
+budget de même nature et, pour une dépense, sa place dans le budget : dans le mois (presque
+toujours), lissée sur N mois (achat durable, paiement annuel non rattaché à une ligne annuelle)
+ou exceptionnelle (vraiment rare, hors du train de vie). Il propose aussi pour chacune un
+libellé : celui du relevé à peine retouché, nettoyé du bruit bancaire, mots collés séparés, mots
+tronqués complétés, sans type ajouté (« CB CARREFOURMARKET 12/09 » → « Carrefour Market », «
+SumUp *JOLO MM4UFTGX » → « SumUp Jolo »), et une description de deux à quatre mots, plus fine
+que la catégorie (« Péage autoroute », « Fast-food », « Abonnement IA », « Prêt étudiant »),
+vide quand le nom contient déjà ce mot, quand elle ne pourrait que répéter la catégorie, ou pour
+« none », enregistrés à la validation sans remplacer ceux posés à la main. Il ne crée aucune
+règle : sa mémoire est l'historique, la façon dont les opérations au même libellé ont déjà été
+classées (par une règle ou à la main), qu'il voit pour chaque opération, avec les règles de
+l'utilisateur en exemple. La revue liste toutes les opérations, les plus récentes d'abord,
+chacune avec la confiance de Gemini en trois barres (sur la seule catégorie ; sûr : historique
+ou règles concordants, ou enseigne reconnue à l'activité unique ; probable : enseigne connue
+mais multi-catégories, ou nom qui porte un indice confirmé par la banque ; incertain : commerce
+inconnu classé sur la seule foi du code marchand ou de la banque ; aucune barre : laissée en
+place), avec pour catégories celles du sens de l'opération (un débit en dépense ou épargne, un
+crédit en revenu ou épargne, en dépense seulement comme remboursement) ; changer la catégorie
+garde le libellé et la description proposés, et une opération s'ouvre pour modifier son libellé,
+sa description, sa ligne du budget et sa prise en compte (dans le mois, lissée sur N mois,
+exceptionnelle), appliqués avec le reste ; à la validation, chacune reçoit un choix manuel, même
+laissée dans sa catégorie de repli, et n'est plus « à classer ». Les règles restent celles qu'on
+crée soi-même (« Toujours » dans la fiche, Réglages → Règles).
 
 Le **copilote** (le chat) répond à partir des données des douze derniers mois et peut, à la
 demande, proposer des modifications : sur des opérations (catégorie, ligne du budget, lissage,
