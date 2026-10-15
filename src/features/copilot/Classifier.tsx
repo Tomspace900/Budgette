@@ -1,5 +1,5 @@
 import { useAction, useMutation } from 'convex/react'
-import { CalendarDays, CalendarRange, Check, Sparkles } from 'lucide-react'
+import { CalendarClock, CalendarDays, CalendarRange, Check, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
@@ -210,7 +210,6 @@ export function Classifier({
     const name = s.label?.trim() || shownLabel(t)
     const about = s.description?.trim() || t.description
     const line = plannedPoste(plannedOf(s), settings)?.name
-    const placement = s.exceptional ? 'exceptionnelle' : s.smoothing ? `lissée sur ${s.smoothing} mois` : undefined
     const open = openId === s.transactionId
     return (
       <li key={s.transactionId} className="py-2.5">
@@ -227,8 +226,27 @@ export function Classifier({
             </p>
             <p className="truncate text-xs text-muted-foreground" title={s.reason || undefined}>
               <span className="num">{formatDay(t.date)}</span> · <Amount cents={t.amount} tone="auto" />
-              {line && <> · {line}</>}
-              {placement && <> · {placement}</>}
+              {/* Ligne prévue et place dans le budget, comme dans la liste des opérations. */}
+              {line && (
+                <>
+                  {' · '}
+                  <CalendarClock className="inline size-3 align-[-2px]" aria-label="Dépense prévue" /> {line}
+                </>
+              )}
+              {s.exceptional && (
+                <>
+                  {' · '}
+                  <span className="text-warn">Exceptionnelle</span>
+                </>
+              )}
+              {!s.exceptional && s.smoothing && (
+                <>
+                  {' · '}
+                  <span className="text-warn" aria-label={`Lissée sur ${s.smoothing} mois`}>
+                    <CalendarRange className="inline size-3 align-[-2px]" aria-hidden /> <span className="num">{s.smoothing}</span> mois
+                  </span>
+                </>
+              )}
               {s.reason && <> · {s.reason}</>}
             </p>
           </button>

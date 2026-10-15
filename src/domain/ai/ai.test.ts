@@ -130,6 +130,21 @@ describe('classification', () => {
     expect(parseClassification([{ ref: 'o0', category: 'outings', confiance: 'peut-être' }], candidates, TEST_SETTINGS, false)[0]).not.toHaveProperty('confidence')
   })
 
+  it('lit la place dans le budget proposée, pour une dépense seulement', () => {
+    const raw = [
+      { ref: 'o0', category: 'shopping', line: 'none', prise_en_compte: 'lissage', mois_lissage: 36 },
+      { ref: 'o1', category: 'travel', line: 'none', prise_en_compte: 'exceptionnelle' },
+      { ref: 'o2', category: 'shopping', line: 'none', prise_en_compte: 'lissage', mois_lissage: 120 },
+    ]
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).map((s) => [s.smoothing, s.exceptional])).toEqual([
+      [36, undefined],
+      [undefined, true],
+      [undefined, undefined],
+    ])
+    const income = [{ ref: 'o0', category: 'giftsIn', line: 'none', prise_en_compte: 'exceptionnelle' }]
+    expect(parseClassification(income, candidates, TEST_SETTINGS, false)[0]).not.toHaveProperty('exceptional')
+  })
+
   it('garde la justification quand Gemini ne tranche pas', () => {
     const raw = [{ ref: 'o0', category: 'none', line: 'none', reason: 'Libellé tronqué' }]
     expect(parseClassification(raw, candidates, TEST_SETTINGS, true)[0]).toEqual({

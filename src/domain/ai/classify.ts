@@ -33,7 +33,7 @@ export interface Suggestion {
   description?: string
   /** Fiabilité du classement selon Gemini : 3 sûr, 2 probable, 1 incertain, 0 laissée en place. */
   confidence?: 0 | 1 | 2 | 3
-  /** Choisis pendant la revue (jamais par Gemini) : lissage en mois, ou exceptionnelle. */
+  /** Place dans le budget d'une dépense, proposée par Gemini ou choisie pendant la revue : lissage en mois, ou exceptionnelle. */
   smoothing?: number
   exceptional?: boolean
   /** Ce qui empêche de trancher, quand Gemini laisse l'opération en place. */
@@ -51,6 +51,8 @@ interface RawItem {
   nom?: string
   description?: string
   confiance?: string
+  prise_en_compte?: string
+  mois_lissage?: number
   reason?: string
 }
 
@@ -66,9 +68,11 @@ export const CLASSIFY_SCHEMA = {
       nom: { type: 'STRING' },
       description: { type: 'STRING' },
       confiance: { type: 'STRING', enum: ['sûr', 'probable', 'incertain'] },
+      prise_en_compte: { type: 'STRING', enum: ['mois', 'lissage', 'exceptionnelle'] },
+      mois_lissage: { type: 'INTEGER' },
       reason: { type: 'STRING' },
     },
-    required: ['ref', 'category', 'line', 'nom', 'description', 'confiance'],
+    required: ['ref', 'category', 'line', 'nom', 'description', 'confiance', 'prise_en_compte'],
   },
 }
 
@@ -106,6 +110,7 @@ ${
 Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opération, renvoie "${NONE}". Ne devine pas.
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
 ${NAMING_RULES}
+"prise_en_compte" : place de la dépense dans le budget. "mois" par défaut, pour presque toutes les opérations. "lissage", avec "mois_lissage" (2 à 60), pour une dépense ponctuelle et importante qui sert bien au-delà du mois (ordinateur, téléphone, électroménager, meuble, vélo : sa durée d'usage), ou un paiement annuel ou trimestriel qui n'est pas rattaché à une ligne du budget (assurance, abonnement annuel : 12 ou 3). "exceptionnelle" pour une dépense vraiment rare, hors du train de vie, qui ne doit pas peser sur le budget (caution, frais de déménagement, acompte immobilier, gros frais médicaux), ou pour son remboursement. Toujours "mois" pour un revenu, de l'épargne, ou dans le doute.
 "confiance" : évalue uniquement la fiabilité du classement dans "category" :
 - "sûr" : l'historique ou les règles de l'utilisateur l'indiquent clairement, OU tu reconnais formellement l'enseigne et son activité est unique (McDonald's, Carrefour, Vélib', TotalEnergies, EDF).
 - "probable" : l'enseigne est connue mais multi-catégories (Amazon, Boulanger, Fnac), OU le commerce est inconnu mais son libellé contient un indice explicite confirmé par le MCC/la banque (ex. « Boulangerie Paul », « Brasserie du Port »).
@@ -275,7 +280,17 @@ export function parseClassification(
     const nature = target.categoryId === null ? 'expense' : natureOf(target.categoryId, settings)
     const poste = plannedPoste(item.line, settings)
     const plannedId = poste && POSTE_NATURE[poste.kind] === nature ? poste.id : undefined
-    return { transactionId: t.id, ...target, ...(plannedId ? { plannedId } : {}), ...naming, ...confidence, reason }
+    // La place dans le budget ne vaut que pour une dépense.
+    const months = Math.round(Number(item.mois_lissage))
+    const placement =
+      nature !== 'expense'
+        ? {}
+        : item.prise_en_compte === 'exceptionnelle'
+          ? { exceptional: true }
+          : item.prise_en_compte === 'lissage' && months >= 2 && months <= 60
+            ? { smoothing: months }
+            : {}
+    return { transactionId: t.id, ...target, ...(plannedId ? { plannedId } : {}), ...naming, ...confidence, ...placement, reason }
   })
 }
 
@@ -304,6 +319,8 @@ export function dropRareNewCategories(
           ...(s.label ? { label: s.label } : {}),
           ...(s.description ? { description: s.description } : {}),
           ...(s.confidence ? { confidence: s.confidence } : {}),
+          ...(s.smoothing ? { smoothing: s.smoothing } : {}),
+          ...(s.exceptional ? { exceptional: true } : {}),
           reason: s.reason,
         },
   )

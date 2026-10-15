@@ -166,6 +166,8 @@ export const classify = action({
         label: v.optional(v.string()),
         description: v.optional(v.string()),
         confidence: v.optional(v.union(v.literal(0), v.literal(1), v.literal(2), v.literal(3))),
+        smoothing: v.optional(v.number()),
+        exceptional: v.optional(v.boolean()),
         reason: v.string(),
       }),
     ),
