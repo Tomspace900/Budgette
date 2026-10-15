@@ -83,7 +83,7 @@ export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
 
 /** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
 export const NAMING_RULES = `"nom" : le libellé du relevé, à peine nettoyé : retire le bruit bancaire (CB, PRLV, VIR, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo », « PAYPAL *STEAMGAMES » → « PayPal Steamgames ».
-"description" : si c'est pertinent et que le nom ne se suffit pas à lui-même, ce que c'est le plus probablement, ou une précision utile, en quelques mots. Sinon vide.`
+"description" : seulement quand le nom ne dit pas clairement ce que c'est (sigle, commerce ou lieu inconnu, organisme dont on ne devine pas l'objet) : ce que c'est le plus probablement d'après tous les indices, en deux à quatre mots, même si tu n'en es pas sûr. Vide quand le nom suffit : enseigne ou service connus, nom qui dit déjà ce que c'est (« McDonald's », « Intérêts », « Grizzly Pub », « Pizza Capri », « Carrefour Market »).`
 
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {
@@ -101,7 +101,7 @@ ${
 Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opération, renvoie "${NONE}". Ne devine pas.
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
 ${NAMING_RULES}
-"confiance" : "sûr" si tu reconnais le commerce sans ambiguïté ou si son historique le dit ; "probable" si les indices concordent sans que tu le reconnaisses ; "incertain" si tu choisis faute de mieux.
+"confiance" : porte sur la catégorie et la description ensemble. "sûr" : tu connais ce commerce ou ce tiers et ce qu'il vend, ou son historique le dit ; "probable" : tu ne le connais pas, mais les indices (catégorie de la banque, code marchand, montant) concordent ; "incertain" : tu ne sais pas vraiment ce que c'est et tu as choisi au mieux.
 "reason" : seulement si tu réponds "${NONE}" : ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
 }
 
