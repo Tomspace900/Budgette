@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeMonth } from './budget'
+import { formatPeriod } from './budgetMonth'
 import {
   budgetPeriods,
   budgetStart,
@@ -9,7 +10,8 @@ import {
   type Settings,
   targetsFor,
   trackingStart,
-  withCopiedBudget,
+  withMovedBudget,
+  withNewBudget,
   withoutBudget,
 } from './settings'
 import type { Transaction } from './types'
@@ -350,19 +352,34 @@ describe('budgets datés', () => {
     expect(computeMonth(march, '2026-08', dated, new Set()).isTransition).toBe(true)
   })
 
-  it('une copie dure jusqu’au budget suivant, sans fin après le dernier', () => {
-    expect(shape(withCopiedBudget(history, '2026-10', '2026-08'))).toEqual([
-      { from: '2026-08', to: '2026-08' },
-      { from: '2026-09', to: '2026-09' },
-      { from: '2026-10', to: undefined },
-    ])
-    expect(shape(withCopiedBudget(history, '2026-09', '2026-12'))).toEqual([
+  it('un nouveau budget reprend celui qu’il coupe, ou le suivant, et dure jusqu’au budget suivant', () => {
+    const december = withNewBudget(history, '2026-12')
+    expect(shape(december)).toEqual([
       { from: '2026-09', to: '2026-09' },
       { from: '2026-10', to: '2026-11' },
       { from: '2026-12', to: undefined },
     ])
-    // Copiée sur le premier mois d'un budget, elle le remplace.
-    expect(withCopiedBudget(history, '2026-10', '2026-09').find((h) => h.from === '2026-09')?.targets).toBe(october)
+    expect(december.find((h) => h.from === '2026-12')?.targets).toBe(october)
+    const august = withNewBudget(history, '2026-08')
+    expect(shape(august)[0]).toEqual({ from: '2026-08', to: '2026-08' })
+    expect(august.find((h) => h.from === '2026-08')?.targets).toBe(filled)
+    // Un mois où un budget commence déjà ne change rien.
+    expect(withNewBudget(history, '2026-09')).toBe(history)
+  })
+
+  it('un budget déplacé garde ses montants ; ses voisins s’ajustent', () => {
+    expect(shape(withMovedBudget(history, '2026-10', '2026-12'))).toEqual([{ from: '2026-09', to: '2026-11' }, { from: '2026-12', to: undefined }])
+    const earlier = withMovedBudget(history, '2026-09', '2026-06')
+    expect(shape(earlier)).toEqual([{ from: '2026-06', to: '2026-09' }, { from: '2026-10', to: undefined }])
+    expect(earlier.find((h) => h.from === '2026-06')?.targets).toBe(filled)
+    expect(withMovedBudget(history, '2026-09', '2026-10')).toBe(history)
+  })
+
+  it('se lit par sa période, en entier ou en abrégé', () => {
+    expect(formatPeriod('2026-10')).toBe('Depuis octobre 2026')
+    expect(formatPeriod('2026-09', '2026-09')).toBe('Septembre 2026')
+    expect(formatPeriod('2026-01', '2026-09', true)).toBe('Janv. → sept. 2026')
+    expect(formatPeriod('2026-11', '2027-02')).toBe('Novembre 2026 → février 2027')
   })
 
   it('un budget supprimé rend ses mois au budget d’avant, ou à aucun', () => {

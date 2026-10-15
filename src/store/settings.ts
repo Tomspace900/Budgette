@@ -20,7 +20,8 @@ import {
   type Targets,
   targetsFor,
   withAccountRules,
-  withCopiedBudget,
+  withMovedBudget,
+  withNewBudget,
   withoutBudget,
 } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
@@ -77,8 +78,10 @@ interface SettingsState extends Settings {
   /** Ses comptes rejoignent le premier objectif de leur type ; ses cibles restent dans l'historique. */
   removeGoal: (id: string) => void
   setLivretFloor: (amount: number) => void
-  /** Copie le budget qui commence en `source` à partir de `from`, jusqu'au budget suivant. */
-  copyBudget: (source: string, from: string) => void
+  /** Ajoute un budget à partir de `from`, aux montants de celui qu'il coupe (`withNewBudget`). */
+  addBudget: (from: string) => void
+  /** Fait commencer en `to` le budget qui commençait en `from`. */
+  moveBudget: (from: string, to: string) => void
   /** Supprime le budget qui commence en `from` : ses mois reviennent au budget d'avant. */
   removeBudget: (from: string) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
@@ -259,7 +262,8 @@ export const useSettings = create<SettingsState>()((set) => ({
         }))
       },
       setLivretFloor: (livretFloor) => set({ livretFloor }),
-      copyBudget: (source, from) => set(({ targetHistory }) => ({ targetHistory: withCopiedBudget(targetHistory, source, from) })),
+      addBudget: (from) => set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from) })),
+      moveBudget: (from, to) => set(({ targetHistory }) => ({ targetHistory: withMovedBudget(targetHistory, from, to) })),
       removeBudget: (from) => set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) })),
       addAccounts: (added) =>
         set(({ accounts = [] }) => ({

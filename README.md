@@ -87,10 +87,11 @@ comme celles qu'on crée.
 Le budget (Réglages → Budget) est fait de **lignes** : chacune un nom, une périodicité pour une
 dépense prévue, et une cible mensuelle. Les cibles forment des **budgets** qui se suivent sans
 trou ni chevauchement, chacun de son premier mois jusqu'au mois d'avant le suivant (le dernier,
-sans fin). L'onglet ouvre le budget en cours ; le volet « Budgets » les montre sur une frise, en
-ouvre un autre, le copie à partir d'un mois (la copie dure jusqu'au budget suivant et remplace
-celui qui commençait ce mois-là) ou le supprime (ses mois reviennent au budget d'avant). Une cible
-modifiée vaut pour tout le budget affiché. Avant le premier budget, aucune cible : c'est le
+sans fin). L'onglet ouvre le budget en cours ; le volet « Budgets » les liste du plus récent au plus
+ancien, en ouvre un autre, change son mois de départ (budget en cours compris ; ses voisins
+s'ajustent), le supprime (ses mois reviennent au budget d'avant ; pas le budget en cours) ou en
+ajoute un à partir d'un mois, aux montants du budget qu'il coupe (sinon du suivant), jusqu'au
+budget suivant. Une cible modifiée vaut pour tout le budget affiché. Avant le premier budget, aucune cible : c'est le
 budget à zéro d'une base vierge.
 Une opération rejoint une ligne de deux façons seulement :
 

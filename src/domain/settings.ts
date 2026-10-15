@@ -477,13 +477,28 @@ export function trackingStart(settings: Pick<Settings, 'targetHistory'>): string
 type History = Settings['targetHistory']
 
 /**
- * Copie d'un budget à partir d'un mois : elle dure jusqu'au budget suivant, et remplace celui qui
- * commençait ce mois-là.
+ * Budget dont un nouveau, commencé en `month`, reprend les montants : celui qu'il coupe, sinon le
+ * premier qui le suit.
  */
-export function withCopiedBudget(history: History, source: string, from: string): History {
-  const targets = history.find((h) => h.from === source)?.targets
-  if (!targets) return history
-  return [...history.filter((h) => h.from !== from), { from, targets }].sort((a, b) => a.from.localeCompare(b.from))
+export function budgetToCopy(settings: Pick<Settings, 'targetHistory'>, month: string): BudgetPeriod | undefined {
+  const periods = budgetPeriods(settings)
+  return periodAt(periods, month) ?? periods.find((p) => p.from > month)
+}
+
+/** Nouveau budget à partir d'un mois, aux montants de `budgetToCopy` ; il dure jusqu'au budget suivant. */
+export function withNewBudget(history: History, from: string): History {
+  const source = budgetToCopy({ targetHistory: history }, from)
+  if (!source || history.some((h) => h.from === from)) return history
+  return [...history, { from, targets: source.targets }].sort((a, b) => a.from.localeCompare(b.from))
+}
+
+/** Budget qui commence désormais en `to` : ses voisins s'ajustent, sans trou. */
+export function withMovedBudget(history: History, from: string, to: string): History {
+  const moved = history.find((h) => h.from === from)
+  if (!moved || history.some((h) => h.from === to)) return history
+  return [...history.filter((h) => h !== moved), { from: to, targets: moved.targets }].sort((a, b) =>
+    a.from.localeCompare(b.from),
+  )
 }
 
 /** Budget supprimé : ses mois reviennent au budget d'avant (ou à aucun). */
