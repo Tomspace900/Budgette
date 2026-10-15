@@ -1,9 +1,10 @@
 import { ChevronDown, CircleAlert, FileUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { AccountIcon } from '@/components/AccountIcon'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_DOT, BANK_NAME, knownAccounts } from '@/domain/accounts'
+import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME, knownAccounts } from '@/domain/accounts'
 import { goalOf, goalsOf } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
@@ -87,9 +88,9 @@ function AccountRow({ account, transactions, imports }: { account: Account; tran
   const shown = expanded ? imports : imports.slice(0, FOLDED)
 
   return (
-    // Une colonne pour la pastille de la banque, une pour le contenu : tout s'aligne sur le nom.
-    <div className="grid grid-cols-[0.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-3 py-3 text-sm">
-      <span className={cn('size-2 self-center rounded-full', BANK_DOT[account.bank])} aria-hidden />
+    // Une colonne pour l'icône du compte, une pour le contenu : tout s'aligne sur le nom.
+    <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3 gap-y-2 px-3 py-3 text-sm">
+      <AccountIcon account={account} className="size-4 self-center" />
       <div className="flex items-center gap-2">
         <input
           aria-label={`Nom du compte ${account.name}`}

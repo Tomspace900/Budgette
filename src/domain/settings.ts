@@ -424,6 +424,30 @@ export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: str
   return (history.findLast((h) => h.from <= month) ?? history[0]).targets
 }
 
+/** Premier mois de la version des cibles en vigueur pour un mois. */
+export function versionFor(settings: Pick<Settings, 'targetHistory'>, month: string): string {
+  const history = settings.targetHistory
+  return (history.findLast((h) => h.from <= month) ?? history[0]).from
+}
+
+/** Toutes les cibles à zéro : une version qui ne fixe rien (celle d'une base vierge). */
+function isEmptyTargets(targets: Targets): boolean {
+  const values = Object.values(targets).flatMap((v) => (typeof v === 'number' ? [v] : Object.values(v ?? {})))
+  return values.every((v) => v === 0)
+}
+
+/**
+ * Versions des cibles qu'un mois peut reprendre : celles qui fixent au moins un montant, de la
+ * plus récente à la plus ancienne, sauf celle déjà en vigueur ce mois-là.
+ */
+export function versionsToCopy(settings: Pick<Settings, 'targetHistory'>, month: string): string[] {
+  const current = versionFor(settings, month)
+  return settings.targetHistory
+    .filter((h) => h.from !== current && !isEmptyTargets(h.targets))
+    .map((h) => h.from)
+    .reverse()
+}
+
 /** Total prévu du budget quotidien : la somme des enveloppes. */
 export function envelopesTarget(settings: Pick<Settings, 'envelopes'>, targets: Targets): number {
   return envelopesOf(settings).reduce((s, e) => s + envelopeTarget(e.id, targets), 0)

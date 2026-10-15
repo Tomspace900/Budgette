@@ -1,5 +1,6 @@
 import { ArrowLeftRight, Flag, Landmark, Search, Sparkles, Tag } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AccountIcon } from '@/components/AccountIcon'
 import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Picker } from '@/components/Picker'
@@ -174,7 +175,7 @@ export function TransactionsView({
           className={cn('flex-none', account !== 'all' && 'border-foreground/20 bg-secondary')}
           options={[
             { value: 'all', label: 'Tous les comptes', icon: accountIcon },
-            ...accounts.map((a) => ({ value: a.id, label: a.name, icon: accountIcon })),
+            ...accounts.map((a) => ({ value: a.id, label: a.name, icon: <AccountIcon account={a} /> })),
           ]}
         />
         <CategoryPicker

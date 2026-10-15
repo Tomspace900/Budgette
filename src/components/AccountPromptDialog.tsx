@@ -1,5 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { useState } from 'react'
+import { AccountIcon } from '@/components/AccountIcon'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
@@ -91,7 +92,10 @@ function Form({ proposals, known, fileName }: { proposals: AccountProposal[]; kn
                 label="Compte"
                 value={d.target}
                 onChange={(target) => update(i, { target })}
-                options={[{ value: NEW, label: 'Nouveau compte' }, ...sameBank.map((a) => ({ value: a.id, label: a.name }))]}
+                options={[
+                  { value: NEW, label: 'Nouveau compte' },
+                  ...sameBank.map((a) => ({ value: a.id, label: a.name, icon: <AccountIcon account={a} /> })),
+                ]}
                 className="w-full"
               />
               {d.target === NEW && (
@@ -106,7 +110,7 @@ function Form({ proposals, known, fileName }: { proposals: AccountProposal[]; kn
                     label="Type du compte"
                     value={d.type}
                     onChange={(type) => update(i, { type: type as AccountType })}
-                    options={TYPES}
+                    options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank: account.bank }} /> }))}
                     className="shrink-0"
                   />
                 </div>

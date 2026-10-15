@@ -33,6 +33,13 @@ export const BANK_DOT: Record<Bank, string> = {
   caisseepargne: 'bg-caisse-epargne',
 }
 
+/** Même couleur, pour l'icône d'un compte. */
+export const BANK_TEXT: Record<Bank, string> = {
+  boursobank: 'text-bourso',
+  traderepublic: 'text-foreground',
+  caisseepargne: 'text-caisse-epargne',
+}
+
 export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {
   current: 'Compte courant',
   savings: 'Épargne',

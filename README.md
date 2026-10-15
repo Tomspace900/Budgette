@@ -85,8 +85,10 @@ et gardent leur nature ; toutes les autres, Salaire compris, se suppriment et ch
 comme celles qu'on crée.
 
 Le budget (Réglages → Budget) est fait de **lignes** : chacune un nom, une périodicité pour une
-dépense prévue, et une cible mensuelle datée. Rien ne s'y règle d'autre. Une opération rejoint
-une ligne de deux façons seulement :
+dépense prévue, et une cible mensuelle datée. S'y règle aussi le mois de départ (voir « Cumulée »
+plus bas). Une cible modifiée vaut à partir du mois choisi, jusqu'à la version datée suivante ; un
+mois peut aussi reprendre d'un coup toutes les cibles d'une autre version datée, puis s'éditer.
+Une opération rejoint une ligne de deux façons seulement :
 
 | Ligne | Combien | Une opération y va par |
 | --- | --- | --- |
@@ -268,8 +270,9 @@ choisi ; l'effet sur la marge et les placements s'affiche sous la soustraction.
   regonfle pas la marge, la dépense se voit dans le budget quotidien.
 - L'Aperçu montre la marge réelle **à ce jour**, sans rien anticiper, face à la marge cible
   (« Prévue au budget »).
-- **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`), plus celle
-  du mois affiché, à ce jour. Avant ce mois, les mois sont du rodage.
+- **Cumulée** : la marge des mois clos depuis le premier mois suivi (`startMonth`, le mois de
+  départ de Réglages → Budget), plus celle du mois affiché, à ce jour. Avant ce mois, les mois
+  sont du rodage.
 
 ### Aperçu
 
