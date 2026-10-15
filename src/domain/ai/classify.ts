@@ -89,9 +89,10 @@ export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
 export const NAMING_RULES = `"nom" : le libellé du relevé, nettoyé : retire le bruit bancaire (CB, PRLV, VIR, préfixes d'intermédiaires, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB LECLERC 12/09 » → « Leclerc », « SumUp *KMX REPUBLIQ » → « SumUp Kmx République », « PAYPAL *SPOTIFY » → « PayPal Spotify ».
 
 "description" : uniquement quand "nom" ne suffit pas à savoir immédiatement ce que c'est. Laisse impérativement vide "" pour les grandes enseignes nationales/internationales connues de tous (Burger King, Leroy Merlin, Leclerc, Fnac, Décathlon, Spotify, Esso…) ET quand le nom contient déjà explicitement l'activité (« Boulangerie L'Épi », « Le Café de la Gare », « Cinéma Le Rex », « Pharmacie Centrale », « Sushi Shop »). Laisse aussi vide "" si category vaut "none".
-En revanche, renseigne toujours une description (2 à 4 mots) dans ces 2 cas :
-1. Commerce local, lieu indépendant, sigle ou raison sociale dont le nom ne dit pas l'activité (ex. « Chez Barnabé », « L'Alchimiste », « SARL Les Deux Frères », « KMX République ») : identifie ce lieu grâce à tes connaissances (aide-toi de la ville présente dans "brut") ou déduis sa nature précise via le MCC et le montant (« Bar à cocktails », « Restaurant brasserie », « Coffee shop », « Salle d'escalade », « Tabac presse », « Médecin généraliste »). Ne recopie jamais l'intitulé générique de la catégorie.
-2. Organisme, banque, réseau de transport, administration ou service technique (ex. « Tisséo », « Crédit Mutuel », « Vinci », « AWS », « DGFIP », « Amundi ») : déduis du libellé brut et du montant l'objet précis de l'opération (« Abonnement transport mensuel », « Mensualité crédit », « Péage autoroute », « Serveur cloud », « Impôt sur le revenu », « Versement PEA »).`
+En revanche, renseigne une description (2 à 4 mots) dans ces 2 cas, seulement si tu identifies formellement le lieu ou l'objet :
+1. Commerce local, lieu indépendant, sigle ou raison sociale dont le nom ne dit pas l'activité (ex. « Chez Barnabé », « L'Alchimiste », « SARL Les Deux Frères », « KMX République ») : identifie ce lieu grâce à tes connaissances (aide-toi de la ville présente dans "brut") ; ne déduis jamais sa nature du seul MCC ou de la seule catégorie de la banque (« Bar à cocktails », « Restaurant brasserie », « Coffee shop », « Salle d'escalade », « Tabac presse », « Médecin généraliste »). Ne recopie jamais l'intitulé générique de la catégorie.
+2. Organisme, banque, réseau de transport, administration ou service technique (ex. « Tisséo », « Crédit Mutuel », « Vinci », « AWS », « DGFIP », « Amundi ») : déduis du libellé brut et du montant l'objet précis de l'opération (« Abonnement transport mensuel », « Mensualité crédit », « Péage autoroute », « Serveur cloud », « Impôt sur le revenu », « Versement PEA »).
+Dans le doute, laisse vide "" : une description manquante coûte bien moins qu'une fausse. Rien d'évident non plus : si un lecteur français comprend le nom seul, laisse vide.`
 
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {
@@ -257,11 +258,13 @@ export function parseClassification(
     if (!item) return { transactionId: t.id, categoryId: current, confidence: 0, reason: NO_ANSWER }
     const reason = String(item.reason ?? '').trim()
     // Le libellé et la description valent même quand la catégorie reste en place.
-    const naming = readNaming(item, t)
     const level = CONFIDENCE[item.confiance ?? '']
+    // Une description sur un classement incertain est le plus souvent fausse : elle est écartée.
+    const naming = readNaming(level === 1 ? { ...item, description: '' } : item, t)
     const confidence = level ? { confidence: level } : {}
     // Une opération laissée en place n'a pas été classée : confiance nulle.
-    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, ...naming, confidence: 0, reason })
+    const { description: _unsure, ...nameOnly } = naming
+    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, ...nameOnly, confidence: 0, reason })
 
     let target: { categoryId: string } | { categoryId: null; newCategory: string }
     if (item.category === NEW) {

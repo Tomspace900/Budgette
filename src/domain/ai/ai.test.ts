@@ -130,6 +130,15 @@ describe('classification', () => {
     expect(parseClassification([{ ref: 'o0', category: 'outings', confiance: 'peut-être' }], candidates, TEST_SETTINGS, false)[0]).not.toHaveProperty('confidence')
   })
 
+  it('écarte la description d’un classement incertain ou laissé en place', () => {
+    const raw = [
+      { ref: 'o0', category: 'outings', line: 'none', nom: 'Café Dupont', description: 'bar à cocktails', confiance: 'incertain', reason: 'Classé via MCC seul' },
+      { ref: 'o1', category: 'outings', line: 'none', description: 'bar à vins', confiance: 'probable' },
+      { ref: 'o2', category: 'none', line: 'none', description: 'supermarché', confiance: 'incertain', reason: 'Commerce inconnu' },
+    ]
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).map((s) => s.description)).toEqual([undefined, 'bar à vins', undefined])
+  })
+
   it('lit la place dans le budget proposée, pour une dépense seulement', () => {
     const raw = [
       { ref: 'o0', category: 'shopping', line: 'none', prise_en_compte: 'lissage', mois_lissage: 36 },

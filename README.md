@@ -194,23 +194,24 @@ SumUp *JOLO MM4UFTGX » → « SumUp Jolo »), et une description de deux à qua
 quand le nom ne suffit pas : vide pour une grande enseigne ou un nom qui dit déjà l'activité ;
 toujours pour un commerce local, un sigle ou une raison sociale (« Bar à cocktails », « Tabac
 presse ») et pour un organisme, une banque ou un service technique, dont elle dit l'objet («
-Mensualité crédit », « Péage autoroute »), enregistrés à la validation sans remplacer ceux posés
-à la main. Il ne crée aucune règle : sa mémoire est l'historique, la façon dont les opérations
-au même libellé ont déjà été classées (par une règle ou à la main), qu'il voit pour chaque
-opération, avec les règles de l'utilisateur en exemple. La revue liste toutes les opérations,
-les plus récentes d'abord, chacune avec la confiance de Gemini en trois barres (sur la seule
-catégorie ; sûr : historique ou règles concordants, ou enseigne reconnue à l'activité unique ;
-probable : enseigne connue mais multi-catégories, ou nom qui porte un indice confirmé par la
-banque ; incertain : commerce inconnu classé sur la seule foi du code marchand ou de la banque ;
-aucune barre : laissée en place) et, pour une opération incertaine, la raison du doute en
-quelques mots (« Classé via MCC seul »), avec pour catégories celles du sens de l'opération (un
-débit en dépense ou épargne, un crédit en revenu ou épargne, en dépense seulement comme
-remboursement) ; changer la catégorie garde le libellé et la description proposés, et une
-opération s'ouvre pour modifier son libellé, sa description, sa ligne du budget et sa prise en
-compte (dans le mois, lissée sur N mois, exceptionnelle), appliqués avec le reste ; à la
-validation, chacune reçoit un choix manuel, même laissée dans sa catégorie de repli, et n'est
-plus « à classer ». Les règles restent celles qu'on crée soi-même (« Toujours » dans la fiche,
-Réglages → Règles).
+Mensualité crédit », « Péage autoroute »), seulement si le lieu ou l'objet est formellement
+identifié, jamais déduite du seul code marchand, et toujours écartée par l'application quand le
+classement est incertain, enregistrés à la validation sans remplacer ceux posés à la main. Il ne
+crée aucune règle : sa mémoire est l'historique, la façon dont les opérations au même libellé
+ont déjà été classées (par une règle ou à la main), qu'il voit pour chaque opération, avec les
+règles de l'utilisateur en exemple. La revue liste toutes les opérations, les plus récentes
+d'abord, chacune avec la confiance de Gemini en trois barres (sur la seule catégorie ; sûr :
+historique ou règles concordants, ou enseigne reconnue à l'activité unique ; probable : enseigne
+connue mais multi-catégories, ou nom qui porte un indice confirmé par la banque ; incertain :
+commerce inconnu classé sur la seule foi du code marchand ou de la banque ; aucune barre :
+laissée en place) et, pour une opération incertaine, la raison du doute en quelques mots («
+Classé via MCC seul »), avec pour catégories celles du sens de l'opération (un débit en dépense
+ou épargne, un crédit en revenu ou épargne, en dépense seulement comme remboursement) ; changer
+la catégorie garde le libellé et la description proposés, et une opération s'ouvre pour modifier
+son libellé, sa description, sa ligne du budget et sa prise en compte (dans le mois, lissée sur
+N mois, exceptionnelle), appliqués avec le reste ; à la validation, chacune reçoit un choix
+manuel, même laissée dans sa catégorie de repli, et n'est plus « à classer ». Les règles restent
+celles qu'on crée soi-même (« Toujours » dans la fiche, Réglages → Règles).
 
 Le **copilote** (le chat) répond à partir des données des douze derniers mois et peut, à la
 demande, proposer des modifications : sur des opérations (catégorie, ligne du budget, lissage,
