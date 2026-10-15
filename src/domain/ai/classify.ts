@@ -83,7 +83,7 @@ export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
 
 /** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
 export const NAMING_RULES = `"nom" : le libellé du relevé, à peine nettoyé : retire le bruit bancaire (CB, PRLV, VIR, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo », « PAYPAL *STEAMGAMES » → « PayPal Steamgames ».
-"description" : deux ou trois mots, seulement quand le nom ne suffit pas à comprendre d'un coup d'œil : un sigle ou un nom obscur (« TBM » → « bus et tram de Bordeaux »), ou ce qui a été payé à un organisme (« Île-de-France Mobilités » à 90 € → « passe Navigo », « APRR » → « péage », « TotalEnergies » → « carburant »). Vide pour une enseigne ou un service connus (McDonald's, Ikea, Dott, Vélib), un nom qui dit déjà ce que c'est (« Pizza Capri », « Grizzly Pub ») ou un tiers inconnu : ne devine pas.`
+"description" : si c'est pertinent et que le nom ne se suffit pas à lui-même, ce que c'est le plus probablement, ou une précision utile, en quelques mots. Sinon vide.`
 
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {
