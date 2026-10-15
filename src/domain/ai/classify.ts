@@ -86,13 +86,12 @@ const CONFIDENCE: Record<string, 1 | 2 | 3 | undefined> = { sûr: 3, probable: 2
 export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
 
 /** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
-export const NAMING_RULES = `"nom" : le libellé du relevé, nettoyé : retire le bruit bancaire (CB, PRLV, VIR, PLUXEE*, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo ».
+export const NAMING_RULES = `"nom" : le libellé du relevé, nettoyé : retire le bruit bancaire (CB, PRLV, VIR, préfixes d'intermédiaires, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB LECLERC 12/09 » → « Leclerc », « SumUp *KMX REPUBLIQ » → « SumUp Kmx République », « PAYPAL *SPOTIFY » → « PayPal Spotify ».
 
-"description" : précise en 2 à 4 mots la nature concrète de la dépense ou le type précis de commerce, pour apporter un détail plus fin que la catégorie générale (ex. pour Transports : « Location de trottinette », « Péage autoroute », « Carburant », « Transports en commun » ; pour Abonnements : « Abonnement IA », « Hébergement cloud », « Télécom » ; pour Restos : « Boulangerie », « Fast-food », « Café », « Ramen » ; pour Banque/Investissement : « Prêt étudiant », « Achat ETF »).
-Laisse vide "" dans 3 cas :
-1. Le nom contient déjà explicitement ce mot (« Pizza Capri », « Grizzly Pub », « La Crêperie de Josselin », « Ticketing Ciné », « Carrefour Market »).
-2. Tu ne connais pas la spécialité exacte du commerce et tu ne pourrais écrire qu'un terme générique qui répète la catégorie (« Restaurant », « Bar restaurant », « Restauration rapide », « Loisir culture », « Activités sportives », « Shopping », « Supermarché » sont strictement interdits : laisse "" à la place).
-3. category vaut "none" (c'est "reason" qui prend le relais).`
+"description" : uniquement quand "nom" ne suffit pas à savoir immédiatement ce que c'est. Laisse impérativement vide "" pour les grandes enseignes nationales/internationales connues de tous (Burger King, Leroy Merlin, Leclerc, Fnac, Décathlon, Spotify, Esso…) ET quand le nom contient déjà explicitement l'activité (« Boulangerie L'Épi », « Le Café de la Gare », « Cinéma Le Rex », « Pharmacie Centrale », « Sushi Shop »). Laisse aussi vide "" si category vaut "none".
+En revanche, renseigne toujours une description (2 à 4 mots) dans ces 2 cas :
+1. Commerce local, lieu indépendant, sigle ou raison sociale dont le nom ne dit pas l'activité (ex. « Chez Barnabé », « L'Alchimiste », « SARL Les Deux Frères », « KMX République ») : identifie ce lieu grâce à tes connaissances (aide-toi de la ville présente dans "brut") ou déduis sa nature précise via le MCC et le montant (« Bar à cocktails », « Restaurant brasserie », « Coffee shop », « Salle d'escalade », « Tabac presse », « Médecin généraliste »). Ne recopie jamais l'intitulé générique de la catégorie.
+2. Organisme, banque, réseau de transport, administration ou service technique (ex. « Tisséo », « Crédit Mutuel », « Vinci », « AWS », « DGFIP », « Amundi ») : déduis du libellé brut et du montant l'objet précis de l'opération (« Abonnement transport mensuel », « Mensualité crédit », « Péage autoroute », « Serveur cloud », « Impôt sur le revenu », « Versement PEA »).`
 
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {
@@ -111,12 +110,12 @@ Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opérati
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
 ${NAMING_RULES}
 "prise_en_compte" : place de la dépense dans le budget. "mois" par défaut, pour presque toutes les opérations. "lissage", avec "mois_lissage" (2 à 60), pour une dépense ponctuelle et importante qui sert bien au-delà du mois (ordinateur, téléphone, électroménager, meuble, vélo : sa durée d'usage), ou un paiement annuel ou trimestriel qui n'est pas rattaché à une ligne du budget (assurance, abonnement annuel : 12 ou 3). "exceptionnelle" pour une dépense vraiment rare, hors du train de vie, qui ne doit pas peser sur le budget (caution, frais de déménagement, acompte immobilier, gros frais médicaux), ou pour son remboursement. Toujours "mois" pour un revenu, de l'épargne, ou dans le doute.
-"confiance" : évalue uniquement la fiabilité du classement dans "category" :
-- "sûr" : l'historique ou les règles de l'utilisateur l'indiquent clairement, OU tu reconnais formellement l'enseigne et son activité est unique (McDonald's, Carrefour, Vélib', TotalEnergies, EDF).
-- "probable" : l'enseigne est connue mais multi-catégories (Amazon, Boulanger, Fnac), OU le commerce est inconnu mais son libellé contient un indice explicite confirmé par le MCC/la banque (ex. « Boulangerie Paul », « Brasserie du Port »).
-- "incertain" : le commerce ou le tiers est inconnu et son nom n'indique pas son activité (ex. « Jean Village 88 », « SLLM Debatims », « SumUp Jolo », « BNSB » sans historique fort) : tu as classé uniquement sur la foi du MCC ou de la catégorie bancaire (qui peuvent être trompeurs, ex. terminal SumUp ou tabac-presse). Toujours "incertain" si category vaut "none".
+"confiance" : évalue la fiabilité du classement dans "category" :
+- "sûr" : l'historique ou les règles de l'utilisateur l'indiquent clairement, OU tu reconnais formellement l'enseigne/le lieu et son activité est unique (Burger King, Leclerc, SNCF, Spotify, EDF).
+- "probable" : l'enseigne est connue mais multi-catégories (Amazon, Fnac, Auchan), OU le commerce est inconnu mais son libellé contient un indice explicite confirmé par le MCC/la banque (ex. « Brasserie du Port », « Garage Martin »).
+- "incertain" : le commerce ou le tiers est inconnu et son nom n'indique pas son activité (ex. « SARL Les Deux Frères », « SumUp Kmx », « Asso ASLC » sans historique) : tu as classé uniquement sur la foi du MCC ou de la catégorie bancaire. Toujours "incertain" si category vaut "none".
 
-"reason" : uniquement si category vaut "none" (sinon chaîne vide "") : explique très brièvement en 2 à 3 mots pourquoi c'est inclassable (« Virement sans motif », « Tiers inconnu », « Libellé opaque »).`
+"reason" : uniquement si confiance vaut "incertain" (y compris quand category vaut "none"), sinon chaîne vide "". Explique en 2 à 5 mots d'où vient le doute ou pourquoi c'est inclassable (« Classé via MCC seul », « Commerce inconnu », « Terminal de paiement tiers », « Virement sans motif », « Libellé tronqué »).`
 }
 
 /**
