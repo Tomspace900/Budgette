@@ -31,6 +31,8 @@ export interface Suggestion {
   label?: string
   /** Ce qu'est l'opération, en quelques mots. */
   description?: string
+  /** Fiabilité du classement selon Gemini : 3 sûr, 2 probable, 1 incertain. */
+  confidence?: 1 | 2 | 3
   /** Choisis pendant la revue (jamais par Gemini) : lissage en mois, ou exceptionnelle. */
   smoothing?: number
   exceptional?: boolean
@@ -48,6 +50,7 @@ interface RawItem {
   newCategory?: string
   nom?: string
   description?: string
+  confiance?: string
   reason?: string
 }
 
@@ -62,21 +65,25 @@ export const CLASSIFY_SCHEMA = {
       newCategory: { type: 'STRING' },
       nom: { type: 'STRING' },
       description: { type: 'STRING' },
+      confiance: { type: 'STRING', enum: ['sûr', 'probable', 'incertain'] },
       reason: { type: 'STRING' },
     },
-    required: ['ref', 'category', 'line', 'nom', 'description'],
+    required: ['ref', 'category', 'line', 'nom', 'description', 'confiance'],
   },
 }
 
 const NONE = 'none'
 const NEW = 'new'
 
+/** Niveaux de confiance que Gemini peut donner, du plus sûr au moins sûr. */
+const CONFIDENCE: Record<string, 1 | 2 | 3 | undefined> = { sûr: 3, probable: 2, incertain: 1 }
+
 /** Raison d'un avis pour une opération que Gemini a oubliée : elle lui est redemandée une fois. */
 export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
 
 /** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
-export const NAMING_RULES = `"nom" : le libellé du relevé, à peine retouché. Garde ses mots et leur ordre, et nettoie seulement : retire le bruit bancaire (CB, PRLV SEPA, VIR, numéros de carte ou de terminal, références, dates, heures), sépare les mots collés, complète un mot tronqué quand c'est évident, mets les majuscules usuelles. N'ajoute pas de type devant et ne remplace pas le nom par un autre. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo », « PAYPAL *STEAMGAMES » → « PayPal Steamgames », « LE BRIXTON » → « Le Brixton », « PRLV SEPA ASSURANCE EXEMPLE FACT 0326 » → « Assurance Exemple », « VIR INST M MARTIN LEA » → « M. Martin Léa ». Reprends le libellé tel quel s'il est déjà propre.
-"description" : rare, vide par défaut ; la plupart des opérations n'en ont pas. Elle dit ce qui a été acheté ou payé, seulement quand le nom ne le dit pas et que tu le sais avec certitude, d'après le nom, le montant ou le motif : Île-de-France Mobilités à 90 € → « passe Navigo », APRR → « péage », un virement au motif « loyer octobre » → « loyer ». Jamais pour expliquer un service que son nom suffit à reconnaître (Vélib Métropole, Dott, Uber, Netflix, McDonald's, Ikea, Carrefour Market), jamais quand le nom dit déjà ce que c'est (« Café des Arts », « Boulangerie Paul », « Hôtel Londres »), jamais pour un virement dont tu ne sais rien, jamais devinée. Deux ou trois mots, sans répéter le nom.`
+export const NAMING_RULES = `"nom" : le libellé du relevé, à peine nettoyé : retire le bruit bancaire (CB, PRLV, VIR, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo », « PAYPAL *STEAMGAMES » → « PayPal Steamgames ».
+"description" : deux ou trois mots, seulement quand le nom ne suffit pas à comprendre d'un coup d'œil : un sigle ou un nom obscur (« TBM » → « bus et tram de Bordeaux »), ou ce qui a été payé à un organisme (« Île-de-France Mobilités » à 90 € → « passe Navigo », « APRR » → « péage », « TotalEnergies » → « carburant »). Vide pour une enseigne ou un service connus (McDonald's, Ikea, Dott, Vélib), un nom qui dit déjà ce que c'est (« Pizza Capri », « Grizzly Pub ») ou un tiers inconnu : ne devine pas.`
 
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {
@@ -94,6 +101,7 @@ ${
 Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opération, renvoie "${NONE}". Ne devine pas.
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
 ${NAMING_RULES}
+"confiance" : "sûr" si tu reconnais le commerce sans ambiguïté ou si son historique le dit ; "probable" si les indices concordent sans que tu le reconnaisses ; "incertain" si tu choisis faute de mieux ou réponds "${NONE}".
 "reason" : seulement si tu réponds "${NONE}" : ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
 }
 
@@ -237,7 +245,9 @@ export function parseClassification(
     const reason = String(item.reason ?? '').trim()
     // Le libellé et la description valent même quand la catégorie reste en place.
     const naming = readNaming(item, t)
-    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, ...naming, reason })
+    const level = CONFIDENCE[item.confiance ?? '']
+    const confidence = level ? { confidence: level } : {}
+    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, ...naming, ...confidence, reason })
 
     let target: { categoryId: string } | { categoryId: null; newCategory: string }
     if (item.category === NEW) {
@@ -255,7 +265,7 @@ export function parseClassification(
     const nature = target.categoryId === null ? 'expense' : natureOf(target.categoryId, settings)
     const poste = plannedPoste(item.line, settings)
     const plannedId = poste && POSTE_NATURE[poste.kind] === nature ? poste.id : undefined
-    return { transactionId: t.id, ...target, ...(plannedId ? { plannedId } : {}), ...naming, reason }
+    return { transactionId: t.id, ...target, ...(plannedId ? { plannedId } : {}), ...naming, ...confidence, reason }
   })
 }
 
@@ -283,6 +293,7 @@ export function dropRareNewCategories(
           categoryId: fallbackOf(s.transactionId),
           ...(s.label ? { label: s.label } : {}),
           ...(s.description ? { description: s.description } : {}),
+          ...(s.confidence ? { confidence: s.confidence } : {}),
           reason: s.reason,
         },
   )
