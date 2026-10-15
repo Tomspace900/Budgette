@@ -75,6 +75,8 @@ interface SettingsState extends Settings {
   /** Ses comptes rejoignent le premier objectif de leur type ; ses cibles restent dans l'historique. */
   removeGoal: (id: string) => void
   setLivretFloor: (amount: number) => void
+  /** Premier mois suivi avec ce budget : la marge se cumule à partir de lui. */
+  setStartMonth: (month: string) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -253,6 +255,7 @@ export const useSettings = create<SettingsState>()((set) => ({
         }))
       },
       setLivretFloor: (livretFloor) => set({ livretFloor }),
+      setStartMonth: (startMonth) => set({ startMonth }),
       addAccounts: (added) =>
         set(({ accounts = [] }) => ({
           accounts: [...accounts, ...added.filter((a) => !accounts.some((x) => x.id === a.id))],
@@ -326,12 +329,15 @@ export function restoreSettings(snapshot: Settings): void {
   }
 }
 
-/** Supprime tout de suite et propose de revenir en arrière, plutôt que de demander confirmation. */
-export function removeWithUndo(message: string, remove: () => void): void {
+/** Applique un changement des réglages et propose de revenir en arrière, plutôt que de demander confirmation. */
+export function changeWithUndo(message: string, change: () => void): void {
   const snapshot = snapshotSettings()
-  remove()
+  change()
   toastUndo(message, () => restoreSettings(snapshot))
 }
+
+/** Supprime tout de suite et propose de revenir en arrière. */
+export const removeWithUndo = changeWithUndo
 
 // Synchronisation avec Convex. Une modification locale est envoyée après un court délai
 // (un curseur en produit des dizaines) ; tant qu'un envoi est en attente ou en cours, ce

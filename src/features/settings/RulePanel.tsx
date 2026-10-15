@@ -1,5 +1,6 @@
 import { Landmark, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { AccountIcon } from '@/components/AccountIcon'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
@@ -168,7 +169,7 @@ function RuleForm({
           className="h-10 w-full"
           options={[
             { value: ANY_ACCOUNT, label: 'Tous les comptes', icon: accountIcon },
-            ...accounts.map((a) => ({ value: a.id, label: a.name, icon: accountIcon })),
+            ...accounts.map((a) => ({ value: a.id, label: a.name, icon: <AccountIcon account={a} /> })),
           ]}
         />
       </Field>

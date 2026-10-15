@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeMonth } from './budget'
-import { DEFAULT_SETTINGS, type Settings } from './settings'
+import { DEFAULT_SETTINGS, type Settings, versionFor, versionsToCopy } from './settings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -302,5 +302,29 @@ describe('revenus prévus', () => {
     ])
     expect(b.cushion.target).toBe(250000 + 20000 - 50000 - 20000 - 10000)
     expect(b.realSavings.expectedIncome).toBe(19500)
+  })
+})
+
+describe('versions du budget', () => {
+  const filled = settings.targetHistory[0].targets
+  const dated: Settings = {
+    ...settings,
+    targetHistory: [
+      DEFAULT_SETTINGS.targetHistory[0],
+      { from: '2026-10', targets: filled },
+      { from: '2026-12', targets: { ...filled, salary: 260000 } },
+    ],
+  }
+
+  it('un mois suit la dernière version datée au plus tard de lui', () => {
+    expect(versionFor(dated, '2026-09')).toBe('2000-01')
+    expect(versionFor(dated, '2026-11')).toBe('2026-10')
+    expect(versionFor(dated, '2027-03')).toBe('2026-12')
+  })
+
+  it('un mois peut reprendre les autres versions, sauf la sienne et une version vide', () => {
+    expect(versionsToCopy(dated, '2026-09')).toEqual(['2026-12', '2026-10'])
+    expect(versionsToCopy(dated, '2026-11')).toEqual(['2026-12'])
+    expect(versionsToCopy(DEFAULT_SETTINGS, '2026-11')).toEqual([])
   })
 })

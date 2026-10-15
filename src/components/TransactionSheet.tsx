@@ -1,5 +1,6 @@
 import { CalendarRange, RotateCcw, Search, Sparkles } from 'lucide-react'
 import { useState } from 'react'
+import { AccountIcon } from '@/components/AccountIcon'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
 import { CategoryIcon } from '@/components/CategoryIcon'
@@ -75,6 +76,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   const fromAi = useAi((s) => s.acceptedIds.includes(t.id))
   const resolution = resolveCategory(t, settings)
   const internal = t.flow === 'internal'
+  const account = accountOf(t.account, settings.accounts)
   const internalCategory = resolution.source === 'internal'
   // Seule une dépense se rattache à une dépense prévue ou se lisse, quel que soit le compte.
   const nature = natureOf(resolution.categoryId, settings)
@@ -268,7 +270,12 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
 
       <Group title="Détails" bare>
         <dl className="divide-y text-sm">
-          <Row label="Compte">{accountOf(t.account, settings.accounts).name}</Row>
+          <Row label="Compte">
+            <span className="inline-flex items-center gap-1.5">
+              <AccountIcon account={account} />
+              {account.name}
+            </span>
+          </Row>
           <Row label="Type">{internal ? `${KIND_LABEL[t.kind]} interne` : KIND_LABEL[t.kind]}</Row>
           {t.customLabel && <Row label="Libellé du relevé">{t.label}</Row>}
           {t.rawLabel !== t.label && (
