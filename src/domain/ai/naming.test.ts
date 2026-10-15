@@ -49,7 +49,7 @@ describe('nommage du mois', () => {
     expect(NAMING_SYSTEM).toContain('« PAYPAL *STEAMGAMES » → « PayPal Steamgames »')
     // Le nom reste celui du relevé, nettoyé ; la description, courte et facultative, dit ce que c'est.
     expect(NAMING_SYSTEM).toContain('« CB CARREFOURMARKET 12/09 » → « Carrefour Market »')
-    expect(NAMING_SYSTEM).toContain("N'ajoute pas de type devant")
+    expect(NAMING_SYSTEM).toContain("n'ajoute pas de type devant")
   })
 
   it('garde ce que Gemini apporte, sans libellé identique au relevé', () => {

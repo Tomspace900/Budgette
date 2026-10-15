@@ -119,6 +119,16 @@ describe('classification', () => {
     ])
   })
 
+  it('lit la confiance de Gemini, en trois niveaux', () => {
+    const raw = [
+      { ref: 'o0', category: 'outings', line: 'none', confiance: 'sûr' },
+      { ref: 'o1', category: 'outings', line: 'none', confiance: 'probable' },
+      { ref: 'o2', category: 'none', line: 'none', confiance: 'incertain', reason: 'libellé tronqué' },
+    ]
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).map((s) => s.confidence)).toEqual([3, 2, 1])
+    expect(parseClassification([{ ref: 'o0', category: 'outings', confiance: 'peut-être' }], candidates, TEST_SETTINGS, false)[0]).not.toHaveProperty('confidence')
+  })
+
   it('garde la justification quand Gemini ne tranche pas', () => {
     const raw = [{ ref: 'o0', category: 'none', line: 'none', reason: 'Libellé tronqué' }]
     expect(parseClassification(raw, candidates, TEST_SETTINGS, true)[0]).toEqual({

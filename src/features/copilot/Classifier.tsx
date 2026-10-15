@@ -224,6 +224,7 @@ export function Classifier({
               {s.reason && <> · {s.reason}</>}
             </p>
           </button>
+          <Confidence level={s.confidence} />
           <CategoryPicker
             label={`Catégorie de ${name}`}
             value={valueOf(s)}
@@ -409,5 +410,19 @@ export function Classifier({
         </p>
       )}
     </section>
+  )
+}
+
+const CONFIDENCE_LABEL = { 1: 'incertain', 2: 'probable', 3: 'sûr' } as const
+
+/** Fiabilité du classement selon Gemini, en trois barres : une seule allumée appelle un coup d'œil. */
+function Confidence({ level }: { level?: 1 | 2 | 3 }) {
+  if (!level) return null
+  return (
+    <span className="flex h-3.5 shrink-0 items-end gap-0.5" role="img" aria-label={`Classement ${CONFIDENCE_LABEL[level]}`} title={CONFIDENCE_LABEL[level]}>
+      {[1, 2, 3].map((bar) => (
+        <span key={bar} className={cn('w-1 rounded-[1px]', bar <= level ? 'bg-ai' : 'bg-ai/20')} style={{ height: 4 + bar * 3 }} />
+      ))}
+    </span>
   )
 }
