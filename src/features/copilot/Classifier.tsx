@@ -65,6 +65,14 @@ function retarget(s: Suggestion, value: string, settings: Settings): Suggestion 
   })
 }
 
+/** Entrée valide un champ de la revue, sans rien faire d'autre. */
+const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  if (e.key !== 'Enter') return
+  e.preventDefault()
+  e.stopPropagation()
+  e.currentTarget.blur()
+}
+
 type Treatment = 'month' | 'smoothed' | 'exceptional'
 const DEFAULT_SMOOTHING = 12
 const treatmentIcon = <CalendarRange className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -227,6 +235,7 @@ export function Classifier({
           <Confidence level={s.confidence} />
           <CategoryPicker
             label={`Catégorie de ${name}`}
+            amount={t.amount}
             value={valueOf(s)}
             onChange={(value) => choose(s.transactionId, value)}
             muted={!changes(s)}
@@ -264,6 +273,7 @@ export function Classifier({
             placeholder={shownLabel(t)}
             maxLength={LABEL_MAX}
             onChange={(e) => edit(s.transactionId, { label: e.target.value || undefined })}
+            onKeyDown={blurOnEnter}
             className={cn(inputClass, 'h-9 w-full text-foreground')}
           />
         </label>
@@ -274,6 +284,7 @@ export function Classifier({
             placeholder={t.description}
             maxLength={DESCRIPTION_MAX}
             onChange={(e) => edit(s.transactionId, { description: e.target.value || undefined })}
+            onKeyDown={blurOnEnter}
             className={cn(inputClass, 'h-9 w-full text-foreground')}
           />
         </label>
@@ -322,7 +333,7 @@ export function Classifier({
                       if (!Number.isInteger(n) || n < 2 || n > 60) e.target.value = String(s.smoothing)
                       else edit(s.transactionId, { smoothing: n })
                     }}
-                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                    onKeyDown={blurOnEnter}
                     className={cn(inputClass, 'num h-9 w-14 text-right')}
                   />
                   mois
@@ -413,11 +424,11 @@ export function Classifier({
   )
 }
 
-const CONFIDENCE_LABEL = { 1: 'incertain', 2: 'probable', 3: 'sûr' } as const
+const CONFIDENCE_LABEL = { 0: 'laissée en place', 1: 'incertain', 2: 'probable', 3: 'sûr' } as const
 
 /** Fiabilité du classement selon Gemini, en trois barres : une seule allumée appelle un coup d'œil. */
-function Confidence({ level }: { level?: 1 | 2 | 3 }) {
-  if (!level) return null
+function Confidence({ level }: { level?: 0 | 1 | 2 | 3 }) {
+  if (level === undefined) return null
   return (
     <span className="flex h-3.5 shrink-0 items-end gap-0.5" role="img" aria-label={`Classement ${CONFIDENCE_LABEL[level]}`} title={CONFIDENCE_LABEL[level]}>
       {[1, 2, 3].map((bar) => (

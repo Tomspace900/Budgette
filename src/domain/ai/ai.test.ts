@@ -100,8 +100,8 @@ describe('classification', () => {
     ]
     expect(parseClassification(raw, candidates, TEST_SETTINGS, true)).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'Café de quartier' },
-      { transactionId: 'bar', categoryId: 'misc', reason: "une dépense prévue n'est pas une catégorie" },
-      { transactionId: 'carrefour', categoryId: 'misc', reason: "Gemini n'a pas répondu pour cette opération." },
+      { transactionId: 'bar', categoryId: 'misc', confidence: 0, reason: "une dépense prévue n'est pas une catégorie" },
+      { transactionId: 'carrefour', categoryId: 'misc', confidence: 0, reason: "Gemini n'a pas répondu pour cette opération." },
     ])
     expect(parseClassification({ oops: true }, candidates, TEST_SETTINGS, true).map((s) => s.categoryId)).toEqual(['misc', 'misc', 'misc'])
   })
@@ -119,13 +119,14 @@ describe('classification', () => {
     ])
   })
 
-  it('lit la confiance de Gemini, en trois niveaux', () => {
+  it('lit la confiance de Gemini, en trois niveaux, et zéro pour une opération laissée en place', () => {
     const raw = [
       { ref: 'o0', category: 'outings', line: 'none', confiance: 'sûr' },
       { ref: 'o1', category: 'outings', line: 'none', confiance: 'probable' },
       { ref: 'o2', category: 'none', line: 'none', confiance: 'incertain', reason: 'libellé tronqué' },
     ]
-    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).map((s) => s.confidence)).toEqual([3, 2, 1])
+    // Laissée en place (« none »), une opération n'a pas été classée : 0, quoi qu'en dise Gemini.
+    expect(parseClassification(raw, candidates, TEST_SETTINGS, false).map((s) => s.confidence)).toEqual([3, 2, 0])
     expect(parseClassification([{ ref: 'o0', category: 'outings', confiance: 'peut-être' }], candidates, TEST_SETTINGS, false)[0]).not.toHaveProperty('confidence')
   })
 
@@ -134,6 +135,7 @@ describe('classification', () => {
     expect(parseClassification(raw, candidates, TEST_SETTINGS, true)[0]).toEqual({
       transactionId: 'cafe',
       categoryId: 'misc',
+      confidence: 0,
       reason: 'Libellé tronqué',
     })
   })
@@ -151,7 +153,7 @@ describe('libellés proposés', () => {
     expect(parseClassification(raw, candidates, TEST_SETTINGS, false)).toEqual([
       // Déjà lisible : pas de libellé proposé.
       { transactionId: 'cafe', categoryId: 'outings', description: 'café de quartier', reason: '' },
-      { transactionId: 'bar', categoryId: 'misc', label: 'Le Comptoir', reason: 'bar ou épicerie' },
+      { transactionId: 'bar', categoryId: 'misc', label: 'Le Comptoir', confidence: 0, reason: 'bar ou épicerie' },
       { transactionId: 'carrefour', categoryId: 'daily', description: 'supermarché', reason: '' },
     ])
   })

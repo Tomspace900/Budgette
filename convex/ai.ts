@@ -165,7 +165,7 @@ export const classify = action({
         plannedId: v.optional(v.string()),
         label: v.optional(v.string()),
         description: v.optional(v.string()),
-        confidence: v.optional(v.union(v.literal(1), v.literal(2), v.literal(3))),
+        confidence: v.optional(v.union(v.literal(0), v.literal(1), v.literal(2), v.literal(3))),
         reason: v.string(),
       }),
     ),

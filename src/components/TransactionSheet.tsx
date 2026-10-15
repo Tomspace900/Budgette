@@ -177,6 +177,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
         >
           <CategoryPicker
             label={`Catégorie de ${shownLabel(t)}`}
+            amount={t.amount}
             value={resolution.categoryId}
             onChange={reclassify}
             className="h-10 w-full"
