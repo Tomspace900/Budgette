@@ -188,22 +188,24 @@ mois, une à une, parmi les dépenses, les revenus et l'épargne, avec au besoin
 budget de même nature. Il propose aussi pour chacune un libellé : celui du relevé à peine
 retouché, nettoyé du bruit bancaire, mots collés séparés, mots tronqués complétés, sans type
 ajouté (« CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp
-Jolo »), et, seulement quand le nom ne dit pas clairement ce que c'est (sigle, commerce
-inconnu), une description de deux à quatre mots : ce que c'est le plus probablement, même
-incertain, la confiance le signalant, enregistrés à la validation sans remplacer ceux posés à la
-main. Il ne crée aucune règle : sa mémoire est l'historique, la façon dont les opérations au
+Jolo »), et une description de deux à quatre mots, vide par défaut : seulement pour un motif
+précis du libellé brut qui serait perdu (« Prêt étudiant ») ou un sigle, une raison sociale ou
+un service technique identifiés formellement (« Pass Navigo » pour Île-de-France Mobilités),
+jamais une paraphrase de la catégorie, enregistrés à la validation sans remplacer ceux posés à
+la main. Il ne crée aucune règle : sa mémoire est l'historique, la façon dont les opérations au
 même libellé ont déjà été classées (par une règle ou à la main), qu'il voit pour chaque
 opération, avec les règles de l'utilisateur en exemple. La revue liste toutes les opérations,
-les plus récentes d'abord, chacune avec la confiance de Gemini en trois barres (sur la catégorie
-et la description ensemble ; sûr : commerce connu ou historique concordant ; probable : commerce
-inconnu mais indices concordants ; incertain : ne sait pas vraiment ce que c'est ; aucune barre
-: laissée en place), avec pour catégories celles du sens de l'opération (un débit en dépense ou
-épargne, un crédit en revenu ou épargne, en dépense seulement comme remboursement) ; changer la
-catégorie garde le libellé et la description proposés, et une opération s'ouvre pour modifier
-son libellé, sa description, sa ligne du budget et sa prise en compte (dans le mois, lissée sur
-N mois, exceptionnelle), appliqués avec le reste ; à la validation, chacune reçoit un choix
-manuel, même laissée dans sa catégorie de repli, et n'est plus « à classer ». Les règles restent
-celles qu'on crée soi-même (« Toujours » dans la fiche, Réglages → Règles).
+les plus récentes d'abord, chacune avec la confiance de Gemini en trois barres (sur la seule
+catégorie ; sûr : historique ou règles concordants, ou enseigne reconnue à l'activité unique ;
+probable : enseigne connue mais multi-catégories, ou nom qui porte un indice confirmé par la
+banque ; incertain : commerce inconnu classé sur la seule foi du code marchand ou de la banque ;
+aucune barre : laissée en place), avec pour catégories celles du sens de l'opération (un débit
+en dépense ou épargne, un crédit en revenu ou épargne, en dépense seulement comme remboursement)
+; changer la catégorie garde le libellé et la description proposés, et une opération s'ouvre
+pour modifier son libellé, sa description, sa ligne du budget et sa prise en compte (dans le
+mois, lissée sur N mois, exceptionnelle), appliqués avec le reste ; à la validation, chacune
+reçoit un choix manuel, même laissée dans sa catégorie de repli, et n'est plus « à classer ».
+Les règles restent celles qu'on crée soi-même (« Toujours » dans la fiche, Réglages → Règles).
 
 Le **copilote** (le chat) répond à partir des données des douze derniers mois et peut, à la
 demande, proposer des modifications : sur des opérations (catégorie, ligne du budget, lissage,
