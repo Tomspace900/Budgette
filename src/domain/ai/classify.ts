@@ -82,8 +82,12 @@ const CONFIDENCE: Record<string, 1 | 2 | 3 | undefined> = { sûr: 3, probable: 2
 export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
 
 /** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
-export const NAMING_RULES = `"nom" : le libellé du relevé, à peine nettoyé : retire le bruit bancaire (CB, PRLV, VIR, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo », « PAYPAL *STEAMGAMES » → « PayPal Steamgames ».
-"description" : seulement quand le nom ne dit pas clairement ce que c'est (sigle, commerce ou lieu inconnu, organisme dont on ne devine pas l'objet) : ce que c'est le plus probablement d'après tous les indices, en deux à quatre mots, même si tu n'en es pas sûr. Vide quand le nom suffit : enseigne ou service connus, nom qui dit déjà ce que c'est (« McDonald's », « Intérêts », « Grizzly Pub », « Pizza Capri », « Carrefour Market »).`
+export const NAMING_RULES = `"nom" : le libellé du relevé, nettoyé : retire le bruit bancaire (CB, PRLV, VIR, PLUXEE*, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo ».
+
+"description" : chaîne vide "" par défaut. Renseigne-la (en 2 à 4 mots) UNIQUEMENT dans deux cas :
+1. Le libellé brut contient un motif précis qui serait perdu dans "nom" (« Prêt étudiant », « Loyer octobre », « Remboursement resto »).
+2. "nom" est un sigle obscur, une raison sociale ou un service technique que tu identifies formellement et que tu peux traduire concrètement (« Pass Navigo » pour Île-de-France Mobilités, « Péage autoroute » pour APRR, « Hébergement cloud » pour Google Cloud, « ETF Actions Monde » pour MSCI World).
+INTERDIT : ne répète et ne paraphrase jamais la catégorie ou le MCC (« Restaurant », « Restauration rapide », « Loisir culture », « Transports en commun », « Virement entre particuliers » sont interdits). Si une enseigne est connue (McDonald's, Dott, Cooltra, TBM, Boulanger, Vélib') OU si le commerce est inconnu et que tu n'as que la catégorie de la banque/MCC pour deviner ce qu'il fait (ex. « Jean Village 88 », « BNSB », « SumUp Jolo »), laisse "description" vide "". Laisse aussi vide "" si category vaut "none".`
 
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {
@@ -101,8 +105,12 @@ ${
 Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opération, renvoie "${NONE}". Ne devine pas.
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
 ${NAMING_RULES}
-"confiance" : porte sur la catégorie et la description ensemble. "sûr" : tu connais ce commerce ou ce tiers et ce qu'il vend, ou son historique le dit ; "probable" : tu ne le connais pas, mais les indices (catégorie de la banque, code marchand, montant) concordent ; "incertain" : tu ne sais pas vraiment ce que c'est et tu as choisi au mieux.
-"reason" : seulement si tu réponds "${NONE}" : ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
+"confiance" : évalue uniquement la fiabilité du classement dans "category" :
+- "sûr" : l'historique ou les règles de l'utilisateur l'indiquent clairement, OU tu reconnais formellement l'enseigne et son activité est unique (McDonald's, Carrefour, Vélib', TotalEnergies, EDF).
+- "probable" : l'enseigne est connue mais multi-catégories (Amazon, Boulanger, Fnac), OU le commerce est inconnu mais son libellé contient un indice explicite confirmé par le MCC/la banque (ex. « Boulangerie Paul », « Brasserie du Port »).
+- "incertain" : le commerce ou le tiers est inconnu et son nom n'indique pas son activité (ex. « Jean Village 88 », « SLLM Debatims », « SumUp Jolo », « BNSB » sans historique fort) : tu as classé uniquement sur la foi du MCC ou de la catégorie bancaire (qui peuvent être trompeurs, ex. terminal SumUp ou tabac-presse). Toujours "incertain" si category vaut "none".
+
+"reason" : uniquement si category vaut "none" (sinon chaîne vide "") : explique très brièvement en 2 à 3 mots pourquoi c'est inclassable (« Virement sans motif », « Tiers inconnu », « Libellé opaque »).`
 }
 
 /**

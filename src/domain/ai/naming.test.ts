@@ -46,7 +46,7 @@ describe('nommage du mois', () => {
     expect(prompt).toContain('"ref":"o1","libelle":"LE BISTROT","brut":"bistrot","type":"Carte","montant":-18,"date":"2026-09-10","categorie":"Restos et sorties","budget":"enveloppe Plaisir, lissée sur 6 mois"')
     expect(prompt).toContain('"ref":"o2","libelle":"EDF","brut":"PRLV EDF CLIENTS","type":"Carte","montant":-11.99,"date":"2026-09-10","categorie":"Logement","budget":"dépense prévue Énergie"')
     expect(prompt).not.toContain('"id"')
-    expect(NAMING_SYSTEM).toContain('« PAYPAL *STEAMGAMES » → « PayPal Steamgames »')
+    expect(NAMING_SYSTEM).toContain('« SumUp *JOLO MM4UFTGX » → « SumUp Jolo »')
     // Le nom reste celui du relevé, nettoyé ; la description, courte et facultative, dit ce que c'est.
     expect(NAMING_SYSTEM).toContain('« CB CARREFOURMARKET 12/09 » → « Carrefour Market »')
     expect(NAMING_SYSTEM).toContain("n'ajoute pas de type devant")
