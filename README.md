@@ -196,12 +196,14 @@ même libellé ont déjà été classées (par une règle ou à la main), qu'il 
 opération, avec les règles de l'utilisateur en exemple. La revue liste toutes les opérations,
 les plus récentes d'abord, chacune avec la confiance de Gemini en trois barres (sûr : commerce
 reconnu ou historique concordant ; probable : indices concordants ; incertain : choisi faute de
-mieux) ; changer la catégorie garde le libellé et la description proposés, et une opération
-s'ouvre pour modifier son libellé, sa description, sa ligne du budget et sa prise en compte
-(dans le mois, lissée sur N mois, exceptionnelle), appliqués avec le reste ; à la validation,
-chacune reçoit un choix manuel, même laissée dans sa catégorie de repli, et n'est plus « à
-classer ». Les règles restent celles qu'on crée soi-même (« Toujours » dans la fiche, Réglages →
-Règles).
+mieux ; aucune barre : laissée en place), avec pour catégories celles du sens de l'opération (un
+débit en dépense ou épargne, un crédit en revenu ou épargne, en dépense seulement comme
+remboursement) ; changer la catégorie garde le libellé et la description proposés, et une
+opération s'ouvre pour modifier son libellé, sa description, sa ligne du budget et sa prise en
+compte (dans le mois, lissée sur N mois, exceptionnelle), appliqués avec le reste ; à la
+validation, chacune reçoit un choix manuel, même laissée dans sa catégorie de repli, et n'est
+plus « à classer ». Les règles restent celles qu'on crée soi-même (« Toujours » dans la fiche,
+Réglages → Règles).
 
 Le **copilote** (le chat) répond à partir des données des douze derniers mois et peut, à la
 demande, proposer des modifications : sur des opérations (catégorie, ligne du budget, lissage,

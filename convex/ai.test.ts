@@ -116,7 +116,7 @@ describe('classification', () => {
     // Un avis par opération analysée, y compris celle que Gemini laisse en Divers.
     expect(result.suggestions).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'Restaurant' },
-      { transactionId: 'kiosque', categoryId: 'misc', reason: 'inconnu' },
+      { transactionId: 'kiosque', categoryId: 'misc', confidence: 0, reason: 'inconnu' },
     ])
 
     expect(calls).toHaveLength(1)

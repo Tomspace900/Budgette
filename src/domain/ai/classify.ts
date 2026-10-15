@@ -31,8 +31,8 @@ export interface Suggestion {
   label?: string
   /** Ce qu'est l'opération, en quelques mots. */
   description?: string
-  /** Fiabilité du classement selon Gemini : 3 sûr, 2 probable, 1 incertain. */
-  confidence?: 1 | 2 | 3
+  /** Fiabilité du classement selon Gemini : 3 sûr, 2 probable, 1 incertain, 0 laissée en place. */
+  confidence?: 0 | 1 | 2 | 3
   /** Choisis pendant la revue (jamais par Gemini) : lissage en mois, ou exceptionnelle. */
   smoothing?: number
   exceptional?: boolean
@@ -101,7 +101,7 @@ ${
 Si aucune catégorie ne convient ou si rien ne permet de reconnaître l'opération, renvoie "${NONE}". Ne devine pas.
 "line" : l'identifiant d'une des lignes du budget fournies quand l'opération en relève clairement et qu'elle est de même nature que sa catégorie (une dépense à une dépense prévue, un revenu à un revenu prévu, de l'épargne à un objectif d'épargne) ; sinon "${NONE}". Une dépense ordinaire du quotidien n'a pas de ligne.
 ${NAMING_RULES}
-"confiance" : "sûr" si tu reconnais le commerce sans ambiguïté ou si son historique le dit ; "probable" si les indices concordent sans que tu le reconnaisses ; "incertain" si tu choisis faute de mieux ou réponds "${NONE}".
+"confiance" : "sûr" si tu reconnais le commerce sans ambiguïté ou si son historique le dit ; "probable" si les indices concordent sans que tu le reconnaisses ; "incertain" si tu choisis faute de mieux.
 "reason" : seulement si tu réponds "${NONE}" : ce qui empêche de trancher (« libellé tronqué », « virement à un particulier, motif inconnu »).`
 }
 
@@ -241,13 +241,14 @@ export function parseClassification(
   return candidates.map((t, i): Suggestion => {
     const current = resolveCategory(t, settings).categoryId
     const item = answers.get(i)
-    if (!item) return { transactionId: t.id, categoryId: current, reason: NO_ANSWER }
+    if (!item) return { transactionId: t.id, categoryId: current, confidence: 0, reason: NO_ANSWER }
     const reason = String(item.reason ?? '').trim()
     // Le libellé et la description valent même quand la catégorie reste en place.
     const naming = readNaming(item, t)
     const level = CONFIDENCE[item.confiance ?? '']
     const confidence = level ? { confidence: level } : {}
-    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, ...naming, ...confidence, reason })
+    // Une opération laissée en place n'a pas été classée : confiance nulle.
+    const kept = (reason: string): Suggestion => ({ transactionId: t.id, categoryId: current, ...naming, confidence: 0, reason })
 
     let target: { categoryId: string } | { categoryId: null; newCategory: string }
     if (item.category === NEW) {
