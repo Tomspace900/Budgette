@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { computeMonth } from './budget'
-import { DEFAULT_SETTINGS, type Settings, versionFor, versionsToCopy } from './settings'
+import {
+  budgetPeriods,
+  budgetStart,
+  DEFAULT_SETTINGS,
+  EMPTY_TARGETS,
+  periodAt,
+  type Settings,
+  targetsFor,
+  trackingStart,
+  withCopiedBudget,
+  withoutBudget,
+} from './settings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -305,26 +316,57 @@ describe('revenus prévus', () => {
   })
 })
 
-describe('versions du budget', () => {
+describe('budgets datés', () => {
   const filled = settings.targetHistory[0].targets
-  const dated: Settings = {
-    ...settings,
-    targetHistory: [
-      DEFAULT_SETTINGS.targetHistory[0],
-      { from: '2026-10', targets: filled },
-      { from: '2026-12', targets: { ...filled, salary: 260000 } },
-    ],
-  }
+  const october = { ...filled, salary: 260000 }
+  const history: Settings['targetHistory'] = [
+    DEFAULT_SETTINGS.targetHistory[0],
+    { from: '2026-09', targets: filled },
+    { from: '2026-10', targets: october },
+  ]
+  const dated: Settings = { ...settings, targetHistory: history }
+  const shape = (h: Settings['targetHistory']) => budgetPeriods({ targetHistory: h }).map(({ from, to }) => ({ from, to }))
 
-  it('un mois suit la dernière version datée au plus tard de lui', () => {
-    expect(versionFor(dated, '2026-09')).toBe('2000-01')
-    expect(versionFor(dated, '2026-11')).toBe('2026-10')
-    expect(versionFor(dated, '2027-03')).toBe('2026-12')
+  it('se suivent sans trou ; le budget vide d’une base vierge n’en est pas un', () => {
+    expect(shape(history)).toEqual([{ from: '2026-09', to: '2026-09' }, { from: '2026-10', to: undefined }])
+    expect(periodAt(budgetPeriods(dated), '2027-03')?.targets).toBe(october)
+    expect(periodAt(budgetPeriods(dated), '2026-08')).toBeUndefined()
+    expect(budgetPeriods(DEFAULT_SETTINGS)).toEqual([])
   })
 
-  it('un mois peut reprendre les autres versions, sauf la sienne et une version vide', () => {
-    expect(versionsToCopy(dated, '2026-09')).toEqual(['2026-12', '2026-10'])
-    expect(versionsToCopy(dated, '2026-11')).toEqual(['2026-12'])
-    expect(versionsToCopy(DEFAULT_SETTINGS, '2026-11')).toEqual([])
+  it('avant le premier budget, aucune cible', () => {
+    expect(targetsFor({ targetHistory: [{ from: '2026-09', targets: filled }] }, '2026-08')).toBe(EMPTY_TARGETS)
+  })
+
+  it('un montant modifié va au budget du mois ; sans budget, il en commence un', () => {
+    expect(budgetStart(dated, '2026-12')).toBe('2026-10')
+    expect(budgetStart(dated, '2026-08')).toBe('2026-08')
+  })
+
+  it('le suivi commence au premier budget', () => {
+    expect(trackingStart(dated)).toBe('2026-09')
+    expect(trackingStart(DEFAULT_SETTINGS)).toBeUndefined()
+    expect(computeMonth(march, '2026-08', dated, new Set()).cushion.cumulative).toBeNull()
+    expect(computeMonth(march, '2026-08', dated, new Set()).isTransition).toBe(true)
+  })
+
+  it('une copie dure jusqu’au budget suivant, sans fin après le dernier', () => {
+    expect(shape(withCopiedBudget(history, '2026-10', '2026-08'))).toEqual([
+      { from: '2026-08', to: '2026-08' },
+      { from: '2026-09', to: '2026-09' },
+      { from: '2026-10', to: undefined },
+    ])
+    expect(shape(withCopiedBudget(history, '2026-09', '2026-12'))).toEqual([
+      { from: '2026-09', to: '2026-09' },
+      { from: '2026-10', to: '2026-11' },
+      { from: '2026-12', to: undefined },
+    ])
+    // Copiée sur le premier mois d'un budget, elle le remplace.
+    expect(withCopiedBudget(history, '2026-10', '2026-09').find((h) => h.from === '2026-09')?.targets).toBe(october)
+  })
+
+  it('un budget supprimé rend ses mois au budget d’avant, ou à aucun', () => {
+    expect(shape(withoutBudget(history, '2026-10'))).toEqual([{ from: '2026-09', to: undefined }])
+    expect(shape(withoutBudget(history, '2026-09'))).toEqual([{ from: '2026-10', to: undefined }])
   })
 })

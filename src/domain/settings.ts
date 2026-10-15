@@ -1,4 +1,5 @@
 import { type Account, accountOf, accountType } from './accounts'
+import { shiftMonth } from './budgetMonth'
 import type { AccountId, Transaction } from './types'
 
 /**
@@ -191,7 +192,7 @@ export interface Targets {
 }
 
 export interface Settings {
-  /** Premier mois suivi avec ce budget ; avant, mois de rodage. */
+  /** Plus utilisé : le suivi commence au premier budget (`trackingStart`). Gardé pour le format enregistré. */
   startMonth: string
   /** Matelas d'urgence sanctuarisé sur les livrets. */
   livretFloor: number
@@ -418,34 +419,76 @@ export const DEFAULT_SETTINGS: Settings = {
   projection: { annualRate: 0.05, years: 10, peaValue: null },
 }
 
-/** Cibles en vigueur pour un mois : la dernière version datée au plus tard de ce mois. */
+/** Cibles d'un mois sans budget : toutes à zéro. */
+export const EMPTY_TARGETS: Targets = { salary: 0, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, planned: {} }
+
+/**
+ * Cibles en vigueur pour un mois : celles du budget daté au plus tard de ce mois ; avant le premier
+ * budget, aucune.
+ */
 export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: string): Targets {
-  const history = settings.targetHistory
-  return (history.findLast((h) => h.from <= month) ?? history[0]).targets
+  return settings.targetHistory.findLast((h) => h.from <= month)?.targets ?? EMPTY_TARGETS
 }
 
-/** Premier mois de la version des cibles en vigueur pour un mois. */
-export function versionFor(settings: Pick<Settings, 'targetHistory'>, month: string): string {
-  const history = settings.targetHistory
-  return (history.findLast((h) => h.from <= month) ?? history[0]).from
-}
-
-/** Toutes les cibles à zéro : une version qui ne fixe rien (celle d'une base vierge). */
+/** Toutes les cibles à zéro : un budget qui ne fixe rien (celui d'une base vierge). */
 function isEmptyTargets(targets: Targets): boolean {
   const values = Object.values(targets).flatMap((v) => (typeof v === 'number' ? [v] : Object.values(v ?? {})))
   return values.every((v) => v === 0)
 }
 
 /**
- * Versions des cibles qu'un mois peut reprendre : celles qui fixent au moins un montant, de la
- * plus récente à la plus ancienne, sauf celle déjà en vigueur ce mois-là.
+ * Un budget : ses cibles, de son premier mois jusqu'au mois d'avant le budget suivant (`to`
+ * absent : sans fin). Les budgets se suivent, sans trou ni chevauchement.
  */
-export function versionsToCopy(settings: Pick<Settings, 'targetHistory'>, month: string): string[] {
-  const current = versionFor(settings, month)
-  return settings.targetHistory
-    .filter((h) => h.from !== current && !isEmptyTargets(h.targets))
-    .map((h) => h.from)
-    .reverse()
+export interface BudgetPeriod {
+  from: string
+  to?: string
+  targets: Targets
+}
+
+/** Budgets qui fixent au moins un montant, du plus ancien au plus récent. */
+export function budgetPeriods(settings: Pick<Settings, 'targetHistory'>): BudgetPeriod[] {
+  const history = settings.targetHistory
+  return history.flatMap((h, i) => {
+    if (isEmptyTargets(h.targets)) return []
+    const next = history[i + 1]
+    return [{ from: h.from, ...(next ? { to: shiftMonth(next.from, -1) } : {}), targets: h.targets }]
+  })
+}
+
+/** Budget d'un mois, ou `undefined` pour un mois sans budget. */
+export function periodAt(periods: BudgetPeriod[], month: string): BudgetPeriod | undefined {
+  return periods.find((p) => p.from <= month && (p.to === undefined || month <= p.to))
+}
+
+/**
+ * Premier mois du budget à modifier pour un mois : celui du budget qui le couvre ; sans budget, le
+ * mois lui-même, qui en commence un.
+ */
+export function budgetStart(settings: Pick<Settings, 'targetHistory'>, month: string): string {
+  return periodAt(budgetPeriods(settings), month)?.from ?? month
+}
+
+/** Début du suivi : le premier budget. La marge se cumule à partir de lui ; avant, rien. */
+export function trackingStart(settings: Pick<Settings, 'targetHistory'>): string | undefined {
+  return budgetPeriods(settings)[0]?.from
+}
+
+type History = Settings['targetHistory']
+
+/**
+ * Copie d'un budget à partir d'un mois : elle dure jusqu'au budget suivant, et remplace celui qui
+ * commençait ce mois-là.
+ */
+export function withCopiedBudget(history: History, source: string, from: string): History {
+  const targets = history.find((h) => h.from === source)?.targets
+  if (!targets) return history
+  return [...history.filter((h) => h.from !== from), { from, targets }].sort((a, b) => a.from.localeCompare(b.from))
+}
+
+/** Budget supprimé : ses mois reviennent au budget d'avant (ou à aucun). */
+export function withoutBudget(history: History, from: string): History {
+  return history.filter((h) => h.from !== from)
 }
 
 /** Total prévu du budget quotidien : la somme des enveloppes. */

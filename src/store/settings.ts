@@ -20,6 +20,8 @@ import {
   type Targets,
   targetsFor,
   withAccountRules,
+  withCopiedBudget,
+  withoutBudget,
 } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { mutate, reportSyncError } from '@/lib/convex'
@@ -75,8 +77,10 @@ interface SettingsState extends Settings {
   /** Ses comptes rejoignent le premier objectif de leur type ; ses cibles restent dans l'historique. */
   removeGoal: (id: string) => void
   setLivretFloor: (amount: number) => void
-  /** Premier mois suivi avec ce budget : la marge se cumule à partir de lui. */
-  setStartMonth: (month: string) => void
+  /** Copie le budget qui commence en `source` à partir de `from`, jusqu'au budget suivant. */
+  copyBudget: (source: string, from: string) => void
+  /** Supprime le budget qui commence en `from` : ses mois reviennent au budget d'avant. */
+  removeBudget: (from: string) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -255,7 +259,8 @@ export const useSettings = create<SettingsState>()((set) => ({
         }))
       },
       setLivretFloor: (livretFloor) => set({ livretFloor }),
-      setStartMonth: (startMonth) => set({ startMonth }),
+      copyBudget: (source, from) => set(({ targetHistory }) => ({ targetHistory: withCopiedBudget(targetHistory, source, from) })),
+      removeBudget: (from) => set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) })),
       addAccounts: (added) =>
         set(({ accounts = [] }) => ({
           accounts: [...accounts, ...added.filter((a) => !accounts.some((x) => x.id === a.id))],

@@ -3,7 +3,7 @@ import { computeBase, computeMonth } from './budget'
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { nameWords, reconcile } from './reconcile'
-import { type Settings, withAccountRules } from './settings'
+import { EMPTY_TARGETS, type Settings, withAccountRules } from './settings'
 import { TEST_SETTINGS } from './testSettings'
 
 // Comptes d'un premier import : chacun est nouveau et garde l'identifiant que le relevé lui donne.
@@ -282,7 +282,11 @@ describe('rapprochement et budget', () => {
   })
 
   it('la marge cumulée ne compte que les mois précédents', () => {
-    const settings: Settings = { ...TEST_SETTINGS, startMonth: '2026-02' }
+    // Le suivi commence au premier budget, en février.
+    const settings: Settings = {
+      ...TEST_SETTINGS,
+      targetHistory: [...TEST_SETTINGS.targetHistory, { from: '2026-02', targets: { ...EMPTY_TARGETS, salary: 250000 } }],
+    }
     expect(computeMonth(all, '2026-02', settings, new Set()).cushion.cumulative).toBe(0)
     // Mars en cours n'y entre pas : son budget quotidien pas encore dépensé n'est pas un gain.
     expect(computeMonth(all, '2026-03', settings, new Set()).cushion.cumulative).toBe(

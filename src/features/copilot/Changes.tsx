@@ -6,7 +6,7 @@ import { type ChangeSet, NEW_LINE, type OperationChange, type RuleChange } from 
 import { indexByRef } from '@/domain/ai/refs'
 import { shownLabel } from '@/domain/labels'
 import { formatEur } from '@/domain/money'
-import { NOT_PLANNED, plannedPoste, resolveCategory, ruleCondition, type Settings } from '@/domain/settings'
+import { budgetStart, NOT_PLANNED, plannedPoste, resolveCategory, ruleCondition, type Settings } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
@@ -105,7 +105,8 @@ export function Changes({ changes }: { changes: ChangeSet }) {
       if (state().planned.some((p) => p.name === line.name)) continue
       const id = state().addPlanned(line.name)
       if (line.yearly) state().setPlannedPeriod(id, 'yearly')
-      state().setTargets(changes.month, (t) => ({ ...t, planned: { ...t.planned, [id]: line.amount } }))
+      // Sa cible va au budget du mois affiché pendant la demande, sur toute sa période.
+      state().setTargets(budgetStart(state(), changes.month), (t) => ({ ...t, planned: { ...t.planned, [id]: line.amount } }))
       lineIds.set(line.name, id)
     }
     const line = (id: string | undefined) => (id?.startsWith(NEW_LINE) ? (lineIds.get(id.slice(NEW_LINE.length)) ?? lineOf(id, state())) : id)

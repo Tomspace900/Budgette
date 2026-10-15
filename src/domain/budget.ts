@@ -12,6 +12,7 @@ import {
   resolveCategory,
   type Settings,
   targetsFor,
+  trackingStart,
 } from './settings'
 import type { Transaction } from './types'
 
@@ -34,7 +35,7 @@ export interface LineResult {
 
 export interface MonthBudget {
   month: string
-  /** Mois antérieur au démarrage du suivi budgétaire. */
+  /** Mois sans budget : avant le premier (`trackingStart`), ou aucun budget fixé. */
   isTransition: boolean
   lines: LineResult[]
   envelope: {
@@ -56,7 +57,7 @@ export interface MonthBudget {
     /** Marge à ce jour : ce qui est passé, rien d'anticipé. */
     left: number
     /**
-     * Marge cumulée des mois précédents depuis le démarrage, ou null pendant le rodage. Celle du
+     * Marge cumulée des mois précédents depuis le premier budget, ou null avant lui. Celle du
      * mois, à ce jour, s'y ajoute à l'affichage.
      */
     cumulative: number | null
@@ -109,13 +110,14 @@ export function computeMonth(
 ): MonthBudget {
   const base = computeBase(transactions, month, settings, exceptionalIds)
   let cumulative: number | null = null
-  if (month >= settings.startMonth) {
+  const start = trackingStart(settings)
+  if (start !== undefined && month >= start) {
     // Le mois lui-même n'y entre pas : en cours, sa marge à ce jour compterait comme gagné un
     // budget quotidien pas encore dépensé.
     cumulative = 0
     const months = new Set(transactions.map((t) => t.budgetMonth))
     for (const m of [...months].sort()) {
-      if (m < settings.startMonth || m >= month) continue
+      if (m < start || m >= month) continue
       cumulative += computeBase(transactions, m, settings, exceptionalIds).cushion.left
     }
   }
@@ -311,9 +313,10 @@ export function computeBase(
   const cushionLeft = received + sum(otherIncome) - planned - spent - savingsTarget
   const dailyTarget = envelopeLines.reduce((s, l) => s + l.target, 0)
 
+  const start = trackingStart(settings)
   return {
     month,
-    isTransition: month < settings.startMonth,
+    isTransition: start === undefined || month < start,
     lines,
     envelope: {
       target: dailyTarget,
