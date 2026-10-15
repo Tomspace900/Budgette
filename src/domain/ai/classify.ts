@@ -84,10 +84,11 @@ export const NO_ANSWER = "Gemini n'a pas répondu pour cette opération."
 /** Consigne commune au classement et au nommage : libellé lisible (« nom ») et description. */
 export const NAMING_RULES = `"nom" : le libellé du relevé, nettoyé : retire le bruit bancaire (CB, PRLV, VIR, PLUXEE*, numéros, références, dates), sépare les mots collés, complète un mot tronqué évident, majuscules usuelles ; garde ses mots et n'ajoute pas de type devant. « CB CARREFOURMARKET 12/09 » → « Carrefour Market », « SumUp *JOLO MM4UFTGX » → « SumUp Jolo ».
 
-"description" : chaîne vide "" par défaut. Renseigne-la (en 2 à 4 mots) UNIQUEMENT dans deux cas :
-1. Le libellé brut contient un motif précis qui serait perdu dans "nom" (« Prêt étudiant », « Loyer octobre », « Remboursement resto »).
-2. "nom" est un sigle obscur, une raison sociale ou un service technique que tu identifies formellement et que tu peux traduire concrètement (« Pass Navigo » pour Île-de-France Mobilités, « Péage autoroute » pour APRR, « Hébergement cloud » pour Google Cloud, « ETF Actions Monde » pour MSCI World).
-INTERDIT : ne répète et ne paraphrase jamais la catégorie ou le MCC (« Restaurant », « Restauration rapide », « Loisir culture », « Transports en commun », « Virement entre particuliers » sont interdits). Si une enseigne est connue (McDonald's, Dott, Cooltra, TBM, Boulanger, Vélib') OU si le commerce est inconnu et que tu n'as que la catégorie de la banque/MCC pour deviner ce qu'il fait (ex. « Jean Village 88 », « BNSB », « SumUp Jolo »), laisse "description" vide "". Laisse aussi vide "" si category vaut "none".`
+"description" : précise en 2 à 4 mots la nature concrète de la dépense ou le type précis de commerce, pour apporter un détail plus fin que la catégorie générale (ex. pour Transports : « Location de trottinette », « Péage autoroute », « Carburant », « Transports en commun » ; pour Abonnements : « Abonnement IA », « Hébergement cloud », « Télécom » ; pour Restos : « Boulangerie », « Fast-food », « Café », « Ramen » ; pour Banque/Investissement : « Prêt étudiant », « Achat ETF »).
+Laisse vide "" dans 3 cas :
+1. Le nom contient déjà explicitement ce mot (« Pizza Capri », « Grizzly Pub », « La Crêperie de Josselin », « Ticketing Ciné », « Carrefour Market »).
+2. Tu ne connais pas la spécialité exacte du commerce et tu ne pourrais écrire qu'un terme générique qui répète la catégorie (« Restaurant », « Bar restaurant », « Restauration rapide », « Loisir culture », « Activités sportives », « Shopping », « Supermarché » sont strictement interdits : laisse "" à la place).
+3. category vaut "none" (c'est "reason" qui prend le relais).`
 
 /** Consigne du modèle ; la création de catégories n'est proposée que si l'utilisateur l'autorise. */
 export function classifySystem(allowNew: boolean): string {
