@@ -13,6 +13,7 @@ import { toast } from '@/store/toast'
 import { useUi } from '@/store/ui'
 import { checkForUpdate, restart, useUpdate } from '@/store/update'
 import { AccountsSection } from './AccountsSection'
+import { BankPreviewSection } from './BankPreviewSection'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
 import { Section } from './parts'
@@ -52,11 +53,12 @@ export function SettingsView({ onImport }: { onImport: () => void }) {
   )
 }
 
-/** Comptes, relevés importés et sauvegardes. */
+/** Comptes, relevés importés, banque reliée et sauvegardes. */
 function DataTab({ onImport }: { onImport: () => void }) {
   return (
     <div className="space-y-8">
       <AccountsSection onImport={onImport} />
+      {!isDemo && <BankPreviewSection />}
       <BackupSection />
     </div>
   )
