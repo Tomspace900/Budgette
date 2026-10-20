@@ -221,8 +221,8 @@ export interface Settings {
   /** Mes noms, tels que les banques les écrivent : un virement qui en porte un est à moi. */
   ownerNames?: string[]
   /**
-   * Comptes suivis, découverts à l'import ; absent, ceux des premiers imports (voir `accountOf`).
-   * Leur type décide de l'épargne, des placements et des virements toujours internes.
+   * Comptes déclarés ; absent, aucun. Un import rattache chaque ligne au compte de même banque et
+   * même numéro. Leur type décide de l'épargne, des placements et des virements toujours internes.
    */
   accounts?: Account[]
   /**
@@ -787,21 +787,11 @@ export function normalizeSettings(saved: SavedSettings): StoredSettings {
     }
   })
   const missing = missingRequiredCategories(categories)
-  // Les règles de comptes d'avant les rattachements aux objectifs reçoivent l'objectif du compte.
-  let rulesChanged = false
-  const rules = saved.rules
-    .filter((rule) => !isRetiredRule(rule))
-    .map((rule) => {
-      if (!rule.id.startsWith('account-') || rule.plannedId !== undefined || rule.account === undefined) return rule
-      const goal = goalOf(rule.account, saved)
-      if (!goal) return rule
-      rulesChanged = true
-      return { ...rule, plannedId: goal.id }
-    })
+  const rules = saved.rules.filter((rule) => !isRetiredRule(rule))
   const referenceIncome = referenceIncomeOf(saved)
   const explicit =
     saved.envelopes?.length && saved.incomes !== undefined && saved.referenceIncome === referenceIncome
-  if (!changed && !rulesChanged && missing.length === 0 && rules.length === saved.rules.length && explicit) {
+  if (!changed && missing.length === 0 && rules.length === saved.rules.length && explicit) {
     return saved as StoredSettings
   }
   return {
@@ -829,10 +819,9 @@ function accountCategory(type: Account['type'], categories: Category[]): string 
  */
 export function withAccountRules(
   settings: Pick<Settings, 'rules' | 'accountRules' | 'categories' | 'savingsGoals' | 'accounts'>,
-  accounts: readonly Account[],
 ): Pick<Settings, 'rules' | 'accountRules'> | null {
   const done = new Set(settings.accountRules ?? [])
-  const pending = accounts.filter((a) => a.type !== 'current' && !done.has(a.id))
+  const pending = (settings.accounts ?? []).filter((a) => a.type !== 'current' && !done.has(a.id))
   if (pending.length === 0) return null
   const added: Rule[] = []
   for (const account of pending) {
@@ -843,7 +832,7 @@ export function withAccountRules(
     // Une règle sur ce seul compte, créée à la main, en tient lieu.
     const exists = settings.rules.some((r) => r.account === account.id && ruleSpecificity(r) === 1)
     // Elle rattache aussi à l'objectif d'épargne du compte, s'il en a un.
-    const goal = goalOf(account.id, { ...settings, accounts: [account, ...(settings.accounts ?? [])] })
+    const goal = goalOf(account.id, settings)
     if (!exists) added.push({ id: `account-${account.id}`, account: account.id, categoryId, ...(goal ? { plannedId: goal.id } : {}) })
   }
   if (done.size === (settings.accountRules ?? []).length) return null

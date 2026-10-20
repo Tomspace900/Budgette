@@ -82,10 +82,7 @@ export function parseCaisseEpargne(text: string, fileName = ''): ParsedFile {
   const dates = transactions.map((t) => t.bookedOn).sort()
   return {
     bank: 'caisseepargne',
-    accounts:
-      transactions.length > 0
-        ? [{ id: account, bank: 'caisseepargne', type: 'current', name: "Caisse d'Épargne", number: accountNumber }]
-        : [],
+    accounts: transactions.length > 0 ? [{ key: account, bank: 'caisseepargne', number: accountNumber }] : [],
     transactions,
     from: dates[0] ?? '',
     to: dates[dates.length - 1] ?? '',

@@ -6,16 +6,15 @@ import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
 import {
   type Account,
-  type AccountChoice,
-  type AccountProposal,
   ACCOUNT_TYPE_LABEL,
   type AccountType,
   BANK_NAME,
-  freeAccountId,
+  candidateAccounts,
+  type StatementAccount,
 } from '@/domain/accounts'
 import { useBackToClose } from '@/lib/useBackToClose'
 import { cn } from '@/lib/utils'
-import { answerAccounts as close, useAccountPrompt } from '@/store/accountPrompt'
+import { type AccountChoice, answerAccounts as close, useAccountPrompt } from '@/store/accountPrompt'
 
 const NEW = ''
 const TYPES = (Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map((type) => ({
@@ -24,13 +23,13 @@ const TYPES = (Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map((type) => (
 }))
 
 interface Draft {
-  /** Compte connu choisi, ou `NEW`. */
+  /** Compte déclaré choisi, ou `NEW` pour en déclarer un. */
   target: string
   name: string
   type: AccountType
 }
 
-/** Comptes d'un relevé à confirmer à l'import, monté une fois dans l'application. */
+/** Comptes inconnus d'un relevé, à rattacher à l'import ; monté une fois dans l'application. */
 export function AccountPromptDialog() {
   const { request, open } = useAccountPrompt()
   useBackToClose(open, () => close(null))
@@ -40,31 +39,39 @@ export function AccountPromptDialog() {
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-(--overlay) transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border bg-popover shadow-2xl transition duration-150 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0">
           {/* Un formulaire neuf par relevé : la clé remet les choix à zéro. */}
-          {request && <Form key={request.fileName} proposals={request.proposals} known={request.known} fileName={request.fileName} />}
+          {request && <Form key={request.fileName} unknown={request.unknown} accounts={request.accounts} fileName={request.fileName} />}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
   )
 }
 
-function Form({ proposals, known, fileName }: { proposals: AccountProposal[]; known: Account[]; fileName: string }) {
+function Form({ unknown, accounts, fileName }: { unknown: StatementAccount[]; accounts: Account[]; fileName: string }) {
   const [drafts, setDrafts] = useState<Draft[]>(() =>
-    proposals.map(({ account, match }) => ({ target: match ?? NEW, name: account.name, type: account.type })),
+    unknown.map((s) => {
+      const candidates = candidateAccounts(s, accounts)
+      return {
+        // Le seul compte possible est proposé, jamais choisi d'office : l'import le confirme.
+        target: candidates.length === 1 ? candidates[0].id : NEW,
+        name: s.name ?? BANK_NAME[s.bank],
+        type: s.type ?? 'current',
+      }
+    }),
   )
   const update = (i: number, patch: Partial<Draft>) => setDrafts((list) => list.map((d, j) => (j === i ? { ...d, ...patch } : d)))
-  const valid = drafts.every((d) => d.target !== NEW || d.name.trim() !== '')
+  const chosen = drafts.filter((d) => d.target !== NEW).map((d) => d.target)
+  // Un compte déclaré ne reçoit qu'un compte du relevé : il n'a qu'un numéro.
+  const valid = drafts.every((d) => d.target !== NEW || d.name.trim() !== '') && new Set(chosen).size === chosen.length
 
-  const submit = () => {
-    const taken = known.map((a) => a.id)
-    const choices = proposals.map(({ account }, i): AccountChoice => {
-      const d = drafts[i]
-      if (d.target !== NEW) return { id: account.id, target: d.target }
-      const id = freeAccountId(account.id, taken)
-      taken.push(id)
-      return { id: account.id, create: { ...account, id, name: d.name.trim().replace(/\s+/g, ' '), type: d.type } }
-    })
-    close(choices)
-  }
+  const submit = () =>
+    close(
+      unknown.map((s, i): AccountChoice => {
+        const d = drafts[i]
+        if (d.target !== NEW) return { key: s.key, account: d.target }
+        const name = d.name.trim().replace(/\s+/g, ' ')
+        return { key: s.key, declare: { bank: s.bank, type: d.type, name, ...(s.number ? { number: s.number } : {}) } }
+      }),
+    )
 
   return (
     <form
@@ -75,26 +82,26 @@ function Form({ proposals, known, fileName }: { proposals: AccountProposal[]; kn
       }}
     >
       <div className="px-5 pt-5">
-        <Dialog.Title className="text-base font-medium">{proposals.length > 1 ? 'Comptes du relevé' : 'Compte du relevé'}</Dialog.Title>
+        <Dialog.Title className="text-base font-medium">{unknown.length > 1 ? 'Comptes inconnus' : 'Compte inconnu'}</Dialog.Title>
         <Dialog.Description className="mt-1 truncate text-sm text-muted-foreground">{fileName}</Dialog.Description>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-        {proposals.map(({ account }, i) => {
+        {unknown.map((s, i) => {
           const d = drafts[i]
-          const sameBank = known.filter((a) => a.bank === account.bank)
           return (
-            <fieldset key={account.id} className="min-w-0 space-y-2 rounded-lg border p-3">
+            <fieldset key={s.key} className="min-w-0 space-y-2 rounded-lg border p-3">
               <legend className="px-1 text-xs text-muted-foreground">
-                {BANK_NAME[account.bank]}
-                {account.number && <span className="num"> · …{account.number.slice(-4)}</span>}
+                {BANK_NAME[s.bank]}
+                {s.number ? <span className="num"> · {s.number}</span> : ' · sans numéro'}
+                {s.type && ` · ${ACCOUNT_TYPE_LABEL[s.type]}`}
               </legend>
               <Picker
                 label="Compte"
                 value={d.target}
                 onChange={(target) => update(i, { target })}
                 options={[
-                  { value: NEW, label: 'Nouveau compte' },
-                  ...sameBank.map((a) => ({ value: a.id, label: a.name, icon: <AccountIcon account={a} /> })),
+                  { value: NEW, label: 'Déclarer un compte' },
+                  ...candidateAccounts(s, accounts).map((a) => ({ value: a.id, label: a.name, icon: <AccountIcon account={a} /> })),
                 ]}
                 className="w-full"
               />
@@ -110,7 +117,7 @@ function Form({ proposals, known, fileName }: { proposals: AccountProposal[]; kn
                     label="Type du compte"
                     value={d.type}
                     onChange={(type) => update(i, { type: type as AccountType })}
-                    options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank: account.bank }} /> }))}
+                    options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank: s.bank }} /> }))}
                     className="shrink-0"
                   />
                 </div>

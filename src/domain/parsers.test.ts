@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { computeBase, computeMonth } from './budget'
-import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from './fixtures'
+import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, FIXTURE_ACCOUNTS, LIVRET, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { nameWords, reconcile } from './reconcile'
 import { EMPTY_TARGETS, type Settings, withAccountRules } from './settings'
 import { TEST_SETTINGS } from './testSettings'
 
-// Comptes d'un premier import : chacun est nouveau et garde l'identifiant que le relevé lui donne.
+// Comptes déclarés dont l'identifiant reprend la clé que le relevé donne au compte.
 const BOURSO_ID = 'boursobank:00012345678'
 const LIVRET_ID = 'boursobank:00087654321'
 const CE_ID = 'caisseepargne:00011122233'
-const ACCOUNTS = [BOURSO, LIVRET, TR].flatMap((csv) => parseBankCsv(csv).accounts)
+const ACCOUNTS = FIXTURE_ACCOUNTS
 
 describe('BoursoBank', () => {
   const parsed = parseBankCsv(BOURSO)
@@ -42,11 +42,9 @@ describe('BoursoBank', () => {
   it('neutralise les mouvements internes et reconnaît le Livret A', () => {
     expect(parsed.transactions.filter((t) => t.flow === 'internal').map((t) => t.amount)).toEqual([-25000])
     const livret = parseBankCsv(LIVRET)
-    expect(livret.accounts).toEqual([
-      { id: LIVRET_ID, bank: 'boursobank', type: 'savings', name: 'LIVRET A', number: '00087654321' },
-    ])
+    expect(livret.accounts).toEqual([{ key: LIVRET_ID, bank: 'boursobank', number: '00087654321', name: 'LIVRET A' }])
     expect(livret.closingBalances[LIVRET_ID]).toBe(525000)
-    expect(parsed.accounts).toMatchObject([{ id: BOURSO_ID, type: 'current', name: 'Perso' }])
+    expect(parsed.accounts).toEqual([{ key: BOURSO_ID, bank: 'boursobank', number: '00012345678', name: 'Perso' }])
   })
 
   it('refuse un fichier au mauvais format', () => {
@@ -60,7 +58,7 @@ describe('Trade Republic', () => {
 
   it('distingue carte, ordres, intérêts et virements', () => {
     expect(parsed.bank).toBe('traderepublic')
-    expect(parsed.accounts.map((a) => [a.id, a.type]).sort()).toEqual([['pea', 'investment'], ['tr', 'current']])
+    expect(parsed.accounts.map((a) => [a.key, a.type]).sort()).toEqual([['pea', 'investment'], ['tr', 'current']])
     const kinds = Object.fromEntries(parsed.transactions.map((t) => [t.id, t.kind]))
     expect(kinds).toEqual({ 'tr:i1': 'interest', 'tr:t1': 'transfer', 'tr:t2': 'transfer', 'tr:t3': 'transfer', 'tr:b1': 'trade', 'tr:c1': 'card', 'tr:c2': 'card' })
     expect(parsed.transactions.find((t) => t.id === 'tr:c1')).toMatchObject({ amount: -4230, mcc: '5411', label: 'SUPER MARCHE' })
@@ -73,7 +71,7 @@ describe("Caisse d'Épargne", () => {
   const byLabel = (label: string) => parsed.transactions.find((t) => t.label === label)!
 
   it('lit débit et crédit, dates françaises, numéro de compte tiré du nom du fichier', () => {
-    expect(parsed).toMatchObject({ bank: 'caisseepargne', accounts: [{ id: CE_ID, type: 'current', number: '00011122233' }], from: '2026-03-02', to: '2026-03-09', closingBalances: {} })
+    expect(parsed).toMatchObject({ bank: 'caisseepargne', accounts: [{ key: CE_ID, bank: 'caisseepargne', number: '00011122233' }], from: '2026-03-02', to: '2026-03-09', closingBalances: {} })
     expect(parsed.transactions.map((t) => t.amount)).toEqual([-2450, 1200, -1530, -800, 800])
     expect(parsed.transactions.every((t) => t.accountNumber === '00011122233')).toBe(true)
     expect(parseBankCsv(CAISSE_EPARGNE).transactions[0]).toMatchObject({ account: 'ce', accountNumber: undefined })
@@ -240,7 +238,7 @@ describe('rapprochement et budget', () => {
         { id: 'u-rent', categoryId: 'housing', plannedId: 'rent', contains: 'MARTIN IMMOBILIER' },
         { id: 'u-super', categoryId: 'daily', contains: 'SUPER MARCHE' },
         { id: 'u-paul', categoryId: 'daily', contains: 'BOULANGERIE' },
-        ...withAccountRules(TEST_SETTINGS, ACCOUNTS)!.rules,
+        ...withAccountRules({ ...TEST_SETTINGS, accounts: ACCOUNTS })!.rules,
       ],
       targetHistory: [
         {

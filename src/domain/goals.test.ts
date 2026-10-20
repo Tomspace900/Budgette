@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Account } from './accounts'
 import { computeBase } from './budget'
-import { accountOf } from './accounts'
 import {
   cushionTarget,
   DEFAULT_GOALS,
@@ -12,6 +11,7 @@ import {
   type Targets,
   withAccountRules,
 } from './settings'
+import { TEST_ACCOUNTS } from './testSettings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -31,9 +31,11 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
 
 const targets: Targets = { salary: 300000, envelope: 50000, envelopeGroceries: 30000, dca: 20000, livretProvision: 10000, planned: {} }
 // Comme un utilisateur : les règles des comptes livret et PEA, et une règle pour les intérêts.
-const accountRules = withAccountRules(DEFAULT_SETTINGS, [accountOf('livretA'), accountOf('pea')])!
+const accounts = TEST_ACCOUNTS.filter((a) => a.type !== 'current')
+const accountRules = withAccountRules({ ...DEFAULT_SETTINGS, accounts })!
 const base: Settings = {
   ...DEFAULT_SETTINGS,
+  accounts: TEST_ACCOUNTS,
   ...accountRules,
   rules: [{ id: 'int', categoryId: 'interest', contains: 'INTERETS' }, ...accountRules.rules],
   targetHistory: [{ from: '2026-01', targets }],
@@ -71,11 +73,11 @@ describe('objectifs d’épargne', () => {
     const ldds: Account = { id: 'boursobank:9', bank: 'boursobank', type: 'savings', name: 'LDDS', goal: 'precaution' }
     const withGoal: Settings = {
       ...base,
-      accounts: [ldds],
+      accounts: [...TEST_ACCOUNTS, ldds],
       savingsGoals: [...DEFAULT_GOALS, { id: 'precaution', name: 'Précaution', type: 'savings' }],
     }
     // La règle créée pour le LDDS le rattache à son objectif.
-    const settings: Settings = { ...withGoal, ...withAccountRules(withGoal, [ldds]) }
+    const settings: Settings = { ...withGoal, ...withAccountRules(withGoal) }
     expect(goalOf('livretA', settings)?.id).toBe('livret')
     expect(goalOf(ldds.id, settings)?.id).toBe('precaution')
     expect(goalOf('bourso', settings)).toBeUndefined()

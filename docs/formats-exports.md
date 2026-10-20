@@ -19,12 +19,9 @@ lisible), `rawLabel` (libellé brut), `note`, `bankCategory` / `bankParentCatego
 
 ## 1. BoursoBank — `bourso.ts`
 
-Un export couvre tous les comptes du client. Chacun est décrit par son numéro (`Numéro Compte`) :
-identifiant provisoire `boursobank:<numéro>`, nom proposé tiré de `Libellé Compte`, type proposé
-« épargne » quand ce libellé contient « livret », « LDD » ou « LEP », sinon « compte courant ».
-L'import le retrouve parmi les comptes connus par son numéro, sinon demande à quel compte il
-correspond ou son nom et son type (voir `src/domain/accounts.ts`) : les opérations des premiers
-imports restent dans `bourso` et `livretA`.
+Un export couvre tous les comptes du client. Chacun est désigné par son numéro (`Numéro Compte`) :
+chaque ligne va au compte déclaré BoursoBank de ce numéro (voir `src/domain/accounts.ts`) ; un
+numéro inconnu se rattache ou se déclare à l'import, avec `Libellé Compte` proposé comme nom.
 
 ### Fichier
 
@@ -194,8 +191,8 @@ faux, un salaire versé ici serait reconnu par son payeur s'il l'est déjà aill
 
 ### Numéro de compte et rapprochement
 
-Le numéro est tiré du nom du fichier (`accountNumber`) ; un fichier renommé, sans numéro, propose
-le compte Caisse d'Épargne connu s'il n'y en a qu'un de ce type, à confirmer à l'import. Le numéro sert aussi au rapprochement : un virement reçu chez Trade Republic dont l'IBAN contient ce
+Le numéro est tiré du nom du fichier (`accountNumber`) et désigne le compte déclaré ; un fichier
+renommé, sans numéro, demande à l'import à quel compte Caisse d'Épargne il correspond. Le numéro sert aussi au rapprochement : un virement reçu chez Trade Republic dont l'IBAN contient ce
 numéro est interne. Les virements entre BoursoBank et la Caisse d'Épargne n'ont pas d'IBAN de
 contrepartie : un virement dont le libellé porte un de **mes noms** (Réglages → Règles) est
 interne, et il est apparié à son miroir (même montant au centime, signe opposé, 3 jours près)
@@ -234,9 +231,9 @@ Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informati
 
 ## 3. Trade Republic — `tradeRepublic.ts`
 
-Comptes produits, aux identifiants fixes (un client n'a qu'un compte espèces et au plus un PEA,
-l'export ne donne aucun numéro) : `pea` (`account_type` = `PEA`, placement) et `tr` (le reste,
-compte espèces).
+L'export ne donne aucun numéro ; un client n'a qu'un compte espèces et au plus un PEA. Chaque
+ligne va donc au compte déclaré Trade Republic du type que donne `account_type` : `PEA`
+(placement), sinon compte courant.
 
 ### Fichier
 
@@ -257,7 +254,7 @@ Reconnu à l'en-tête `datetime,date,account_type,` ; colonnes lues par nom.
 | --- | --- | --- | --- |
 | 1 | `datetime` | ISO 8601 UTC, 3 ou 6 décimales | non lu |
 | 2 | `date` | `AAAA-MM-JJ` | `bookedOn` et `date` |
-| 3 | `account_type` | `PEA`, `DEFAULT` | compte `pea` / `tr` |
+| 3 | `account_type` | `PEA`, `DEFAULT` | compte déclaré de placement / compte courant |
 | 4 | `category` | `CASH`, `TRADING` | `bankCategory` ; `TRADING` → `trade` |
 | 5 | `type` | type précis (ci-dessous) | `bankType`, `kind`, flux |
 | 6 | `asset_class` | `STOCK`, `FUND`, vide pour les espèces | non lu |

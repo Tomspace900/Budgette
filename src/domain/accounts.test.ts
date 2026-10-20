@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { type Account, accountOf, assignAccounts, defaultChoices, freeAccountId, proposeAccounts } from './accounts'
-import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET } from './fixtures'
+import { type Account, accountOf, attachAccounts, candidateAccounts, declaredAccount } from './accounts'
+import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { reconcile } from './reconcile'
 import { DEFAULT_SETTINGS, resolveCategory, SAVINGS, withAccountRules } from './settings'
-import type { ParsedFile, Transaction } from './types'
-
-const BOURSO_ID = 'boursobank:00012345678'
+import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -23,73 +21,56 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   ...over,
 })
 
-/** Import sans rien demander : chaque compte lu va au compte proposé, sinon devient nouveau. */
-const importAs = (file: ParsedFile, accounts: Account[], stored: Transaction[]) =>
-  assignAccounts(file, defaultChoices(proposeAccounts(file.accounts, accounts, stored)))
+const perso: Account = { id: 'a1', bank: 'boursobank', type: 'current', name: 'Perso', number: '000 1234 5678' }
+const ce: Account = { id: 'a2', bank: 'caisseepargne', type: 'current', name: 'CE', number: '00011122233' }
+const tr: Account = { id: 'a3', bank: 'traderepublic', type: 'current', name: 'TR' }
+const pea: Account = { id: 'a4', bank: 'traderepublic', type: 'investment', name: 'PEA' }
+const declared = [perso, ce, tr, pea]
 
-describe('comptes des premiers imports', () => {
-  // Opérations enregistrées avant que les comptes soient des réglages.
-  const stored = [
-    tx('b', { account: 'bourso', accountNumber: '00012345678' }),
-    tx('l', { account: 'livretA', accountNumber: '00087654321' }),
-    tx('c', { account: 'ce', accountNumber: '00011122233' }),
-  ]
-
-  it('sont retrouvés par leur numéro, sans rien demander, et gardent leur identifiant', () => {
+describe('rattachement d’un relevé aux comptes déclarés', () => {
+  it('par la banque et le numéro, quelle que soit sa mise en forme', () => {
     const bourso = parseBankCsv(BOURSO)
-    expect(proposeAccounts(bourso.accounts, [], stored)).toEqual([{ account: bourso.accounts[0], match: 'bourso', sure: true }])
-    const assigned = importAs(bourso, [], stored)
-    expect(assigned.accountIds).toEqual(['bourso'])
-    expect(new Set(assigned.transactions.map((t) => t.account))).toEqual(new Set(['bourso']))
-    expect(assigned.closingBalances).toEqual({ bourso: 149040 })
-    expect(assigned.created).toEqual([])
-    expect(importAs(parseBankCsv(LIVRET), [], stored).accountIds).toEqual(['livretA'])
-    expect(importAs(parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME), [], stored).accountIds).toEqual(['ce'])
+    expect(bourso.accounts.map((s) => declaredAccount(s, declared)?.id)).toEqual(['a1'])
+    const file = parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME)
+    expect(declaredAccount(file.accounts[0], declared)).toBe(ce)
+    // Même numéro chez une autre banque : rien.
+    expect(declaredAccount({ ...file.accounts[0], bank: 'boursobank' }, declared)).toBeUndefined()
   })
 
-  it('gardent leur type et leur nom sans réglage', () => {
-    expect(accountOf('livretA')).toMatchObject({ bank: 'boursobank', type: 'savings', name: 'Livret A' })
-    expect(accountOf('pea')).toMatchObject({ bank: 'traderepublic', type: 'investment' })
-  })
-})
-
-describe('compte inconnu à l’import', () => {
-  it('un autre numéro chez la même banque est à confirmer, proposé comme compte nouveau au type deviné', () => {
-    const stored = [tx('b', { account: 'bourso', accountNumber: '00012345678' })]
-    const ldds = parseBankCsv(BOURSO.replaceAll('00012345678;Perso', '00099999999;"LDDS"'))
-    const [proposal] = proposeAccounts(ldds.accounts, [], stored)
-    expect(proposal).toEqual({
-      account: { id: 'boursobank:00099999999', bank: 'boursobank', type: 'savings', name: 'LDDS', number: '00099999999' },
-      match: undefined,
-      sure: false,
-    })
+  it('sans numéro, Trade Republic va au compte déclaré du type donné par la ligne', () => {
+    const file = parseBankCsv(TR)
+    expect(file.accounts.map((s) => [s.key, declaredAccount(s, declared)?.id])).toEqual([
+      ['tr', 'a3'],
+      ['pea', 'a4'],
+    ])
+    // Deux comptes du même type : on ne choisit pas.
+    expect(declaredAccount(file.accounts[0], [...declared, { ...tr, id: 'a5' }])).toBeUndefined()
   })
 
-  it('prend le nom et le type confirmés, ou rejoint le compte existant choisi', () => {
+  it("un numéro inconnu ou un relevé Caisse d'Épargne renommé ne trouvent rien", () => {
+    expect(declaredAccount(parseBankCsv(BOURSO.replaceAll('00012345678', '00099999999')).accounts[0], declared)).toBeUndefined()
+    expect(declaredAccount(parseBankCsv(CAISSE_EPARGNE, 'releve.csv').accounts[0], declared)).toBeUndefined()
+  })
+
+  it('propose les comptes de la banque, sans numéro quand le relevé en donne un', () => {
+    const bare: Account = { id: 'a6', bank: 'boursobank', type: 'savings', name: 'Livret' }
+    const unknownNumber = parseBankCsv(BOURSO.replaceAll('00012345678', '00099999999')).accounts[0]
+    expect(candidateAccounts(unknownNumber, [...declared, bare])).toEqual([bare])
+    const renamed = parseBankCsv(CAISSE_EPARGNE, 'releve.csv').accounts[0]
+    expect(candidateAccounts(renamed, declared)).toEqual([ce])
+  })
+
+  it('les opérations et les soldes prennent l’identifiant du compte déclaré', () => {
     const file = parseBankCsv(BOURSO)
-    const created = { ...file.accounts[0], name: 'Joint', type: 'current' as const }
-    expect(assignAccounts(file, [{ id: BOURSO_ID, create: created }]).created).toEqual([created])
-    const merged = assignAccounts(file, [{ id: BOURSO_ID, target: 'bourso' }])
-    expect(merged).toMatchObject({ accountIds: ['bourso'], created: [] })
-    expect(merged.transactions.every((t) => t.account === 'bourso')).toBe(true)
+    const attached = attachAccounts(file, new Map([[file.accounts[0].key, 'a1']]))
+    expect(attached.accountIds).toEqual(['a1'])
+    expect(attached.transactions.every((t) => t.account === 'a1')).toBe(true)
+    expect(attached.closingBalances).toEqual({ a1: 149040 })
+    expect(() => attachAccounts(file, new Map())).toThrow('non rattaché')
   })
 
-  it('un compte créé est retrouvé ensuite par son numéro', () => {
-    const known: Account[] = [{ id: BOURSO_ID, bank: 'boursobank', type: 'current', name: 'Perso', number: '00012345678' }]
-    expect(proposeAccounts(parseBankCsv(BOURSO).accounts, known, [])[0]).toMatchObject({ match: BOURSO_ID, sure: true })
-  })
-
-  it("un relevé Caisse d'Épargne renommé, sans numéro, propose le seul compte de la banque, à confirmer", () => {
-    const known: Account[] = [
-      { id: 'caisseepargne:00011122233', bank: 'caisseepargne', type: 'current', name: 'CE', number: '00011122233' },
-    ]
-    const [proposal] = proposeAccounts(parseBankCsv(CAISSE_EPARGNE, 'releve.csv').accounts, known, [])
-    expect(proposal).toMatchObject({ match: 'caisseepargne:00011122233', sure: false })
-  })
-
-  it('un compte nouveau prend un identifiant libre', () => {
-    expect(freeAccountId('ce', ['bourso'])).toBe('ce')
-    expect(freeAccountId('ce', ['ce', 'ce-2'])).toBe('ce-3')
+  it('un compte retiré des réglages reste lisible, en compte courant', () => {
+    expect(accountOf('a9', declared)).toMatchObject({ id: 'a9', type: 'current', name: 'a9' })
   })
 })
 
@@ -99,7 +80,7 @@ describe('type de compte', () => {
   it('un livret reçoit sa règle d’épargne, quelle que soit sa banque', () => {
     const t = tx('versement', { account: ldds.id, amount: 10000 })
     const settings = { ...DEFAULT_SETTINGS, accounts: [ldds] }
-    expect(resolveCategory(t, { ...settings, ...withAccountRules(settings, [ldds]) }).categoryId).toBe(SAVINGS)
+    expect(resolveCategory(t, { ...settings, ...withAccountRules(settings) }).categoryId).toBe(SAVINGS)
   })
 
   it('un virement de livret retrouve son miroir dans une autre banque, sans mon nom', () => {

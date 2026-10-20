@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { categoryStyle } from './categoryStyle'
 import { parseQuery, searchTransactions, textWords } from './search'
 import { DEFAULT_SETTINGS } from './settings'
+import { TEST_ACCOUNTS } from './testSettings'
 import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
@@ -25,7 +26,7 @@ const all = [
   tx('bistrot', { account: 'tr', label: 'LE BISTROT', rawLabel: 'LE BISTROT', mcc: '5812', amount: -1800, date: '2026-02-20', budgetMonth: '2026-02' }),
   tx('refund', { label: 'Remboursement Dupont', rawLabel: 'VIR DUPONT', kind: 'transfer', amount: 4689 }),
 ]
-const classified = { ...DEFAULT_SETTINGS, assignments: { ikea: 'housing', bistrot: 'outings' } }
+const classified = { ...DEFAULT_SETTINGS, accounts: TEST_ACCOUNTS, assignments: { ikea: 'housing', bistrot: 'outings' } }
 const ids = (query: string) => searchTransactions(all, classified, query).map((t) => t.id)
 
 describe('recherche', () => {

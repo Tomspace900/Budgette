@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { type Account, knownAccounts } from '@/domain/accounts'
+import type { Account } from '@/domain/accounts'
 import {
   type Category,
   DEFAULT_SETTINGS,
@@ -24,7 +24,6 @@ import {
   withNewBudget,
   withoutBudget,
 } from '@/domain/settings'
-import type { Transaction } from '@/domain/types'
 import { mutate, reportSyncError } from '@/lib/convex'
 import { toastUndo } from './toast'
 import { api } from '../../convex/_generated/api'
@@ -68,10 +67,12 @@ interface SettingsState extends Settings {
   setPlannedPeriod: (id: string, period: 'monthly' | 'yearly') => void
   setProjection: (patch: Partial<Settings['projection']>) => void
   setOwnerNames: (names: string[]) => void
-  /** Renomme un compte ou change son type ; un compte des premiers imports rejoint les réglages. */
-  updateAccount: (account: Account, patch: Partial<Pick<Account, 'name' | 'type' | 'goal'>>) => void
-  /** Ajoute les comptes découverts par un import. */
-  addAccounts: (accounts: Account[]) => void
+  /** Déclare un compte ; renvoie son identifiant. */
+  addAccount: (account: Omit<Account, 'id'>) => string
+  /** Renomme un compte, change son type, son numéro ou son objectif ; la banque reste. */
+  updateAccount: (id: string, patch: Partial<Pick<Account, 'name' | 'type' | 'number' | 'goal'>>) => void
+  /** Retire un compte déclaré ; à réserver à un compte sans opérations. */
+  removeAccount: (id: string) => void
   /** Renvoie l'identifiant de l'objectif créé. */
   addGoal: (name: string, type: SavingsGoal['type']) => string
   updateGoal: (id: string, patch: Partial<Pick<SavingsGoal, 'name'>>) => void
@@ -236,12 +237,22 @@ export const useSettings = create<SettingsState>()((set) => ({
 
       setProjection: (patch) => set(({ projection }) => ({ projection: { ...projection, ...patch } })),
       setOwnerNames: (ownerNames) => set({ ownerNames }),
-      updateAccount: (account, patch) =>
+      addAccount: (account) => {
+        const id = uid()
+        set(({ accounts = [] }) => ({ accounts: [...accounts, { id, ...account }] }))
+        return id
+      },
+      updateAccount: (id, patch) =>
         set(({ accounts = [] }) => ({
-          accounts: accounts.some((a) => a.id === account.id)
-            ? accounts.map((a) => (a.id === account.id ? { ...a, ...patch } : a))
-            : [...accounts, { ...account, ...patch }],
+          accounts: accounts.map((a) => {
+            if (a.id !== id) return a
+            const next = { ...a, ...patch }
+            // Un numéro effacé n'est plus un numéro : le compte n'en a pas.
+            if (next.number !== undefined && next.number.trim() === '') delete next.number
+            return next
+          }),
         })),
+      removeAccount: (id) => set(({ accounts = [] }) => ({ accounts: accounts.filter((a) => a.id !== id) })),
       addGoal: (name, type) => {
         const id = uid()
         set((state) => ({ savingsGoals: [...goalsOf(state), { id, name, type }] }))
@@ -265,10 +276,6 @@ export const useSettings = create<SettingsState>()((set) => ({
       addBudget: (from) => set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from) })),
       moveBudget: (from, to) => set(({ targetHistory }) => ({ targetHistory: withMovedBudget(targetHistory, from, to) })),
       removeBudget: (from) => set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) })),
-      addAccounts: (added) =>
-        set(({ accounts = [] }) => ({
-          accounts: [...accounts, ...added.filter((a) => !accounts.some((x) => x.id === a.id))],
-        })),
 
 }))
 
@@ -426,12 +433,10 @@ function schedulePush(): void {
 }
 
 /**
- * Donne leur règle aux comptes d'épargne et de placement qui n'en ont jamais reçu, y compris ceux
- * des premiers imports, connus par leurs opérations (`withAccountRules`). À appeler une fois les
- * réglages du serveur reçus.
+ * Donne leur règle aux comptes d'épargne et de placement déclarés qui n'en ont jamais reçu
+ * (`withAccountRules`). À appeler une fois les réglages du serveur reçus.
  */
-export function ensureAccountRules(transactions: readonly Transaction[]): void {
-  const state = useSettings.getState()
-  const next = withAccountRules(state, knownAccounts(state.accounts, transactions))
+export function ensureAccountRules(): void {
+  const next = withAccountRules(useSettings.getState())
   if (next) useSettings.setState(next)
 }

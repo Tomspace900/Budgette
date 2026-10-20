@@ -1,12 +1,16 @@
 import { create } from 'zustand'
-import type { Account, AccountChoice, AccountProposal } from '@/domain/accounts'
+import type { Account, StatementAccount } from '@/domain/accounts'
+import type { AccountId } from '@/domain/types'
+
+/** Compte choisi pour un compte de relevé inconnu : un compte déclaré, ou un compte à déclarer. */
+export type AccountChoice = { key: string; account: AccountId } | { key: string; declare: Omit<Account, 'id'> }
 
 export interface AccountRequest {
   fileName: string
-  /** Comptes lus que l'import n'a pas retrouvés à coup sûr. */
-  proposals: AccountProposal[]
-  /** Comptes connus, auxquels un compte lu peut correspondre. */
-  known: Account[]
+  /** Comptes du relevé qu'aucun compte déclaré n'a retrouvés. */
+  unknown: StatementAccount[]
+  /** Comptes déclarés. */
+  accounts: Account[]
   resolve: (choices: AccountChoice[] | null) => void
 }
 
@@ -16,8 +20,8 @@ export const useAccountPrompt = create<{ request: AccountRequest | null; open: b
 }))
 
 /**
- * Demande à quel compte correspond chaque compte lu non reconnu, ou son nom et son type s'il est
- * nouveau. `null` : le fichier n'est pas importé.
+ * Demande, pour chaque compte inconnu d'un relevé, le compte déclaré auquel il correspond ou le
+ * compte à déclarer. `null` : le fichier n'est pas importé.
  */
 export function askAccounts(options: Omit<AccountRequest, 'resolve'>): Promise<AccountChoice[] | null> {
   return new Promise((resolve) => useAccountPrompt.setState({ request: { ...options, resolve }, open: true }))

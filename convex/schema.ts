@@ -2,10 +2,7 @@ import { authTables } from '@convex-dev/auth/server'
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
 
-/**
- * Identifiant de compte. Les premiers imports n'en connaissaient que cinq (`bourso`, `livretA`,
- * `tr`, `pea`, `ce`), toujours valides ; les comptes découverts depuis sont décrits dans les réglages.
- */
+/** Identifiant d'un compte déclaré dans les réglages (`accounts`). */
 const account = v.string()
 export const bank = v.union(v.literal('boursobank'), v.literal('traderepublic'), v.literal('caisseepargne'))
 
@@ -107,7 +104,7 @@ export const settingsFields = {
   savingsGoals: v.optional(
     v.array(v.object({ id: v.string(), name: v.string(), type: v.union(v.literal('savings'), v.literal('investment')) })),
   ),
-  /** Comptes suivis, au même format que `Account` dans `src/domain/accounts.ts`. */
+  /** Comptes déclarés, au même format que `Account` dans `src/domain/accounts.ts`. */
   accounts: v.optional(
     v.array(
       v.object({

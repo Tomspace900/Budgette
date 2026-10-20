@@ -1,3 +1,4 @@
+import type { Account } from './accounts'
 /**
  * Relevés entièrement fictifs, au format exact des exports réels. Ils servent aux tests
  * et au mode démonstration du serveur de développement.
@@ -46,3 +47,15 @@ export const CAISSE_EPARGNE = [
   '02/03/2026;COTISATIONS BANCAIRES;COTIS FORMULE EXEMPLE;;;Frais bancaires;Banque et assurances;Frais bancaires;-8,00;;02/03/2026;02/03/2026;0',
   '02/03/2026;REMISE COTISATIONS;REMB COTIS FORMULE EXEMPLE;;;Frais bancaires;Banque et assurances;Frais bancaires;;+8,00;02/03/2026;02/03/2026;0',
 ].join('\n')
+
+/**
+ * Comptes déclarés des relevés ci-dessus. Leurs identifiants reprennent la clé que chaque relevé
+ * donne à son compte : les opérations lues s'utilisent telles quelles.
+ */
+export const FIXTURE_ACCOUNTS: Account[] = [
+  { id: 'boursobank:00012345678', bank: 'boursobank', type: 'current', name: 'Perso', number: '00012345678' },
+  { id: 'boursobank:00087654321', bank: 'boursobank', type: 'savings', name: 'Livret A', number: '00087654321' },
+  { id: 'tr', bank: 'traderepublic', type: 'current', name: 'Trade Republic' },
+  { id: 'pea', bank: 'traderepublic', type: 'investment', name: 'PEA' },
+  { id: 'caisseepargne:00011122233', bank: 'caisseepargne', type: 'current', name: "Caisse d'Épargne", number: '00011122233' },
+]

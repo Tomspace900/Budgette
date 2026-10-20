@@ -1,7 +1,7 @@
 import { budgetMonthOf } from '../budgetMonth'
 import { parseCsv } from '../csv'
 import { parseDecimalAmount, parseFrenchAmount } from '../money'
-import type { Account } from '../accounts'
+import type { StatementAccount } from '../accounts'
 import type { BalanceCheck, ParsedFile, Transaction, TxKind } from '../types'
 
 // L'export contient deux colonnes « Solde » : l'index 6 est le montant de
@@ -50,7 +50,7 @@ export function parseBourso(text: string): ParsedFile {
   }
 
   const seen = new Map<string, number>()
-  const accounts: Account[] = []
+  const accounts: StatementAccount[] = []
   const closingBalances: ParsedFile['closingBalances'] = {}
   const transactions = rows.map((row, i): Transaction => {
     if (row.length < EXPECTED_HEADER.length) {
@@ -62,15 +62,8 @@ export function parseBourso(text: string): ParsedFile {
     const accountNumber = row[COL.accountNumber]
     // Un export couvre tous les comptes du client, distingués par leur numéro.
     const account = `boursobank:${accountNumber}`
-    if (!accounts.some((a) => a.id === account)) {
-      const label = row[COL.accountLabel]
-      accounts.push({
-        id: account,
-        bank: 'boursobank',
-        type: /livret|ldd|lep\b/i.test(label) ? 'savings' : 'current',
-        name: label || 'BoursoBank',
-        number: accountNumber,
-      })
+    if (!accounts.some((a) => a.key === account)) {
+      accounts.push({ key: account, bank: 'boursobank', number: accountNumber, name: row[COL.accountLabel] || undefined })
     }
     const { kind, name, date } = readLabel(rawLabel)
     const category = row[COL.category]

@@ -1,7 +1,7 @@
 import { budgetMonthOf } from '../budgetMonth'
 import { parseCsv } from '../csv'
 import { parseDecimalAmount } from '../money'
-import type { Account } from '../accounts'
+import type { StatementAccount } from '../accounts'
 import type { ParsedFile, Transaction, TxKind } from '../types'
 
 const REQUIRED = [
@@ -24,12 +24,12 @@ const REQUIRED = [
 export const TR_INTERNAL_TYPES = ['TRANSFER_IN', 'TRANSFER_OUT']
 
 /**
- * Un client Trade Republic a un compte espèces et, au plus, un PEA : leurs identifiants sont fixes,
- * l'export ne donne aucun numéro.
+ * Un client Trade Republic a un compte espèces et, au plus, un PEA. L'export ne donne aucun
+ * numéro : chaque ligne va au compte déclaré du type de sa colonne `account_type`.
  */
-const ACCOUNTS: Record<'tr' | 'pea', Account> = {
-  tr: { id: 'tr', bank: 'traderepublic', type: 'current', name: 'Trade Republic' },
-  pea: { id: 'pea', bank: 'traderepublic', type: 'investment', name: 'PEA' },
+const ACCOUNTS: Record<'tr' | 'pea', StatementAccount> = {
+  tr: { key: 'tr', bank: 'traderepublic', type: 'current' },
+  pea: { key: 'pea', bank: 'traderepublic', type: 'investment' },
 }
 
 export function isTradeRepublicCsv(text: string): boolean {

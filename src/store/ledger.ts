@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { type AccountChoice, assignAccounts, defaultChoices, knownAccounts, proposeAccounts } from '@/domain/accounts'
+import { attachAccounts, declaredAccount } from '@/domain/accounts'
 import type { LedgerData } from '@/domain/backup'
 import { renamed } from '@/domain/labels'
 import { decodeCsv, parseBankCsv } from '@/domain/parsers'
@@ -92,23 +92,30 @@ export const useLedger = create<LedgerState>()((set, get) => ({
     for (const file of files) {
       try {
         const parsed = parseBankCsv(decodeCsv(await file.arrayBuffer()), file.name)
-        // Les comptes du relevé retrouvent les comptes connus par leur numéro ; les autres se
-        // confirment (compte existant, ou nom et type du compte nouveau) avant l'import.
-        const accounts = useSettings.getState().accounts ?? []
-        const proposals = proposeAccounts(parsed.accounts, accounts, get().transactions)
-        const unsure = proposals.filter((p) => !p.sure)
-        let choices: AccountChoice[] = defaultChoices(proposals.filter((p) => p.sure))
-        if (unsure.length > 0) {
-          const answer = await askAccounts({
-            fileName: file.name,
-            proposals: unsure,
-            known: knownAccounts(accounts, get().transactions),
-          })
+        // Chaque compte du relevé va au compte déclaré de même banque et même numéro ; un compte
+        // inconnu arrête l'import du fichier tant qu'on ne l'a pas rattaché ou déclaré.
+        const ids = new Map<string, AccountId>()
+        const unknown = parsed.accounts.filter((s) => {
+          const account = declaredAccount(s, useSettings.getState().accounts ?? [])
+          if (account) ids.set(s.key, account.id)
+          return !account
+        })
+        if (unknown.length > 0) {
+          const answer = await askAccounts({ fileName: file.name, unknown, accounts: useSettings.getState().accounts ?? [] })
           if (answer === null) continue
-          choices = [...choices, ...answer]
+          const { addAccount, updateAccount } = useSettings.getState()
+          for (const choice of answer) {
+            if ('declare' in choice) {
+              ids.set(choice.key, addAccount(choice.declare))
+              continue
+            }
+            // Le compte choisi prend le numéro du relevé : le prochain import le retrouve seul.
+            const number = unknown.find((s) => s.key === choice.key)?.number
+            if (number !== undefined) updateAccount(choice.account, { number })
+            ids.set(choice.key, choice.account)
+          }
         }
-        const assigned = assignAccounts(parsed, choices)
-        if (assigned.created.length > 0) useSettings.getState().addAccounts(assigned.created)
+        const assigned = attachAccounts(parsed, ids)
         const meta = {
           fileName: file.name,
           bank: parsed.bank,

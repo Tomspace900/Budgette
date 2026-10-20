@@ -38,13 +38,12 @@ Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisé
 Les flux entre comptes (`src/domain/reconcile.ts`) se recalculent à chaque lecture : une règle de
 rapprochement modifiée s'applique à tout l'historique sans réimport.
 
-Les comptes sont des réglages (`src/domain/accounts.ts`, Réglages → Données) : un relevé décrit
-les siens (banque, numéro, type deviné). L'import retrouve les comptes connus par leur numéro ;
-pour un compte qu'il ne retrouve pas à coup sûr, il demande s'il s'agit d'un compte existant ou
-d'un compte nouveau, avec son nom et son type (compte courant, épargne, placement), qui se
-modifient ensuite dans les réglages.
-Les comptes des premiers imports gardent leurs identifiants (`bourso`, `livretA`, `tr`, `pea`,
-`ce`).
+Les comptes se déclarent (`src/domain/accounts.ts`, Réglages → Données) : banque, type (compte
+courant, épargne, placement), nom et numéro. Un import ne crée jamais de compte : chaque ligne d'un
+relevé va au compte déclaré de même banque et même numéro (Trade Republic, sans numéro : au compte
+déclaré du type que donne la ligne). Un compte inconnu arrête l'import du fichier et demande de
+choisir un compte déclaré de la banque, qui prend alors le numéro, ou d'en déclarer un. Tous les
+comptes sont alimentés par les relevés CSV ; le connecteur bancaire viendra pour ceux qu'il couvre.
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
 La banque reliée par Enable Banking (DSP2, lecture seule) n'en est qu'à sa première étape :

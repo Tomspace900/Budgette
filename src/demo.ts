@@ -1,6 +1,7 @@
 // Mode démonstration (serveur de développement uniquement, voir `isDemo`) : remplit les stores
 // avec des relevés et un budget fictifs. Jamais chargé en production.
-import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from '@/domain/fixtures'
+import { attachAccounts, declaredAccount } from '@/domain/accounts'
+import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, FIXTURE_ACCOUNTS, LIVRET, TR } from '@/domain/fixtures'
 import { withNaming } from '@/domain/labels'
 import { parseBankCsv } from '@/domain/parsers'
 import { reconcile } from '@/domain/reconcile'
@@ -13,13 +14,15 @@ import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/
 const DEMO_OWNER_NAMES = ['Camille Dupont']
 
 export function loadDemo(): void {
-  const files = [
-    ...[BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv)),
-    parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME),
-  ]
+  // Comme un import dans des comptes déjà déclarés : chaque compte lu retrouve le sien.
+  const accounts = FIXTURE_ACCOUNTS
+  const files = [...[BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv)), parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME)].map(
+    (parsed) => ({
+      ...parsed,
+      ...attachAccounts(parsed, new Map(parsed.accounts.map((s) => [s.key, declaredAccount(s, accounts)!.id]))),
+    }),
+  )
   const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
-  // Comme un premier import : chaque compte lu est nouveau.
-  const accounts = files.flatMap((f) => f.accounts)
   receiveRemoteSettings({
     ...defaults,
     accounts,
@@ -52,7 +55,7 @@ export function loadDemo(): void {
     ],
   })
   const statements = reconcile(files.flatMap((f) => f.transactions), DEMO_OWNER_NAMES, accounts)
-  ensureAccountRules(statements)
+  ensureAccountRules()
   useLedger.setState({
     loaded: true,
     transactions: withSalaries(statements, useSettings.getState()),
@@ -61,7 +64,7 @@ export function loadDemo(): void {
       fileName: `${f.bank}-fictif.csv`,
       importedAt: '2026-03-08T10:00:00.000Z',
       bank: f.bank,
-      accounts: f.accounts.map((a) => a.id),
+      accounts: f.accountIds,
       from: f.from,
       to: f.to,
       added: f.transactions.length,
