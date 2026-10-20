@@ -3,6 +3,12 @@
 - **Tout finit dans `main`.** Il n'y a pas d'environnement de preview : une fois le travail
   vérifié (`pnpm test`, `pnpm tsc -b`, `pnpm lint`, `pnpm build`), on le fusionne dans `main`
   sans attendre. Un push sur `main` déploie en production (Vercel + `convex deploy`).
+- **Le travail part d'une issue GitHub.** Une issue par sujet ; une nouvelle fonctionnalité, un
+  bug ou une idée commencent par une issue, découpée en sous-issues quand elle ne tient pas en une
+  PR vérifiable d'un coup. Une branche et une PR par issue, avec `Closes #n` dans la description.
+- **Fin de tâche.** Après la fusion : la branche est supprimée (réglage GitHub, sinon à la main),
+  l'issue est fermée ou commentée avec ce qui reste, aucun fichier temporaire ne reste dans le
+  dépôt. Une découverte hors sujet devient une nouvelle issue, pas un ajout à la PR en cours.
 - La CI (`.github/workflows/ci.yml`) relance ces vérifications sur chaque PR et chaque push sur
   `main` ; elle ne bloque rien, donc une CI rouge sur `main` se répare en priorité.
 - Jamais de `ignoreCommand` Vercel qui annulerait le déploiement de production.
