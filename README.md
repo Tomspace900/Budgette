@@ -19,6 +19,14 @@ Pour parcourir l'interface sans se connecter, ouvrir `http://localhost:5173/?dem
 tourne alors sur des relevés fictifs gardés en mémoire, sans rien écrire sur Convex. Ce mode
 n'existe que sur le serveur de développement.
 
+## Suivi du travail
+
+Ce qui reste à faire vit dans les [issues GitHub](https://github.com/Tomspace900/Budgette/issues),
+une par sujet, découpée en sous-issues quand elle est trop grosse pour une seule PR. Chaque issue
+se traite sur sa branche, par une PR qui la ferme (`Closes #n`) et incrémente la version ; la
+branche disparaît à la fusion. `docs/plan-budget.md` garde seulement les questions ouvertes
+du modèle budgétaire.
+
 ## Organisation
 
 - `src/domain` : logique pure et testée (lecture des CSV, rapprochement entre comptes, moteur
