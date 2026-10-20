@@ -47,6 +47,11 @@ Les comptes des premiers imports gardent leurs identifiants (`bourso`, `livretA`
 `ce`).
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
+La banque reliée par Enable Banking (DSP2, lecture seule) n'en est qu'à sa première étape :
+Réglages → Données lit les comptes, soldes et opérations des 90 derniers jours d'une banque
+(`convex/banks.ts`, conversion dans `src/domain/enableBanking.ts`) et les affiche à côté des
+relevés, sans rien enregistrer. L'accès demandé dure un jour et se rend à la main.
+
 ## Règles du budget
 
 Un seul budget, tous comptes confondus : le compte qui paie ne change aucun calcul. Le code de
@@ -401,6 +406,8 @@ ne doivent pas écrire en production. Pour vérifier une branche, `pnpm dev` pui
 | `GEMINI_API_KEY` | Clé Google AI Studio, gardée côté serveur. |
 | `GEMINI_CHAT_MODEL`, `GEMINI_CLASSIFY_MODEL`, `GEMINI_FALLBACK_MODEL` | Facultatives, pour changer de modèle (le classement prend par défaut celui de la discussion ; le modèle de secours sert quand la discussion est saturée). |
 | `GEMINI_CHAT_THINKING` | Facultative : niveau de réflexion de l'assistante (`minimal`, `low`, `medium`, `high` par défaut). |
+| `ENABLE_BANKING_APP_ID` | Identifiant de l'application Enable Banking. |
+| `ENABLE_BANKING_PRIVATE_KEY` | Clé privée de cette application (PEM ; les retours à la ligne peuvent s'écrire `\n`). L'application doit déclarer l'adresse de retour `SITE_URL` + `/reglages/donnees`. |
 
 Changer de nom de domaine demande de mettre à jour `SITE_URL` et de recréer les clés d'accès
 (connexion par mot de passe, puis Réglages → Compte).

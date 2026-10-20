@@ -1,3 +1,5 @@
+// Avant tout : le retour d'une banque est retiré de l'adresse avant que l'app ne la recopie.
+import './lib/bankReturn.ts'
 import { ConvexAuthProvider } from '@convex-dev/auth/react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -36,7 +38,8 @@ if (import.meta.env.DEV && isDemo) {
   root.render(
     <StrictMode>
       <ErrorBoundary>
-        <ConvexAuthProvider client={convex}>
+        {/* `?code=` au retour d'une banque (Enable Banking) : ce n'est pas une connexion à l'app. */}
+        <ConvexAuthProvider client={convex} shouldHandleCode={false}>
           <AuthGate>
             <ConvexSync>
               <App />
