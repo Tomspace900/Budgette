@@ -19,14 +19,19 @@
 - pnpm uniquement.
 - Aucune donnée personnelle dans le dépôt : `exports/` et `private/` sont ignorés et ne sont
   jamais cités.
-- Schéma Convex : changements rétrocompatibles seulement (champs nouveaux en `v.optional`).
+- **Phase de développement.** Tant que l'app n'est pas déclarée en production stable, les données
+  et le schéma Convex peuvent repartir de zéro : pas de migration, pas de rétrocompatibilité, pas
+  de non-régression sur les données existantes. On remplace au lieu d'empiler : ni ancien format
+  gardé « au cas où », ni code mort, ni champ `v.optional` qui n'existe que pour d'anciennes
+  données. Avant un changement qui efface des données en production : sauvegarde (Réglages →
+  Données), et la PR dit ce qui est perdu et comment réimporter.
 - Ne jamais créer de compte ni écrire de données de test dans les déploiements de l'utilisateur ;
   tester en démo (`/?demo`, serveur de dev uniquement).
 - Un effet React ne renvoie jamais autre chose qu'une fonction de nettoyage : accolades autour
   des appels (`window.scrollTo` renvoie une promesse dans les navigateurs récents).
-- App perso, un seul utilisateur : aucun bouton ni mécanisme qui efface ou remet à zéro des
-  données en masse (« tout effacer », « rétablir par défaut », conversion qui réinitialise).
-  Une suppression porte sur un élément précis et se rattrape.
+- Dans l'app, aucun bouton qui efface ou remet à zéro des données en masse (« tout effacer »,
+  « rétablir par défaut ») : une suppression faite depuis l'interface porte sur un élément précis
+  et se rattrape. Une remise à zéro décidée pour le développement passe par la PR, pas par l'app.
 - Règles de calcul du budget : la section « Règles du budget » du README décrit celles en
   vigueur, `docs/plan-budget.md` les questions ouvertes et les décisions pas encore codées. Un
   changement de calcul met à jour le README et retire du plan ce qui est fait.
