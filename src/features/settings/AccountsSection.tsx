@@ -5,7 +5,7 @@ import { Panel } from '@/components/Panel'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME } from '@/domain/accounts'
+import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME, hasConnector } from '@/domain/accounts'
 import { accessState } from '@/domain/enableBanking'
 import { goalOf, goalsOf } from '@/domain/settings'
 import type { AccountId, Bank, Transaction } from '@/domain/types'
@@ -43,6 +43,8 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
   useBankReturn()
   const [now] = useState(() => new Date().toISOString())
   const [declaring, setDeclaring] = useState(false)
+  // Change à chaque ouverture : le volet de déclaration repart vide, sans se vider pendant qu'il se ferme.
+  const [draft, setDraft] = useState(0)
   // Un seul volet pour la liste, comme ailleurs dans les réglages.
   const [openId, setOpenId] = useState<AccountId | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -76,11 +78,16 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
           }}
         />
       ))}
-      {declaring || accounts.length === 0 ? (
-        <DeclareAccount onDone={accounts.length > 0 ? () => setDeclaring(false) : undefined} />
-      ) : (
-        <AddRow label="Déclarer un compte" onClick={() => setDeclaring(true)} />
-      )}
+      <AddRow
+        label="Déclarer un compte"
+        onClick={() => {
+          setDraft((n) => n + 1)
+          setDeclaring(true)
+        }}
+      />
+      <Panel open={declaring} onClose={() => setDeclaring(false)} title="Nouveau compte">
+        <DeclareAccount key={draft} connector={status?.configured ?? false} onDone={() => setDeclaring(false)} />
+      </Panel>
       <Panel open={panelOpen && opened !== undefined} onClose={() => setPanelOpen(false)} title={opened?.name ?? ''}>
         {opened && (
           <AccountPanel
@@ -98,49 +105,54 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
   )
 }
 
-/** Formulaire de déclaration d'un compte. `onDone` : ferme le formulaire (absent pour le premier compte). */
-function DeclareAccount({ onDone }: { onDone?: () => void }) {
+/**
+ * Volet de déclaration d'un compte. Sous le type, comment il s'alimentera : connexion à la banque
+ * quand le connecteur la couvre, relevés CSV sinon.
+ */
+function DeclareAccount({ connector, onDone }: { connector: boolean; onDone: () => void }) {
   const addAccount = useSettings((s) => s.addAccount)
   const [bank, setBank] = useState<Bank>('boursobank')
   const [type, setType] = useState<AccountType>('current')
   const [name, setName] = useState('')
+  const direct = connector && hasConnector({ bank, type })
 
   return (
     <form
-      className="flex flex-wrap items-center gap-2 px-3 py-3 text-sm"
+      className="space-y-5 p-4"
       onSubmit={(e) => {
         e.preventDefault()
         if (clean(name) === '') return
         addAccount({ bank, type, name: clean(name) })
-        setName('')
-        onDone?.()
+        onDone()
       }}
     >
-      <Picker label="Banque" value={bank} onChange={(b) => setBank(b as Bank)} options={BANKS} className="h-9 w-44 shrink-0" />
-      <Picker
-        label="Type du compte"
-        value={type}
-        onChange={(t) => setType(t as AccountType)}
-        options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank }} /> }))}
-        className="h-9 w-44 shrink-0"
-      />
-      <input
-        aria-label="Nom du compte"
-        placeholder="Nom"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        className={cn(inputClass, 'h-9 min-w-0 flex-1 basis-40')}
-      />
-      <div className="flex gap-2">
-        {onDone && (
-          <Button type="button" variant="ghost" size="sm" onClick={onDone}>
-            Annuler
-          </Button>
-        )}
-        <Button type="submit" size="sm" disabled={clean(name) === ''}>
-          Déclarer
-        </Button>
-      </div>
+      <Field label="Banque">
+        <Picker label="Banque" value={bank} onChange={(b) => setBank(b as Bank)} options={BANKS} className="h-10 w-full" />
+      </Field>
+      <Field label="Type">
+        <Picker
+          label="Type du compte"
+          value={type}
+          onChange={(t) => setType(t as AccountType)}
+          options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank }} /> }))}
+          className="h-10 w-full"
+        />
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          {direct ? <Link2 className="size-3.5 shrink-0 text-gain" aria-hidden /> : <FileUp className="size-3.5 shrink-0" aria-hidden />}
+          {direct ? 'Connexion directe à la banque' : 'Import de relevés CSV uniquement'}
+        </p>
+      </Field>
+      <Field label="Nom">
+        <input
+          aria-label="Nom du compte"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className={cn(inputClass, 'h-10 w-full')}
+        />
+      </Field>
+      <Button type="submit" disabled={clean(name) === ''}>
+        Déclarer
+      </Button>
     </form>
   )
 }
