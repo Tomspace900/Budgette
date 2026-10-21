@@ -56,7 +56,7 @@ numéros de ses comptes (`bankLinks`). L'accès demandé dure un jour et se rend
 
 Un compte déclaré se rattache au compte de la banque de même numéro (la carte BoursoBank, dont
 les paiements sont déjà dans le compte courant, n'est pas lue) ; si son numéro, appris d'un
-relevé, n'est pas celui de la banque, celui de la banque peut le remplacer. « Relier à la banque »
+relevé, n'est pas celui de la banque, celui de la banque peut le remplacer. « Connecter le compte » (qui relie aussi la banque si besoin)
 fixe sa **date de bascule** au jour comptable de son dernier relevé (`switchDate`), qui vient alors
 entier de la banque : un export fait en cours de journée n'en a qu'une partie. Sans relevé, tout
 l'historique de la banque ; un dernier relevé plus ancien que cet historique (90 jours) est refusé
