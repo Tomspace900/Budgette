@@ -13,6 +13,8 @@ import {
   isCardAccount,
   readTransactions,
   sessionAccounts,
+  READS_PER_DAY,
+  readLimit,
   switchDate,
   syncStart,
   toTransactions,
@@ -75,7 +77,13 @@ const linkSummary = v.object({
   name: v.string(),
   validUntil: v.string(),
   accounts: v.array(
-    v.object({ number: v.optional(v.string()), card: v.boolean(), syncedAt: v.optional(v.string()), error: v.optional(v.string()) }),
+    v.object({
+      number: v.optional(v.string()),
+      card: v.boolean(),
+      syncedAt: v.optional(v.string()),
+      error: v.optional(v.string()),
+      reads: v.array(v.string()),
+    }),
   ),
 })
 
@@ -96,7 +104,7 @@ export const status = query({
         bank: l.bank,
         name: l.aspsp.name,
         validUntil: l.validUntil,
-        accounts: l.accounts.map(({ number, card, syncedAt, error }) => ({ number, card, syncedAt, error })),
+        accounts: l.accounts.map(({ number, card, syncedAt, error, reads = [] }) => ({ number, card, syncedAt, error, reads })),
       })),
     }
   },
@@ -431,6 +439,7 @@ export const sync = action({
     const found = await ctx.runQuery(internal.banks.target, { userId, account })
     const { syncFrom } = found
     if (!syncFrom) throw new ConvexError("Choisir d'abord la date de bascule du compte.")
+    await ctx.runMutation(internal.banks.beginRead, { userId, sessionId: found.sessionId, uid: found.uid })
     try {
       const raw = await allTransactions(found.uid, syncStart(syncFrom, found.lastSynced), today())
       const { balances = [] } = await bankApi<{ balances?: EbBalance[] }>('GET', `/accounts/${encodeURIComponent(found.uid)}/balances`)
@@ -493,6 +502,37 @@ export const saveSync = internalMutation({
     await patchLinkAccount(ctx, userId, sessionId, uid, { syncedAt: new Date().toISOString() })
     if (added > 0) await scheduleNaming(ctx)
     return added
+  },
+})
+
+const hour = (ms: number) =>
+  new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })
+
+/**
+ * Note une lecture du compte à la banque, ou la refuse si elle viendrait trop tôt (`readLimit`).
+ * Vérifier et noter dans la même mutation : deux appuis rapprochés ne passent pas tous les deux.
+ */
+export const beginRead = internalMutation({
+  args: { userId: v.id('users'), sessionId: v.string(), uid: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { userId, sessionId, uid }) => {
+    const link = (
+      await ctx.db
+        .query('bankLinks')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .collect()
+    ).find((l) => l.sessionId === sessionId)
+    const account = link?.accounts.find((a) => a.uid === uid)
+    if (!link || !account) throw new ConvexError("L'accès à la banque a changé : réessayer.")
+    const now = Date.now()
+    const { recent, blockedUntil } = readLimit(account.reads ?? [], now)
+    if (blockedUntil) {
+      const reason = recent.length >= READS_PER_DAY ? `${READS_PER_DAY} lectures en 24 heures` : 'déjà mis à jour il y a moins d’une heure'
+      throw new ConvexError(`Pas de nouvelle lecture avant ${hour(blockedUntil)} : ${reason}.`)
+    }
+    const reads = [...recent, new Date(now).toISOString()]
+    await ctx.db.patch(link._id, { accounts: link.accounts.map((a) => (a.uid === uid ? { ...a, reads } : a)) })
+    return null
   },
 })
 

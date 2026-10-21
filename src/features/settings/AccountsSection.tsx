@@ -246,7 +246,7 @@ function ConnectionState({ account, connection }: { account: Account; connection
   return (
     <div className="flex shrink-0 items-center gap-1 text-xs">
       {label}
-      {!connection.expired && <SyncButton account={account} />}
+      {!connection.expired && <SyncButton account={account} reads={connection.reads} />}
     </div>
   )
 }

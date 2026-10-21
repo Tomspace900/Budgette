@@ -315,6 +315,25 @@ export function switchDate(account: AccountId, transactions: readonly Pick<Trans
   return last
 }
 
+/** Écart minimal entre deux lectures d'un compte. */
+const READ_GAP_MS = 3_600_000
+/** Lectures d'un compte permises sur 24 heures glissantes : la limite DSP2 sans l'utilisateur. */
+export const READS_PER_DAY = 4
+
+/**
+ * Lectures d'un compte encore comptées (dernières 24 heures), et l'heure à partir de laquelle une
+ * nouvelle lecture est permise si elle ne l'est pas tout de suite : une heure après la précédente,
+ * et pas plus de `READS_PER_DAY` sur 24 heures.
+ */
+export function readLimit(reads: readonly string[], now: number): { recent: string[]; blockedUntil?: number } {
+  const recent = reads.filter((r) => now - Date.parse(r) < DAY_MS).sort()
+  const last = recent.at(-1)
+  const gapEnd = last ? Date.parse(last) + READ_GAP_MS : 0
+  const dayEnd = recent.length >= READS_PER_DAY ? Date.parse(recent[recent.length - READS_PER_DAY]) + DAY_MS : 0
+  const until = Math.max(gapEnd, dayEnd)
+  return until > now ? { recent, blockedUntil: until } : { recent }
+}
+
 /** Premier jour à demander à la banque : la date de bascule, puis quelques jours avant la dernière opération reçue. */
 export function syncStart(syncFrom: string, lastSynced: string | undefined): string {
   const overlap = lastSynced ? shiftDay(lastSynced, -OVERLAP_DAYS) : syncFrom

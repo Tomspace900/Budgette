@@ -19,7 +19,7 @@ export type Connection =
   | { kind: 'available' }
   | { kind: 'mismatch'; numbers: string[] }
   | { kind: 'ready' }
-  | { kind: 'connected'; syncedAt?: string; error?: string; expired: boolean }
+  | { kind: 'connected'; syncedAt?: string; error?: string; expired: boolean; reads: string[] }
 
 /** Banques reliées ; rien en démo. */
 export function useBankStatus(): Status | undefined {
@@ -30,7 +30,7 @@ export function connectionOf(account: Account, status: Status | undefined, now: 
   const link = status?.links.find((l) => l.bank === account.bank)
   const live = link && link.validUntil >= now ? link : undefined
   const linked = live?.accounts.find((a) => !a.card && sameNumber(a.number, account.number))
-  if (account.syncFrom) return { kind: 'connected', syncedAt: linked?.syncedAt, error: linked?.error, expired: !linked }
+  if (account.syncFrom) return { kind: 'connected', syncedAt: linked?.syncedAt, error: linked?.error, expired: !linked, reads: linked?.reads ?? [] }
   if (!hasConnector(account) || !status?.configured) return { kind: 'none' }
   if (!live) return { kind: 'available' }
   if (linked) return { kind: 'ready' }
