@@ -47,7 +47,7 @@ Reconnu à l'en-tête `Date Opération;` ; les 12 colonnes sont vérifiées une 
 | 2 | `Libellé` | libellé brut | `rawLabel`, `kind`, date d'achat, nom |
 | 3 | `Libellé Suggéré` | libellé nettoyé par Bourso (« Title Case ») | `label`, sauf s'il recopie le brut ou masque le marchand (`Pluxee*…`) |
 | 4 | `Catégorie` | catégorie fine | `bankCategory` ; salaire si `Salaire fixe` |
-| 5 | `Catégorie Parente` | catégorie de niveau supérieur | `bankParentCategory` ; salaire si `Revenus du travail` ; interne si `Mouvements internes créditeurs/débiteurs` |
+| 5 | `Catégorie Parente` | catégorie de niveau supérieur | `bankParentCategory` ; salaire si `Revenus du travail` |
 | 6 | `Solde` (1ʳᵉ) | **montant de l'opération**, signé, format français (`"2 500,00"`, `-29,99`) | `amount` |
 | 7 | `Commentaire` | saisi par l'utilisateur, vide en pratique | non lu |
 | 8 | `Numéro Compte` | 11 chiffres avec zéros initiaux, à lire en texte | `accountNumber`, identifiant |
@@ -93,8 +93,9 @@ Budgette s'en sert pour :
 - `Non catégorisé` → `Non catégorisé`
 
 Libellés d'affichage, pas des identifiants : Bourso peut les renommer, et sa catégorisation se
-trompe parfois. Seuls `Salaire fixe`, `Revenus du travail` et les deux `Mouvements internes`
-pilotent un calcul.
+trompe parfois. Seuls `Salaire fixe` et `Revenus du travail` pilotent un calcul. Les
+`Mouvements internes` ne rendent pas un virement interne : Bourso y range aussi un compte joint
+que Budgette ne suit pas.
 
 ### Identifiant
 
@@ -199,8 +200,8 @@ contrepartie : un virement dont le libellé porte un de **mes noms** (Réglages 
 interne, et il est apparié à son miroir (même montant au centime, signe opposé, 3 jours près)
 quand il le trouve ; l'appariement fait aussi passer en interne l'autre côté s'il ne porte pas
 mon nom.
-Bourso range parfois l'envoi en « Mouvements internes débiteurs » plutôt qu'à mon nom : il est
-alors apparié lui aussi. La forme exacte du nom dans un virement reçu de
+Un envoi Bourso sans mon nom (« VIR SEPA Caisse d'epargne ») est apparié par son arrivée, qui
+porte mon nom. La forme exacte du nom dans un virement reçu de
 Bourso n'a pas encore été observée.
 
 ### Identifiant

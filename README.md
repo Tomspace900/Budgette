@@ -193,8 +193,7 @@ effet face à un choix manuel) ; on y ouvre une règle ou on en crée une, prér
 
 **Virement interne.** Un mouvement entre mes comptes est neutre. Il est reconnu :
 
-- entre un livret et un compte courant de la même banque, au même montant le même jour (ou par
-  la catégorie « Mouvements internes » de Bourso) ;
+- entre un livret et un compte courant de la même banque, au même montant le même jour ;
 - quand l'IBAN de la contrepartie (Trade Republic le donne) est un de mes comptes connus ;
 - quand son libellé porte un de **mes noms** (Réglages → Règles), miroir retrouvé ou non : tous
   mes comptes sont suivis, de l'argent à mon nom n'est ni une dépense ni un revenu, et le montant
@@ -204,9 +203,14 @@ effet face à un choix manuel) ; on y ouvre une règle ou on en crée une, prér
   requalifie aussitôt toutes les opérations ;
 - entre deux comptes de banques différentes, quand un virement sans nom retrouve son miroir
   (même montant au centime, de signe opposé, sur un autre compte, 3 jours d'écart au plus) et que
-  l'autre côté est prouvé à moi : par mon nom, l'IBAN, la catégorie « Mouvements internes » de
-  Bourso, ou parce que c'est un livret (un livret n'échange qu'avec un compte de son titulaire).
-  Le côté livret reste de l'épargne.
+  l'autre côté est prouvé à moi : par mon nom, l'IBAN, ou parce que c'est un livret (un livret
+  n'échange qu'avec un compte de son titulaire). Le côté livret reste de l'épargne.
+
+La catégorie « Mouvements internes » de Bourso ne compte pas : Bourso y range aussi les virements
+vers un compte joint que Budgette ne suit pas (de l'argent qui sort, donc une dépense), et l'API
+de la banque ne donne pas de catégorie. Ainsi la même règle vaut avant et après la bascule. Un
+virement vers un livret dont le relevé n'est pas encore importé compte en dépense jusqu'à cet
+import.
 
 Ce qu'un virement interne finance (un prêt prélevé sur l'autre compte) compte au moment du
 prélèvement, dans sa catégorie.
