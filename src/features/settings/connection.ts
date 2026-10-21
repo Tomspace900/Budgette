@@ -2,6 +2,7 @@ import { useQuery } from 'convex/react'
 import { useEffect } from 'react'
 import type { FunctionReturnType } from 'convex/server'
 import { type Account, hasConnector, sameNumber } from '@/domain/accounts'
+import { accessState } from '@/domain/enableBanking'
 import { errorMessage } from '@/features/copilot/errors'
 import { takeBankReturn } from '@/lib/bankReturn'
 import { convex, isDemo } from '@/lib/convex'
@@ -23,7 +24,16 @@ export type Connection =
   | { kind: 'available' }
   | { kind: 'mismatch'; numbers: string[] }
   | { kind: 'ready' }
-  | { kind: 'connected'; syncedAt?: string; error?: string; expired: boolean; reads: string[] }
+  | {
+      kind: 'connected'
+      syncedAt?: string
+      error?: string
+      expired: boolean
+      reads: string[]
+      /** Fin de l'accès à la banque, et la banque à repasser pour le renouveler. */
+      validUntil?: string
+      aspsp?: { name: string; country: string }
+    }
 
 /** Banques reliées ; rien en démo. */
 export function useBankStatus(): Status | undefined {
@@ -34,11 +44,30 @@ export function connectionOf(account: Account, status: Status | undefined, now: 
   const link = status?.links.find((l) => l.bank === account.bank)
   const live = link && link.validUntil >= now ? link : undefined
   const linked = live?.accounts.find((a) => !a.card && sameNumber(a.number, account.number))
-  if (account.syncFrom) return { kind: 'connected', syncedAt: linked?.syncedAt, error: linked?.error, expired: !linked, reads: linked?.reads ?? [] }
+  if (account.syncFrom) {
+    return {
+      kind: 'connected',
+      syncedAt: linked?.syncedAt,
+      error: linked?.error,
+      expired: !linked,
+      reads: linked?.reads ?? [],
+      validUntil: link?.validUntil,
+      aspsp: link && { name: link.name, country: link.country },
+    }
+  }
   if (!hasConnector(account) || !status?.configured) return { kind: 'none' }
   if (!live) return { kind: 'available' }
   if (linked) return { kind: 'ready' }
   return { kind: 'mismatch', numbers: live.accounts.flatMap((a) => (!a.card && a.number ? [a.number] : [])) }
+}
+
+/** Banques dont l'accès finit bientôt ou a fini, quand un compte basculé en dépend. */
+export function accessAlerts(accounts: readonly Account[], status: Status | undefined, now: number) {
+  return (status?.links ?? []).flatMap((link) => {
+    if (!accounts.some((a) => a.syncFrom && a.bank === link.bank)) return []
+    const access = accessState(link.validUntil, now)
+    return access === 'valid' ? [] : [{ bank: link.bank, validUntil: link.validUntil, access }]
+  })
 }
 
 /**

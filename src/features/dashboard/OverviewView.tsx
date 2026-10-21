@@ -1,8 +1,9 @@
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Sparkles, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Link2, Sparkles, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { SwipeTabs } from '@/components/SwipeTabs'
+import { BANK_NAME } from '@/domain/accounts'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { computeMonth, type LineResult } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
@@ -11,6 +12,7 @@ import { computePace, todayIso } from '@/domain/pace'
 import { trackingStart } from '@/domain/settings'
 import { categoryAverages, monthlySpending } from '@/domain/trends'
 import type { Transaction } from '@/domain/types'
+import { accessAlerts, useBankStatus } from '@/features/settings/connection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
@@ -36,7 +38,7 @@ export function OverviewView({
   /** Mois couverts par les relevés, du plus ancien au plus récent. */
   months: string[]
   onSelectMonth: (month: string) => void
-  /** Ouvre le choix de fichiers. */
+  /** Ouvre les comptes dans Réglages. */
   onImport: () => void
   /** Ouvre Opérations sur les opérations à classer. */
   onReview: () => void
@@ -45,6 +47,9 @@ export function OverviewView({
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const imports = useLedger((s) => s.imports)
   const settings = useSettings()
+  const bankStatus = useBankStatus()
+  const [now] = useState(() => Date.now())
+  const accesses = accessAlerts(settings.accounts ?? [], bankStatus, now)
   const [drill, setDrill] = useState<Drill | null>(null)
   const [drillOpen, setDrillOpen] = useState(false)
   const [allCategories, setAllCategories] = useState(false)
@@ -107,8 +112,13 @@ export function OverviewView({
   return (
     <SwipeTabs label="Mois" tabs={tabs} value={month} onChange={onSelectMonth} scrollable>
       <div className="space-y-4">
-        {(stale || toClassify > 0) && (
+        {(stale || toClassify > 0 || accesses.length > 0) && (
           <div className="flex flex-wrap gap-2">
+            {accesses.map((a) => (
+              <Banner key={a.bank} icon={Link2} onClick={onImport}>
+                Accès {BANK_NAME[a.bank]} {a.access === 'expired' ? 'expiré' : `jusqu'au ${formatShortDate(a.validUntil.slice(0, 10))}`} · Renouveler
+              </Banner>
+            ))}
             {stale && (
               <Banner icon={FileUp} onClick={onImport}>
                 Relevés à jour au {formatShortDate(lastStatement)} · Importer

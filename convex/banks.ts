@@ -4,6 +4,7 @@ import {
   bankAccountKey,
   bankOfAspsp,
   closingBalance,
+  consentUntil,
   type EbAspsp,
   type EbBalance,
   type EbSessionAccount,
@@ -19,11 +20,11 @@ import {
 import type { Bank } from '../src/domain/types'
 import { internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
-import { type ActionCtx, action, internalMutation, internalQuery, type MutationCtx, mutation, type QueryCtx, query } from './_generated/server'
+import { type ActionCtx, action, internalAction, internalMutation, internalQuery, type MutationCtx, mutation, type QueryCtx, query } from './_generated/server'
 import { BankApiError, bankApi, bankApiConfigured } from './bankApi'
 import { toDomain, upsertTransactions } from './flows'
 import { setBalances } from './ledger'
-import { allowedOrigins, ownerId, relyingParty, requireOwner } from './lib'
+import { allowedOrigins, firstUserId, ownerId, relyingParty, requireOwner } from './lib'
 import { scheduleNaming } from './naming'
 import { bank, transactionFields } from './schema'
 import { settingsDoc } from './settings'
@@ -36,8 +37,6 @@ import { settingsDoc } from './settings'
  */
 
 const DAY_MS = 86_400_000
-/** Durée d'accès demandée, faute de mieux tant que le renouvellement n'existe pas (#136). */
-const CONSENT_MS = DAY_MS
 /** Temps laissé pour passer par la banque avant que l'autorisation commencée ne soit oubliée. */
 const AUTH_TTL_MS = 30 * 60_000
 
@@ -70,6 +69,7 @@ const aspsp = v.object({ name: v.string(), country: v.string() })
 const linkSummary = v.object({
   bank,
   name: v.string(),
+  country: v.string(),
   validUntil: v.string(),
   accounts: v.array(
     v.object({
@@ -97,6 +97,7 @@ export const status = query({
       links: links.map((l) => ({
         bank: l.bank,
         name: l.aspsp.name,
+        country: l.aspsp.country,
         validUntil: l.validUntil,
         accounts: l.accounts.map(({ number, card, syncedAt, error, reads = [] }) => ({ number, card, syncedAt, error, reads })),
       })),
@@ -121,6 +122,11 @@ function readable(error: unknown): ConvexError<string> {
   return new ConvexError(error instanceof Error ? error.message : String(error))
 }
 
+async function frenchAspsps(): Promise<EbAspsp[]> {
+  const response = await bankApi<{ aspsps: EbAspsp[] } | EbAspsp[]>('GET', '/aspsps?country=FR&psu_type=personal')
+  return Array.isArray(response) ? response : response.aspsps
+}
+
 /** Banques françaises que l'API propose et que Budgette sait lire. */
 export const available = action({
   args: {},
@@ -128,9 +134,7 @@ export const available = action({
   handler: async (ctx) => {
     await requireOwnerAction(ctx)
     try {
-      const response = await bankApi<{ aspsps: EbAspsp[] } | EbAspsp[]>('GET', '/aspsps?country=FR&psu_type=personal')
-      const list = Array.isArray(response) ? response : response.aspsps
-      return list
+      return (await frenchAspsps())
         .flatMap((a) => {
           const known = bankOfAspsp(a.name)
           return known ? [{ name: a.name, country: a.country, bank: known, beta: Boolean(a.beta) }] : []
@@ -142,7 +146,10 @@ export const available = action({
   },
 })
 
-/** Commence l'autorisation : renvoie l'adresse de la banque, où le navigateur part s'authentifier. */
+/**
+ * Commence l'autorisation, pour relier la banque ou renouveler son accès : renvoie l'adresse de la
+ * banque, où le navigateur part s'authentifier. L'accès demandé est le plus long que la banque permet.
+ */
 export const start = action({
   args: { name: v.string(), country: v.string() },
   returns: v.string(),
@@ -154,8 +161,9 @@ export const start = action({
     await ctx.runMutation(internal.banks.beginAuth, { userId, state, aspsp: { name, country }, bank: known })
     try {
       const application = await bankApi<{ redirect_urls?: string[] | null }>('GET', '/application')
+      const found = (await frenchAspsps()).find((a) => a.name === name && a.country === country)
       const { url } = await bankApi<{ url: string }>('POST', '/auth', {
-        access: { valid_until: new Date(Date.now() + CONSENT_MS).toISOString() },
+        access: { valid_until: consentUntil(found?.maximum_consent_validity, Date.now()) },
         aspsp: { name, country },
         state,
         redirect_url: registeredRedirect(application.redirect_urls ?? []),
@@ -235,7 +243,8 @@ export const complete = action({
         sessionId: session.session_id,
         aspsp: auth.aspsp,
         bank: auth.bank,
-        validUntil: session.access?.valid_until ?? new Date(Date.now() + CONSENT_MS).toISOString(),
+        // Sans date de fin rendue, l'accès est tenu pour court : mieux vaut le renouveler trop tôt.
+        validUntil: session.access?.valid_until ?? new Date(Date.now() + DAY_MS).toISOString(),
         accounts: raw.map((a, i) => ({ uid: a.uid, number: proposals[i].number, card: isCardAccount(a) })),
       })
       return null
@@ -366,32 +375,67 @@ export const switchToBank = mutation({
 export const sync = action({
   args: { account: v.string() },
   returns: v.object({ added: v.number(), read: v.number() }),
-  handler: async (ctx, { account }): Promise<{ added: number; read: number }> => {
-    const userId = await requireOwnerAction(ctx)
-    const found = await ctx.runQuery(internal.banks.target, { userId, account })
-    const { syncFrom } = found
-    if (!syncFrom) throw new ConvexError("Choisir d'abord la date de bascule du compte.")
-    await ctx.runMutation(internal.banks.beginRead, { userId, sessionId: found.sessionId, uid: found.uid })
-    try {
-      const raw = await allTransactions(found.uid, syncStart(syncFrom, found.lastSynced), today())
-      const { balances = [] } = await bankApi<{ balances?: EbBalance[] }>('GET', `/accounts/${encodeURIComponent(found.uid)}/balances`)
-      const transactions = toTransactions(raw, { account, bank: found.bank, accountNumber: found.number, key: found.key }).filter(
-        (t) => t.bookedOn >= syncFrom,
-      )
-      const closing = closingBalance(balances, today())
-      const added: number = await ctx.runMutation(internal.banks.saveSync, {
-        userId,
-        sessionId: found.sessionId,
-        uid: found.uid,
-        transactions,
-        closing: closing && { account, ...closing },
-      })
-      return { added, read: transactions.length }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      await ctx.runMutation(internal.banks.syncFailed, { userId, sessionId: found.sessionId, uid: found.uid, error: message })
-      throw readable(error)
+  handler: async (ctx, { account }): Promise<{ added: number; read: number }> => syncAccount(ctx, await requireOwnerAction(ctx), account),
+})
+
+async function syncAccount(ctx: ActionCtx, userId: Id<'users'>, account: string): Promise<{ added: number; read: number }> {
+  const found = await ctx.runQuery(internal.banks.target, { userId, account })
+  const { syncFrom } = found
+  if (!syncFrom) throw new ConvexError("Choisir d'abord la date de bascule du compte.")
+  await ctx.runMutation(internal.banks.beginRead, { userId, sessionId: found.sessionId, uid: found.uid })
+  try {
+    const raw = await allTransactions(found.uid, syncStart(syncFrom, found.lastSynced), today())
+    const { balances = [] } = await bankApi<{ balances?: EbBalance[] }>('GET', `/accounts/${encodeURIComponent(found.uid)}/balances`)
+    const transactions = toTransactions(raw, { account, bank: found.bank, accountNumber: found.number, key: found.key }).filter(
+      (t) => t.bookedOn >= syncFrom,
+    )
+    const closing = closingBalance(balances, today())
+    const added: number = await ctx.runMutation(internal.banks.saveSync, {
+      userId,
+      sessionId: found.sessionId,
+      uid: found.uid,
+      transactions,
+      closing: closing && { account, ...closing },
+    })
+    return { added, read: transactions.length }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    await ctx.runMutation(internal.banks.syncFailed, { userId, sessionId: found.sessionId, uid: found.uid, error: message })
+    throw readable(error)
+  }
+}
+
+/** Comptes basculés sur la banque, à lire chaque jour. */
+export const connectedAccounts = internalQuery({
+  args: {},
+  returns: v.union(v.object({ userId: v.id('users'), accounts: v.array(v.string()) }), v.null()),
+  handler: async (ctx) => {
+    const userId = await firstUserId(ctx)
+    if (!userId) return null
+    const accounts = (await settingsDoc(ctx, userId))?.accounts ?? []
+    return { userId, accounts: accounts.filter((a) => a.syncFrom && hasConnector(a)).map((a) => a.id) }
+  },
+})
+
+/**
+ * Lecture quotidienne (`crons.ts`) de chaque compte basculé : une des quatre lectures du jour. Un
+ * compte lu dans l'heure, ou dont l'accès a expiré, est laissé ; une erreur de la banque reste
+ * notée sur le compte, comme pour une lecture à la main.
+ */
+export const syncDaily = internalAction({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const connected = await ctx.runQuery(internal.banks.connectedAccounts, {})
+    if (!connected) return null
+    for (const account of connected.accounts) {
+      try {
+        await syncAccount(ctx, connected.userId, account)
+      } catch (error) {
+        console.warn(`Lecture quotidienne de ${account} : ${error instanceof Error ? error.message : String(error)}`)
+      }
     }
+    return null
   },
 })
 
