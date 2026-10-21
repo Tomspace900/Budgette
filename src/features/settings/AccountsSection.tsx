@@ -218,6 +218,11 @@ function AccountRow({
           }}
         />
       </div>
+      {connection.kind === 'connected' && accessOf(connection) !== 'valid' && (
+        <div className="px-3 pb-3 pl-10">
+          <AccessLine connection={connection} />
+        </div>
+      )}
       {connection.kind === 'mismatch' && (
         <div className="px-3 pb-3 pl-10">
           <AttachLine account={account} numbers={connection.numbers} />
@@ -234,22 +239,16 @@ type Connected = Extract<Connection, { kind: 'connected' }>
 const accessOf = (connection: Connected) =>
   connection.expired || !connection.validUntil ? 'expired' : accessState(connection.validUntil, Date.now())
 
-const shortDay = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
-
 /**
- * À droite d'un compte connecté : dernière mise à jour, ou ce qui l'empêche, et la synchronisation ;
- * le renouvellement quand l'accès à la banque finit bientôt ou a fini.
+ * À droite d'un compte connecté : dernière mise à jour, ou ce qui l'empêche, et la synchronisation.
+ * La fin de l'accès et son renouvellement passent sous le compte (`AccessLine`), faute de place.
  */
 function ConnectionState({ account, connection }: { account: Account; connection: Connected }) {
-  const access = accessOf(connection)
-  const label = connection.expired ? (
-    <span className="text-warn">Accès expiré</span>
-  ) : connection.error ? (
+  if (connection.expired) return null
+  const label = connection.error ? (
     <span className="text-destructive" title={connection.error}>
       Erreur
     </span>
-  ) : access === 'ending' && connection.validUntil ? (
-    <span className="text-warn">Accès jusqu'au {shortDay(connection.validUntil)}</span>
   ) : (
     <>
       <Link2 className="size-3.5 shrink-0 text-gain" aria-hidden />
@@ -262,13 +261,12 @@ function ConnectionState({ account, connection }: { account: Account; connection
   return (
     <div className="flex shrink-0 items-center gap-1 text-xs">
       {label}
-      {access !== 'valid' && connection.aspsp && <RenewButton aspsp={connection.aspsp} />}
-      {!connection.expired && <SyncButton account={account} reads={connection.reads} />}
+      <SyncButton account={account} reads={connection.reads} />
     </div>
   )
 }
 
-/** Fin de l'accès à la banque, dans le volet d'un compte connecté. */
+/** Fin de l'accès à la banque et son renouvellement : sous un compte quand elle approche, et dans son volet. */
 function AccessLine({ connection }: { connection: Connected }) {
   const access = accessOf(connection)
   return (
