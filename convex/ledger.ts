@@ -131,7 +131,7 @@ export const restore = mutation({
   },
 })
 
-async function setBalances(
+export async function setBalances(
   ctx: MutationCtx,
   userId: Id<'users'>,
   balances: { account: Doc<'balances'>['account']; amount: number; asOf: string }[],

@@ -7,9 +7,14 @@ import {
   readTransactions,
   sessionAccount,
   sessionAccounts,
+  aroundSwitch,
+  oneSourcePerAccount,
+  proposedSwitch,
   statementTwins,
+  syncStart,
   toTransactions,
 } from './enableBanking'
+import type { Transaction } from './types'
 
 // Réponses fictives, au format de l'API.
 const tx = (over: Partial<EbTransaction>): EbTransaction => ({
@@ -167,6 +172,14 @@ describe('opérations', () => {
     expect(t).toMatchObject({ kind: 'card', label: 'EASYJET AIR KD4', date: '2026-08-12', budgetMonth: '2026-08' })
   })
 
+  it("écarte le numéro de carte masqué que l'API ajoute au motif Caisse d'Épargne", () => {
+    const [t] = toTransactions(
+      [tx({ remittance_information: ['CB EASYJET AIR KD4 FACT 030826                    344407******7'], booking_date: '2026-08-05' })],
+      { account: 'ce', bank: 'caisseepargne' },
+    )
+    expect(t).toMatchObject({ kind: 'card', label: 'EASYJET AIR KD4', date: '2026-08-03', rawLabel: 'CB EASYJET AIR KD4 FACT 030826 344407******7' })
+  })
+
   it('donne des identifiants stables, même sans référence de la banque', () => {
     const raw = [tx({ entry_reference: null }), tx({ entry_reference: null })]
     const ids = toTransactions(raw, BOURSO).map((t) => t.id)
@@ -202,5 +215,64 @@ describe('comparaison avec les relevés', () => {
     expect(statementTwins([op('eb:1')], [op('eb:old')])).toEqual([undefined])
     const unnumbered = (id: string) => ({ ...op(id), accountNumber: undefined })
     expect(statementTwins([unnumbered('eb:1')], [unnumbered('b:1')])).toEqual([undefined])
+  })
+})
+
+describe('bascule des relevés à la banque', () => {
+  const op = (id: string, bookedOn: string, over: Partial<Transaction> = {}): Transaction => ({
+    id,
+    account: 'perso',
+    bookedOn,
+    date: bookedOn,
+    budgetMonth: bookedOn.slice(0, 7),
+    amount: -200,
+    kind: 'card',
+    flow: 'external',
+    label: id,
+    rawLabel: id,
+    isSalary: false,
+    accountNumber: '00012345678',
+    ...over,
+  })
+
+  it('propose le lendemain du dernier jour des relevés du compte', () => {
+    const all = [op('b:1', '2026-09-28'), op('b:2', '2026-09-30'), op('eb:x', '2026-10-05'), op('b:3', '2026-10-09', { account: 'autre' })]
+    expect(proposedSwitch('perso', all, '2026-10-21')).toBe('2026-10-01')
+    // Sans relevé, aujourd'hui.
+    expect(proposedSwitch('vide', all, '2026-10-21')).toBe('2026-10-21')
+    // Fin de mois : le jour suivant change de mois.
+    expect(proposedSwitch('perso', [op('b:1', '2026-02-28')], '2026-10-21')).toBe('2026-03-01')
+  })
+
+  it("lit depuis la bascule, puis depuis quelques jours avant la dernière opération reçue", () => {
+    expect(syncStart('2026-10-01', undefined)).toBe('2026-10-01')
+    expect(syncStart('2026-10-01', '2026-10-05')).toBe('2026-10-01')
+    expect(syncStart('2026-10-01', '2026-11-20')).toBe('2026-11-10')
+  })
+
+  it('ne garde par compte que les relevés avant la date et la banque à partir d’elle', () => {
+    const all = [
+      op('b:avant', '2026-09-30'),
+      op('b:apres', '2026-10-01'),
+      op('eb:avant', '2026-09-30'),
+      op('eb:apres', '2026-10-01'),
+      op('b:livret', '2026-10-05', { account: 'livret' }),
+      op('eb:orpheline', '2026-10-05', { account: 'livret' }),
+    ]
+    const accounts = [{ id: 'perso', syncFrom: '2026-10-01' }, { id: 'livret' }]
+    expect(oneSourcePerAccount(all, accounts).map((t) => t.id)).toEqual(['b:avant', 'eb:apres', 'b:livret'])
+  })
+
+  it('montre les jours autour de la bascule, ce qui reste et la jumelle de chaque opération', () => {
+    const statements = [op('b:1', '2026-09-27'), op('b:2', '2026-09-30'), op('b:3', '2026-10-01', { amount: -900 })]
+    const read = [op('eb:2', '2026-09-30'), op('eb:3', '2026-10-01', { amount: -900 }), op('eb:4', '2026-10-02', { amount: -50 })]
+    const rows = aroundSwitch(statements, read, '2026-10-01', 3)
+    expect(rows.map((r) => [r.tx.id, r.source, r.kept, r.twin?.id])).toEqual([
+      ['b:2', 'statement', true, 'eb:2'],
+      ['eb:2', 'bank', false, 'b:2'],
+      ['b:3', 'statement', false, 'eb:3'],
+      ['eb:3', 'bank', true, 'b:3'],
+      ['eb:4', 'bank', true, undefined],
+    ])
   })
 })

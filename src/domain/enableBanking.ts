@@ -66,6 +66,9 @@ export interface EbBalance {
 /** Préfixe des opérations reçues par l'API : il les distingue de celles lues dans un relevé CSV. */
 const SYNCED_PREFIX = 'eb:'
 
+/** Opération reçue de la banque, pas lue dans un relevé. */
+export const isSynced = (t: Pick<Transaction, 'id'>): boolean => t.id.startsWith(SYNCED_PREFIX)
+
 const fold = (text: string) =>
   text
     .normalize('NFD')
@@ -148,7 +151,11 @@ function genericLabel(raw: string): { kind: TxKind; name: string } {
  */
 function describe(bank: Bank, raw: string, bankType: string): { kind: TxKind; name: string; date?: string } {
   if (bank === 'boursobank') return readLabel(raw)
-  if (bank === 'caisseepargne') return { kind: kindOf(bankType, raw), name: cleanLabel(raw), date: factureDate(raw) }
+  if (bank === 'caisseepargne') {
+    // L'API ajoute le numéro de carte masqué (« … FACT 250826 344407******7 »), absent du relevé.
+    const text = raw.replace(/\s+\d+\*+\d*$/, '')
+    return { kind: kindOf(bankType, text), name: cleanLabel(text), date: factureDate(text) }
+  }
   return genericLabel(raw)
 }
 
@@ -272,10 +279,86 @@ export function statementTwins<T extends Comparable>(read: readonly Comparable[]
   const key = (t: Comparable) => `${t.accountNumber}|${t.bookedOn}|${t.amount}`
   const pool = new Map<string, T[]>()
   for (const t of statements) {
-    if (!t.accountNumber || t.id.startsWith(SYNCED_PREFIX)) continue
+    if (!t.accountNumber || isSynced(t)) continue
     pool.set(key(t), [...(pool.get(key(t)) ?? []), t])
   }
   return read.map((t) => (t.accountNumber ? pool.get(key(t))?.shift() : undefined))
+}
+
+/** Compte de la banque, désigné par son numéro : il fait l'identifiant de ses opérations (`readTransactions`). */
+export const bankAccountKey = (bank: Bank, number: string): string => `${bank}:${number}`
+
+const DAY_MS = 86_400_000
+const shiftDay = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
+
+/** Jours relus à chaque synchronisation : une opération comptabilisée en retard y est rattrapée. */
+const OVERLAP_DAYS = 10
+
+/** Date de bascule proposée : le lendemain du dernier jour comptable que les relevés du compte apportent. */
+export function proposedSwitch(account: AccountId, transactions: readonly Transaction[], today: string): string {
+  const last = transactions.reduce<string | undefined>(
+    (max, t) => (t.account === account && !isSynced(t) && (!max || t.bookedOn > max) ? t.bookedOn : max),
+    undefined,
+  )
+  return last ? shiftDay(last, 1) : today
+}
+
+/** Premier jour à demander à la banque : la date de bascule, puis quelques jours avant la dernière opération reçue. */
+export function syncStart(syncFrom: string, lastSynced: string | undefined): string {
+  const overlap = lastSynced ? shiftDay(lastSynced, -OVERLAP_DAYS) : syncFrom
+  return overlap > syncFrom ? overlap : syncFrom
+}
+
+/**
+ * Une seule source par compte : avant sa date de bascule, ses relevés ; à partir d'elle, la banque.
+ * L'autre source reste en base, annotations comprises, mais ne compte plus : rien n'est dédoublonné
+ * ni retiré. Un compte sans date de bascule ne garde que ses relevés.
+ */
+export function oneSourcePerAccount<T extends Pick<Transaction, 'id' | 'account' | 'bookedOn'>>(
+  transactions: readonly T[],
+  accounts: readonly Pick<Account, 'id' | 'syncFrom'>[],
+): T[] {
+  const from = new Map(accounts.map((a) => [a.id, a.syncFrom]))
+  return transactions.filter((t) => {
+    const syncFrom = from.get(t.account)
+    if (syncFrom === undefined) return !isSynced(t)
+    return isSynced(t) ? t.bookedOn >= syncFrom : t.bookedOn < syncFrom
+  })
+}
+
+/** Opération autour de la bascule, telle que la comparaison la montre. */
+export interface SwitchRow {
+  tx: Transaction
+  source: 'statement' | 'bank'
+  /** Gardée après la bascule : un relevé avant la date, la banque à partir d'elle. */
+  kept: boolean
+  /** Même opération dans l'autre source (même numéro, jour, montant). */
+  twin?: Transaction
+}
+
+/**
+ * Opérations des relevés et de la banque autour d'une date de bascule (`days` jours de part et
+ * d'autre), avec celles qui resteraient et leur jumelle dans l'autre source. Ne décide rien :
+ * sert à vérifier la date avant de la valider.
+ */
+export function aroundSwitch(
+  statements: readonly Transaction[],
+  read: readonly Transaction[],
+  syncFrom: string,
+  days = 3,
+): SwitchRow[] {
+  const first = shiftDay(syncFrom, -days)
+  const last = shiftDay(syncFrom, days - 1)
+  const inWindow = (t: Transaction) => t.bookedOn >= first && t.bookedOn <= last
+  const csv = statements.filter((t) => !isSynced(t) && inWindow(t))
+  const bank = read.filter(inWindow)
+  const twins = statementTwins(bank, csv)
+  const twinOf = new Map(bank.flatMap((t, i) => (twins[i] ? [[twins[i]!.id, t] as const] : [])))
+  const rows: SwitchRow[] = [
+    ...csv.map((tx) => ({ tx, source: 'statement' as const, kept: tx.bookedOn < syncFrom, twin: twinOf.get(tx.id) })),
+    ...bank.map((tx, i) => ({ tx, source: 'bank' as const, kept: tx.bookedOn >= syncFrom, twin: twins[i] })),
+  ]
+  return rows.sort((a, b) => a.tx.bookedOn.localeCompare(b.tx.bookedOn) || Number(a.source === 'bank') - Number(b.source === 'bank'))
 }
 
 /** Compte lu à la banque, tel que l'aperçu le montre : réponses brutes et conversion. */

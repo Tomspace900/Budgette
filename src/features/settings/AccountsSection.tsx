@@ -10,6 +10,7 @@ import type { AccountId, Bank, Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { type ImportRecord, useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
+import { BankSwitch } from './BankSwitch'
 import { useAccounts } from './useAccounts'
 import { AddRow, Section } from './parts'
 
@@ -112,6 +113,9 @@ function DeclareAccount({ onDone }: { onDone?: () => void }) {
   )
 }
 
+const dayOf = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC' })
+
 const monthYear = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
@@ -177,7 +181,14 @@ function AccountRow({
               <span className="num">{account.number}</span>
             </>
           )}
-          {' · relevés CSV'}
+          {account.syncFrom ? (
+            <>
+              {' · relevés CSV, banque depuis le '}
+              <span className="num">{dayOf(account.syncFrom)}</span>
+            </>
+          ) : (
+            ' · relevés CSV'
+          )}
           {dates.length > 0 && (
             <>
               {' · '}
@@ -214,6 +225,8 @@ function AccountRow({
           }}
         />
       </div>
+
+      <BankSwitch account={account} transactions={transactions} />
 
       {goals.length > 1 && goal && (
         <div className="col-start-2 flex items-center gap-2">

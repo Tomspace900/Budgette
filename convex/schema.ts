@@ -114,6 +114,7 @@ export const settingsFields = {
         name: v.string(),
         number: v.optional(v.string()),
         goal: v.optional(v.string()),
+        syncFrom: v.optional(v.string()),
       }),
     ),
   ),
@@ -210,8 +211,8 @@ export default defineSchema({
     expiresAt: v.number(),
   }),
 
-  // Accès à une banque par Enable Banking (DSP2, lecture seule) : une session par banque reliée,
-  // valable quelques mois. Ses comptes sont rattachés aux comptes Budgette.
+  // Accès à une banque par Enable Banking (DSP2, lecture seule) : une session par banque reliée.
+  // Ses comptes se rattachent aux comptes déclarés par leur numéro, tiré de l'IBAN.
   bankLinks: defineTable({
     userId: v.id('users'),
     sessionId: v.string(),
@@ -221,28 +222,16 @@ export default defineSchema({
     accounts: v.array(
       v.object({
         uid: v.string(),
-        /** Compte tel que la banque le décrit, proposé comme un compte lu dans un relevé. */
-        proposal: v.object({
-          id: v.string(),
-          type: v.union(v.literal('current'), v.literal('savings'), v.literal('investment')),
-          name: v.string(),
-          number: v.optional(v.string()),
-        }),
-        /** Compte Budgette rattaché ; absent, pas encore choisi. */
-        account: v.optional(account),
-        /** Premier jour comptable demandé à la banque : avant, les opérations viennent des relevés. */
-        from: v.optional(v.string()),
-        /** Identifiants qu'ont portés ses opérations avant (accès précédent, ancien format). */
-        previousKeys: v.optional(v.array(v.string())),
+        /** Numéro tiré de l'IBAN ; absent pour une carte. */
+        number: v.optional(v.string()),
         /** Carte à débit immédiat : ses paiements sont déjà dans le compte courant, elle n'est pas lue. */
-        ignored: v.optional(v.boolean()),
+        card: v.boolean(),
+        /** Dernière synchronisation réussie. */
+        syncedAt: v.optional(v.string()),
+        /** Erreur de la dernière synchronisation, effacée par la suivante qui réussit. */
+        error: v.optional(v.string()),
       }),
     ),
-    lastSyncAt: v.optional(v.string()),
-    lastAdded: v.optional(v.number()),
-    lastError: v.optional(v.string()),
-    /** La banque a refusé l'accès comme fini, avant même `validUntil`. */
-    expired: v.optional(v.boolean()),
   }).index('by_user', ['userId']),
 
   // Autorisations bancaires en cours : à usage unique, valables le temps de passer par la banque.

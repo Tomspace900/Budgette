@@ -1,3 +1,4 @@
+import { oneSourcePerAccount } from '../src/domain/enableBanking'
 import { reconcile } from '../src/domain/reconcile'
 import type { Transaction } from '../src/domain/types'
 import type { Doc, Id } from './_generated/dataModel'
@@ -9,7 +10,8 @@ export function toDomain(doc: Doc<'transactions'>): Transaction {
 }
 
 /**
- * Opérations du propriétaire, flux requalifiés à la lecture avec ses noms et ses comptes : une
+ * Opérations du propriétaire, une seule source par compte (relevés avant la date de bascule,
+ * banque à partir d'elle), flux requalifiés à la lecture avec ses noms et ses comptes : une
  * règle de rapprochement modifiée, un nom ajouté ou un type de compte changé vaut aussitôt pour
  * tout l'historique, sans réimport.
  */
@@ -24,7 +26,8 @@ export async function reconciledTransactions(ctx: QueryCtx, userId: Id<'users'>)
       .withIndex('by_user', (q) => q.eq('userId', userId))
       .unique(),
   ])
-  return reconcile(docs.map(toDomain), settings?.ownerNames ?? [], settings?.accounts ?? [])
+  const accounts = settings?.accounts ?? []
+  return reconcile(oneSourcePerAccount(docs.map(toDomain), accounts), settings?.ownerNames ?? [], accounts)
 }
 
 /**

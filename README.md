@@ -44,14 +44,25 @@ et l'import fait confiance à ce choix après trois vérifications (`statementFo
 de la banque du compte ; il porte le numéro du compte quand celui-ci en a un, appris du premier
 relevé qui en donne (Trade Republic n'en donne jamais) ; un export de plusieurs comptes se réduit
 à celui du compte, par son numéro ou par son type (Trade Republic : compte espèces ou PEA), et
-sinon est refusé. Tous les comptes sont alimentés par les relevés CSV ; le connecteur bancaire
-viendra pour ceux qu'il couvre.
+sinon est refusé. Les comptes sont alimentés par les relevés CSV, et ceux que le connecteur bancaire
+couvre (compte courant BoursoBank et Caisse d'Épargne) par la banque à partir de leur date de
+bascule.
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
-La banque reliée par Enable Banking (DSP2, lecture seule) n'en est qu'à sa première étape :
-Réglages → Données lit les comptes, soldes et opérations des 90 derniers jours d'une banque
-(`convex/banks.ts`, conversion dans `src/domain/enableBanking.ts`) et les affiche à côté des
-relevés, sans rien enregistrer. L'accès demandé dure un jour et se rend à la main.
+La banque reliée par Enable Banking (DSP2, lecture seule) : Réglages → Données lit les comptes,
+soldes et opérations des 90 derniers jours d'une banque (`convex/banks.ts`, conversion dans
+`src/domain/enableBanking.ts`) et les affiche à côté des relevés ; la session est gardée avec les
+numéros de ses comptes (`bankLinks`). L'accès demandé dure un jour et se rend à la main.
+
+Un compte déclaré se rattache au compte de la banque de même numéro (la carte BoursoBank, dont
+les paiements sont déjà dans le compte courant, n'est pas lue) ; si son numéro, appris d'un
+relevé, n'est pas celui de la banque, celui de la banque peut le remplacer. Sa **date de bascule**,
+proposée au lendemain du dernier jour de ses relevés, partage ses opérations entre deux sources
+(`oneSourcePerAccount`) : avant elle, les relevés ; à partir d'elle, la banque seule. Aucune
+opération n'est dédoublonnée ni retirée : l'autre source reste en base et ne compte plus. Avant de
+valider, les opérations des deux sources autour de la date s'affichent avec leur jumelle (même
+numéro, jour comptable et montant). La synchronisation, à la main, relit la banque depuis la date de
+bascule, puis depuis dix jours avant la dernière opération reçue.
 
 ## Règles du budget
 

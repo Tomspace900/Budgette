@@ -14,6 +14,7 @@ import {
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
+import { oneSourcePerAccount } from '../src/domain/enableBanking'
 import { withNaming } from '../src/domain/labels'
 import { reconcile } from '../src/domain/reconcile'
 import { withSalaries } from '../src/domain/salary'
@@ -109,7 +110,7 @@ export async function snapshot(ctx: QueryCtx, owner?: Id<'users'>): Promise<Snap
     annotations.flatMap((a) => (a.label || a.description ? [[a.txId, { label: a.label, description: a.description }] as const] : [])),
   )
   return {
-    transactions: withNaming(withSalaries(reconcile(domain, stored.ownerNames ?? [], stored.accounts ?? []), settings), naming),
+    transactions: withNaming(withSalaries(reconcile(oneSourcePerAccount(domain, stored.accounts ?? []), stored.ownerNames ?? [], stored.accounts ?? []), settings), naming),
     settings,
     exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
     lookedIds: annotations.filter((a) => a.named).map((a) => a.txId),
