@@ -230,6 +230,8 @@ export default defineSchema({
         syncedAt: v.optional(v.string()),
         /** Erreur de la dernière synchronisation, effacée par la suivante qui réussit. */
         error: v.optional(v.string()),
+        /** Lectures des dernières 24 heures (`readLimit`) ; absent, aucune. */
+        reads: v.optional(v.array(v.string())),
       }),
     ),
   }).index('by_user', ['userId']),

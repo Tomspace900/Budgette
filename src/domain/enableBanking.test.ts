@@ -8,6 +8,7 @@ import {
   sessionAccount,
   sessionAccounts,
   oneSourcePerAccount,
+  readLimit,
   statementTwins,
   switchDate,
   syncStart,
@@ -260,5 +261,22 @@ describe('bascule des relevés à la banque', () => {
     ]
     const accounts = [{ id: 'perso', syncFrom: '2026-10-01' }, { id: 'livret' }]
     expect(oneSourcePerAccount(all, accounts).map((t) => t.id)).toEqual(['b:avant', 'eb:apres', 'b:livret'])
+  })
+})
+
+describe('limite des lectures', () => {
+  const at = (iso: string) => Date.parse(iso)
+
+  it("attend une heure après la lecture précédente", () => {
+    expect(readLimit([], at('2026-10-21T10:00:00Z'))).toEqual({ recent: [] })
+    expect(readLimit(['2026-10-21T09:30:00Z'], at('2026-10-21T10:00:00Z')).blockedUntil).toBe(at('2026-10-21T10:30:00Z'))
+    expect(readLimit(['2026-10-21T09:00:00Z'], at('2026-10-21T10:00:00Z')).blockedUntil).toBeUndefined()
+  })
+
+  it('pas plus de quatre lectures sur 24 heures glissantes, les plus anciennes oubliées', () => {
+    const four = ['2026-10-20T12:00:00Z', '2026-10-21T01:00:00Z', '2026-10-21T04:00:00Z', '2026-10-21T07:00:00Z']
+    expect(readLimit(four, at('2026-10-21T10:00:00Z')).blockedUntil).toBe(at('2026-10-21T12:00:00Z'))
+    const old = ['2026-10-19T08:00:00Z', ...four.slice(1)]
+    expect(readLimit(old, at('2026-10-21T10:00:00Z'))).toEqual({ recent: four.slice(1) })
   })
 })

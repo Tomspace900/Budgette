@@ -4,6 +4,7 @@ import { Link2, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type Account, sameNumber } from '@/domain/accounts'
+import { readLimit } from '@/domain/enableBanking'
 import { errorMessage } from '@/features/copilot/errors'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
@@ -109,9 +110,17 @@ export function ConnectButton({ account, connection }: { account: Account; conne
 }
 
 /** Relit le compte à la banque. */
-export function SyncButton({ account }: { account: Account }) {
+export function SyncButton({ account, reads }: { account: Account; reads: string[] }) {
   const sync = useAction(api.banks.sync)
   const [busy, setBusy] = useState(false)
+  // Grisé tant qu'une lecture viendrait trop tôt ; réactivé de lui-même à l'heure dite.
+  const [now, setNow] = useState(() => Date.now())
+  const { blockedUntil } = readLimit(reads, now)
+  useEffect(() => {
+    if (!blockedUntil) return
+    const timer = setTimeout(() => setNow(Date.now()), blockedUntil - now + 1000)
+    return () => clearTimeout(timer)
+  }, [blockedUntil, now])
   const run = async () => {
     setBusy(true)
     try {
@@ -121,10 +130,17 @@ export function SyncButton({ account }: { account: Account }) {
       toast(errorMessage(e), { tone: 'error' })
     } finally {
       setBusy(false)
+      setNow(Date.now())
     }
   }
   return (
-    <Button variant="ghost" size="icon-sm" aria-label={`Synchroniser ${account.name}`} disabled={busy} onClick={() => void run()}>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={`Synchroniser ${account.name}`}
+      disabled={busy || blockedUntil !== undefined}
+      onClick={() => void run()}
+    >
       <RefreshCw className={busy ? 'animate-spin' : undefined} />
     </Button>
   )

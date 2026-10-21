@@ -226,11 +226,19 @@ describe('banque reliée, lecture seule', () => {
     expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toHaveLength(2)
     expect((await owner.query(api.ledger.meta, {})).balances).toEqual([{ account: 'perso', amount: 10040, asOf: '2026-10-19' }])
 
-    // Une bascule faite ne bouge plus, et resynchroniser ne double rien.
+    // Une bascule faite ne bouge plus ; une nouvelle lecture attend une heure, puis ne double rien.
     expect(await owner.mutation(api.banks.switchToBank, { account: 'perso' })).toBe('2026-10-02')
+    const reads = calls.length
+    await expect(owner.action(api.banks.sync, { account: 'perso' })).rejects.toThrow(/avant 12:00 : déjà mis à jour/)
+    expect(calls.length).toBe(reads)
+    await t.run(async (ctx) => {
+      const link = (await ctx.db.query('bankLinks').first())!
+      await ctx.db.patch(link._id, { validUntil: '2026-10-22T00:00:00Z' })
+    })
+    vi.setSystemTime(new Date('2026-10-21T10:00:00Z'))
     expect(await owner.action(api.banks.sync, { account: 'perso' })).toEqual({ added: 0, read: 1 })
     const { links } = await owner.query(api.banks.status, {})
-    expect(links[0].accounts[0]).toMatchObject({ number: '00012345678', syncedAt: expect.any(String) })
+    expect(links[0].accounts[0]).toMatchObject({ number: '00012345678', syncedAt: expect.any(String), reads: ['2026-10-21T09:00:00.000Z', '2026-10-21T10:00:00.000Z'] })
     expect(links[0].accounts[0].error).toBeUndefined()
   })
 

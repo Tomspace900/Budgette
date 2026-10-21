@@ -64,7 +64,9 @@ plutôt que de laisser un trou. La date partage les opérations du compte entre 
 (`oneSourcePerAccount`) : avant elle, les relevés ; à partir d'elle, la banque seule. Rien n'est
 fusionné ni retiré, faute d'identifiant commun : un rapprochement par jour et montant serait
 ambigu. L'autre source reste en base et ne compte plus. La synchronisation, à la main, relit la
-banque depuis la date de bascule, puis depuis dix jours avant la dernière opération reçue.
+banque depuis la date de bascule, puis depuis dix jours avant la dernière opération reçue. Une lecture d'un
+compte attend une heure après la précédente, et pas plus de quatre en 24 heures (limite DSP2 des
+accès sans l'utilisateur) : le serveur refuse au-delà (`readLimit`).
 
 ## Règles du budget
 
