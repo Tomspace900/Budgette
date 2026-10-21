@@ -4,7 +4,8 @@
  * historique. Réglages → Données le traite une fois l'utilisateur connecté.
  */
 export interface BankReturn {
-  state: string
+  /** Absent d'un retour incomplet : l'autorisation ne se retrouve pas. */
+  state?: string
   code?: string
   error?: string
 }
@@ -12,10 +13,11 @@ export interface BankReturn {
 function read(): BankReturn | null {
   if (typeof window === 'undefined') return null
   const params = new URLSearchParams(window.location.search)
-  const state = params.get('state')
-  if (!state) return null
+  // La banque renvoie sur Réglages → Données (`convex/banks.ts`, `RETURN_PATH`), seule adresse lue.
+  if (window.location.pathname.replace(/\/+$/, '') !== '/reglages/donnees') return null
+  if (!['code', 'state', 'error'].some((key) => params.has(key))) return null
   const result: BankReturn = {
-    state,
+    state: params.get('state') ?? undefined,
     code: params.get('code') ?? undefined,
     error: params.get('error_description') ?? params.get('error') ?? undefined,
   }
@@ -33,3 +35,6 @@ export function takeBankReturn(): BankReturn | null {
   pending = null
   return result
 }
+
+/** Retour d'une autorisation que l'utilisateur a abandonnée chez la banque, plutôt que refusée par elle. */
+export const isCancelled = (error: string): boolean => /access_denied|cancel|annul/i.test(error)

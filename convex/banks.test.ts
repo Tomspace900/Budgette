@@ -9,8 +9,14 @@ const modules = import.meta.glob('./**/*.ts')
 const base64 = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 const fromBase64url = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
 
-/** Réponses fictives de l'API, au format d'Enable Banking. */
-function fakeApi(calls: { method: string; path: string; body?: unknown; authorization: string }[]) {
+const SESSION_ACCOUNTS = [
+  { uid: 'u1', account_id: { iban: 'FR7630004000010001234567890' }, name: 'M DUPONT', cash_account_type: 'CACC' },
+  { uid: 'u2', name: 'Carte Visa', cash_account_type: 'CARD', identification_hash: 'h' },
+]
+
+/** Réponses fictives de l'API, au format d'Enable Banking. Chaque session ouverte a son numéro. */
+function fakeApi(calls: { method: string; path: string; body?: unknown; authorization: string }[], bank = { accounts: SESSION_ACCOUNTS }) {
+  let sessions = 0
   return async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input))
     const path = `${url.pathname}${url.search}`
@@ -21,15 +27,9 @@ function fakeApi(calls: { method: string; path: string; body?: unknown; authoriz
     if (url.pathname === '/auth') return json({ url: 'https://banque.example/auth' })
     if (url.pathname === '/aspsps') return json({ aspsps: [{ name: 'Boursorama', country: 'FR', maximum_consent_validity: 15_552_000 }] })
     if (url.pathname === '/sessions') {
-      return json({
-        session_id: 'sess-1',
-        access: { valid_until: '2026-10-21T10:00:00Z' },
-        accounts: [
-          { uid: 'u1', account_id: { iban: 'FR7630004000010001234567890' }, name: 'M DUPONT', cash_account_type: 'CACC' },
-          { uid: 'u2', name: 'Carte Visa', cash_account_type: 'CARD', identification_hash: 'h' },
-        ],
-      })
+      return json({ session_id: `sess-${++sessions}`, access: { valid_until: '2026-10-21T10:00:00Z' }, accounts: bank.accounts })
     }
+    if (url.pathname.startsWith('/sessions/') && init?.method === 'DELETE') return new Response('', { status: 200 })
     if (url.pathname === '/accounts/u1/balances') {
       return json({ balances: [{ balance_amount: { currency: 'EUR', amount: '100.40' }, balance_type: 'CLBD', reference_date: '2026-10-19' }] })
     }
@@ -75,6 +75,7 @@ async function setup() {
 describe('banque reliée, lecture seule', () => {
   let publicKey: CryptoKey
   const calls: Parameters<typeof fakeApi>[0] = []
+  const bank = { accounts: SESSION_ACCOUNTS }
 
   beforeEach(async () => {
     const pair = (await crypto.subtle.generateKey(
@@ -88,7 +89,8 @@ describe('banque reliée, lecture seule', () => {
     vi.stubEnv('ENABLE_BANKING_PRIVATE_KEY', pem)
     vi.stubEnv('SITE_URL', 'https://budgette.example')
     calls.length = 0
-    vi.stubGlobal('fetch', vi.fn(fakeApi(calls)))
+    bank.accounts = SESSION_ACCOUNTS
+    vi.stubGlobal('fetch', vi.fn(fakeApi(calls, bank)))
     // Jour fixe : la session fictive vaut jusqu'au 21/10 à 10 h.
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-21T09:00:00Z'))
@@ -135,7 +137,11 @@ describe('banque reliée, lecture seule', () => {
     // L'accès demandé est le plus long que la banque permet : 180 jours.
     expect(auth.access.valid_until).toBe('2027-04-19T09:00:00.000Z')
 
-    expect(await owner.action(api.banks.complete, { code: 'code-1', state: auth.state })).toBeNull()
+    expect(await owner.action(api.banks.complete, { code: 'code-1', state: auth.state })).toEqual({
+      name: 'Boursorama',
+      validUntil: '2026-10-21T10:00:00Z',
+      missing: [],
+    })
     // Aucune lecture de compte : la limite de la banque est gardée pour les synchronisations.
     expect(calls.some((c) => c.path.startsWith('/accounts/'))).toBe(false)
 
@@ -285,5 +291,89 @@ describe('banque reliée, lecture seule', () => {
     expect(links[0]).toMatchObject({ name: 'Boursorama', country: 'FR' })
     expect(links[0].accounts[0]).toMatchObject({ reads: ['2026-10-21T09:00:00.000Z'] })
     expect(links[0].accounts[0].error).toBeUndefined()
+  })
+
+  async function authorize(owner: Awaited<ReturnType<typeof setup>>['owner'], account?: string) {
+    calls.length = 0
+    await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR', account })
+    return (calls.find((c) => c.path === '/auth')!.body as { state: string }).state
+  }
+
+  it('connecte au retour le compte qui attendait la banque', async () => {
+    const { owner } = await linked()
+    const state = await authorize(owner, 'perso')
+    expect(await owner.action(api.banks.complete, { code: 'code-2', state })).toEqual({
+      name: 'Boursorama',
+      validUntil: '2026-10-21T10:00:00Z',
+      missing: [],
+      connected: { account: 'perso', from: '2026-10-02', added: 1 },
+    })
+    // L'accès remplacé est rendu à la banque.
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === '/sessions/sess-1')).toBe(true)
+  })
+
+  it('dit pourquoi le compte attendu n’a pas été connecté, et garde l’accès', async () => {
+    const { owner } = await linked()
+    const state = await authorize(owner, 'livret')
+    const result = await owner.action(api.banks.complete, { code: 'code-2', state })
+    expect(result.connected).toEqual({ account: 'livret', error: expect.stringMatching(/connecteur/) })
+    expect((await owner.query(api.banks.status, {})).links).toHaveLength(1)
+  })
+
+  it('un retour annulé oublie l’autorisation et ne touche pas à l’accès en cours', async () => {
+    const { t, owner } = await linked()
+    const state = await authorize(owner, 'perso')
+    expect(await owner.mutation(api.banks.abandon, { state })).toEqual({ name: 'Boursorama', validUntil: '2026-10-21T10:00:00Z' })
+    expect(await t.run((ctx) => ctx.db.query('bankAuths').collect())).toEqual([])
+    expect((await owner.query(api.banks.status, {})).links[0].validUntil).toBe('2026-10-21T10:00:00Z')
+    // Plus rien à reprendre : ni le compte, ni l'autorisation.
+    await expect(owner.action(api.banks.complete, { code: 'code-2', state })).rejects.toThrow(/plus valable/)
+    expect(await owner.mutation(api.banks.abandon, { state })).toBeNull()
+  })
+
+  it('refuse un renouvellement qui perd un compte connecté tant que l’accès précédent vaut', async () => {
+    const { t, owner } = await linked()
+    await owner.mutation(api.banks.switchToBank, { account: 'perso' })
+    // La banque laisse décocher le compte courant : la nouvelle session n'a que la carte.
+    bank.accounts = SESSION_ACCOUNTS.filter((a) => a.uid !== 'u1')
+    let state = await authorize(owner)
+    await expect(owner.action(api.banks.complete, { code: 'code-2', state })).rejects.toThrow(/« Perso ».*reste valable/)
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === '/sessions/sess-2')).toBe(true)
+    expect((await owner.query(api.banks.status, {})).links[0].accounts.map((a) => a.number)).toContain('00012345678')
+
+    // L'accès précédent fini, la nouvelle session vaut mieux que rien : gardée, avec le compte manquant.
+    await t.run(async (ctx) => {
+      const link = (await ctx.db.query('bankLinks').first())!
+      await ctx.db.patch(link._id, { validUntil: '2026-10-21T08:00:00Z' })
+    })
+    state = await authorize(owner)
+    expect((await owner.action(api.banks.complete, { code: 'code-3', state })).missing).toEqual(['Perso'])
+  })
+
+  it('délie un compte : il revient aux relevés, et l’accès est rendu avec le dernier compte', async () => {
+    const { t, owner } = await linked()
+    await owner.mutation(api.banks.switchToBank, { account: 'perso' })
+    await owner.action(api.banks.sync, { account: 'perso' })
+    calls.length = 0
+    expect(await owner.action(api.banks.unlink, { account: 'perso' })).toEqual({ returned: true })
+    expect(calls).toMatchObject([{ method: 'DELETE', path: '/sessions/sess-1' }])
+    expect((await owner.query(api.banks.status, {})).links).toEqual([])
+    // Le relevé compte de nouveau ; l'opération de la banque reste en base.
+    expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['bourso:2026-10-02:-1250:CARTE MONOPRIX'])
+    expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toHaveLength(2)
+    const accounts = await t.run(async (ctx) => (await ctx.db.query('settings').first())!.accounts!)
+    expect(accounts.find((a) => a.id === 'perso')!.syncFrom).toBeUndefined()
+  })
+
+  it('délier un compte garde l’accès quand un autre compte de la banque est connecté', async () => {
+    const { t, owner } = await linked()
+    await t.run(async (ctx) => {
+      const doc = (await ctx.db.query('settings').first())!
+      await ctx.db.patch(doc._id, {
+        accounts: [...doc.accounts!.map((a) => (a.id === 'perso' ? { ...a, syncFrom: '2026-10-02' } : a)), { id: 'joint', bank: 'boursobank', type: 'current', name: 'Joint', syncFrom: '2026-10-01' }],
+      })
+    })
+    expect(await owner.action(api.banks.unlink, { account: 'perso' })).toEqual({ returned: false })
+    expect((await owner.query(api.banks.status, {})).links).toHaveLength(1)
   })
 })

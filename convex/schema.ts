@@ -242,6 +242,8 @@ export default defineSchema({
     state: v.string(),
     aspsp: v.object({ name: v.string(), country: v.string() }),
     bank,
+    /** Compte à connecter au retour ; absent pour un renouvellement. */
+    account: v.optional(v.string()),
     expiresAt: v.number(),
   }).index('by_state', ['state']),
 
