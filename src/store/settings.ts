@@ -71,7 +71,7 @@ interface SettingsState extends Settings {
   addAccount: (account: Omit<Account, 'id'>) => string
   /** Renomme un compte, change son type ou son objectif, lui donne le numéro lu dans un relevé ; la banque reste. */
   updateAccount: (id: string, patch: Partial<Pick<Account, 'name' | 'type' | 'number' | 'goal'>>) => void
-  /** Retire un compte déclaré ; à réserver à un compte sans opérations. */
+  /** Retire un compte déclaré et ses règles « compte » ; ses opérations s'effacent côté serveur (`ledger.removeAccount`). */
   removeAccount: (id: string) => void
   /** Renvoie l'identifiant de l'objectif créé. */
   addGoal: (name: string, type: SavingsGoal['type']) => string
@@ -246,7 +246,12 @@ export const useSettings = create<SettingsState>()((set) => ({
         set(({ accounts = [] }) => ({
           accounts: accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
         })),
-      removeAccount: (id) => set(({ accounts = [] }) => ({ accounts: accounts.filter((a) => a.id !== id) })),
+      removeAccount: (id) =>
+        set(({ accounts = [], rules, accountRules }) => ({
+          accounts: accounts.filter((a) => a.id !== id),
+          rules: rules.filter((r) => r.account !== id),
+          accountRules: accountRules?.filter((a) => a !== id),
+        })),
       addGoal: (name, type) => {
         const id = uid()
         set((state) => ({ savingsGoals: [...goalsOf(state), { id, name, type }] }))
