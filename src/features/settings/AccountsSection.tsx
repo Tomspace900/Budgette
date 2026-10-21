@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { type ImportRecord, useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AttachLine, ConnectButton, SyncButton } from './AccountConnection'
-import { type Connection, connectionOf, useBankStatus } from './connection'
+import { type Connection, connectionOf, useBankReturn, useBankStatus } from './connection'
 import { useAccounts } from './useAccounts'
 import { AddRow, Field, Section } from './parts'
 
@@ -39,6 +39,7 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
   const transactions = useLedger((s) => s.transactions)
   const imports = useLedger((s) => s.imports)
   const status = useBankStatus()
+  useBankReturn()
   const [now] = useState(() => new Date().toISOString())
   const [declaring, setDeclaring] = useState(false)
   // Un seul volet pour la liste, comme ailleurs dans les réglages.

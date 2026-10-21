@@ -13,7 +13,6 @@ import { toast } from '@/store/toast'
 import { useUi } from '@/store/ui'
 import { checkForUpdate, restart, useUpdate } from '@/store/update'
 import { AccountsSection, type ImportStatement } from './AccountsSection'
-import { BankPreviewSection } from './BankPreviewSection'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
 import { Section } from './parts'
@@ -58,7 +57,6 @@ function DataTab({ onImport }: { onImport: ImportStatement }) {
   return (
     <div className="space-y-8">
       <AccountsSection onImport={onImport} />
-      {!isDemo && <BankPreviewSection />}
       <BackupSection />
     </div>
   )

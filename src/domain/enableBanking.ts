@@ -159,7 +159,7 @@ function describe(bank: Bank, raw: string, bankType: string): { kind: TxKind; na
   return genericLabel(raw)
 }
 
-export const isPending = (tx: EbTransaction): boolean => tx.status === 'PDNG'
+const isPending = (tx: EbTransaction): boolean => tx.status === 'PDNG'
 
 /**
  * Chaque opération reçue, au format Budgette, dans l'ordre reçu : `undefined` pour une
@@ -268,23 +268,6 @@ export function closingBalance(balances: readonly EbBalance[], today: string): {
   return { amount: parseDecimalAmount(best.balance_amount.amount), asOf }
 }
 
-type Comparable = Pick<Transaction, 'id' | 'bookedOn' | 'amount' | 'accountNumber'>
-
-/**
- * Opération d'un relevé CSV qui semble être la même qu'une opération lue à la banque : même
- * numéro de compte, même jour comptable, même montant, occurrences comptées dans l'ordre. Sert
- * seulement à comparer les deux à l'écran (libellés, dates) : rien n'est fusionné.
- */
-export function statementTwins<T extends Comparable>(read: readonly Comparable[], statements: readonly T[]): (T | undefined)[] {
-  const key = (t: Comparable) => `${t.accountNumber}|${t.bookedOn}|${t.amount}`
-  const pool = new Map<string, T[]>()
-  for (const t of statements) {
-    if (!t.accountNumber || isSynced(t)) continue
-    pool.set(key(t), [...(pool.get(key(t)) ?? []), t])
-  }
-  return read.map((t) => (t.accountNumber ? pool.get(key(t))?.shift() : undefined))
-}
-
 /** Compte de la banque, désigné par son numéro : il fait l'identifiant de ses opérations (`readTransactions`). */
 export const bankAccountKey = (bank: Bank, number: string): string => `${bank}:${number}`
 
@@ -355,30 +338,4 @@ export function oneSourcePerAccount<T extends Pick<Transaction, 'id' | 'account'
     if (syncFrom === undefined) return !isSynced(t)
     return isSynced(t) ? t.bookedOn >= syncFrom : t.bookedOn < syncFrom
   })
-}
-
-/** Compte lu à la banque, tel que l'aperçu le montre : réponses brutes et conversion. */
-export interface BankPreviewAccount {
-  uid: string
-  /** Compte Budgette proposé, comme pour un relevé. */
-  proposal: Account
-  card: boolean
-  raw: EbSessionAccount
-  balances: EbBalance[]
-  closing?: { amount: number; asOf: string }
-  /** Chaque opération reçue, et sa conversion (absente si illisible). */
-  transactions: { raw: EbTransaction; tx?: Transaction }[]
-  error?: string
-}
-
-/** Lecture d'une banque, affichée sans être enregistrée. */
-export interface BankPreview {
-  sessionId: string
-  aspsp: { name: string; country: string }
-  bank: Bank
-  validUntil: string
-  readAt: string
-  from: string
-  to: string
-  accounts: BankPreviewAccount[]
 }

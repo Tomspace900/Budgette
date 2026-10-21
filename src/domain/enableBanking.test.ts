@@ -9,7 +9,6 @@ import {
   sessionAccounts,
   oneSourcePerAccount,
   readLimit,
-  statementTwins,
   switchDate,
   syncStart,
   toTransactions,
@@ -200,21 +199,6 @@ describe('soldes', () => {
       ),
     ).toEqual({ amount: 10040, asOf: '2026-10-01' })
     expect(closingBalance([], '2026-10-03')).toBeUndefined()
-  })
-})
-
-describe('comparaison avec les relevés', () => {
-  const op = (id: string, amount = -200, accountNumber = '00012345678') => ({ id, bookedOn: '2026-10-02', amount, accountNumber })
-
-  it("retrouve l'opération du relevé au même numéro, jour et montant, une fois chacune", () => {
-    const statements = [op('b:1'), op('b:2'), op('b:3', -500), op('b:4', -200, '999')]
-    expect(statementTwins([op('eb:1'), op('eb:2'), op('eb:3')], statements).map((t) => t?.id)).toEqual(['b:1', 'b:2', undefined])
-  })
-
-  it('ignore les opérations déjà venues de la banque et celles sans numéro', () => {
-    expect(statementTwins([op('eb:1')], [op('eb:old')])).toEqual([undefined])
-    const unnumbered = (id: string) => ({ ...op(id), accountNumber: undefined })
-    expect(statementTwins([unnumbered('eb:1')], [unnumbered('b:1')])).toEqual([undefined])
   })
 })
 

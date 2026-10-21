@@ -1,7 +1,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BankPreview } from '../src/domain/enableBanking'
 import { api } from './_generated/api'
 import schema from './schema'
 
@@ -20,7 +19,6 @@ function fakeApi(calls: { method: string; path: string; body?: unknown; authoriz
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 })
     if (url.pathname === '/application') return json({ redirect_urls: ['https://budgette.example/reglages/donnees/'] })
     if (url.pathname === '/auth') return json({ url: 'https://banque.example/auth' })
-    if (init?.method === 'DELETE' && url.pathname === '/sessions/sess-1') return json({})
     if (url.pathname === '/sessions') {
       return json({
         session_id: 'sess-1',
@@ -105,7 +103,6 @@ describe('banque reliée, lecture seule', () => {
     const { owner, other } = await setup()
     expect(await owner.query(api.banks.status, {})).toEqual({
       configured: true,
-      redirectUrl: 'https://budgette.example/reglages/donnees',
       links: [],
     })
     await expect(other.query(api.banks.status, {})).rejects.toThrow()
@@ -128,7 +125,7 @@ describe('banque reliée, lecture seule', () => {
     expect(valid).toBe(true)
   })
 
-  it('lit comptes, soldes et opérations sans enregistrer d’opération', async () => {
+  it('relie la banque : garde la session et les numéros de ses comptes, sans rien lire', async () => {
     const { t, owner } = await setup()
     expect(await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })).toBe('https://banque.example/auth')
     const auth = calls.find((c) => c.path === '/auth')!.body as { state: string; redirect_url: string; access: { valid_until: string } }
@@ -136,17 +133,9 @@ describe('banque reliée, lecture seule', () => {
     expect(auth.redirect_url).toBe('https://budgette.example/reglages/donnees/')
     expect(Date.parse(auth.access.valid_until) - Date.now()).toBeLessThanOrEqual(86_400_000)
 
-    const preview: BankPreview = await owner.action(api.banks.complete, { code: 'code-1', state: auth.state })
-    expect(preview).toMatchObject({ sessionId: 'sess-1', bank: 'boursobank', validUntil: '2026-10-21T10:00:00Z' })
-    const [current, card] = preview.accounts
-    expect(current.proposal).toMatchObject({ id: 'boursobank:00012345678', name: 'BoursoBank', number: '00012345678' })
-    expect(current.closing).toEqual({ amount: 10040, asOf: '2026-10-19' })
-    expect(current.transactions.map((r) => [r.raw.status, r.tx?.id, r.tx?.label])).toEqual([
-      ['BOOK', 'eb:boursobank:00012345678:ref-1', 'MONOPRIX'],
-      ['PDNG', expect.stringMatching(/^eb:boursobank:00012345678:2026-10-19:-400:/), 'BOULANGERIE'],
-    ])
-    expect(card).toMatchObject({ card: true, transactions: [] })
-    expect(card.error).toMatch(/400/)
+    expect(await owner.action(api.banks.complete, { code: 'code-1', state: auth.state })).toBeNull()
+    // Aucune lecture de compte : la limite de la banque est gardée pour les synchronisations.
+    expect(calls.some((c) => c.path.startsWith('/accounts/'))).toBe(false)
 
     // Seule la session est gardée, avec les numéros de ses comptes ; l'autorisation est repartie.
     const tables = await t.run(async (ctx) => ({
@@ -261,9 +250,17 @@ describe('banque reliée, lecture seule', () => {
     await expect(owner.mutation(api.banks.switchToBank, { account: 'perso' })).rejects.toThrow(/00011111111/)
   })
 
-  it('rendre l’accès oublie la session', async () => {
+  it('un nouvel accès à la banque garde les lectures de chaque compte', async () => {
     const { owner } = await linked()
-    await owner.action(api.banks.close, { sessionId: 'sess-1' })
-    expect((await owner.query(api.banks.status, {})).links).toEqual([])
+    await owner.mutation(api.banks.switchToBank, { account: 'perso' })
+    await owner.action(api.banks.sync, { account: 'perso' })
+    calls.length = 0
+    await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
+    const { state } = calls.find((c) => c.path === '/auth')!.body as { state: string }
+    await owner.action(api.banks.complete, { code: 'code-2', state })
+    const { links } = await owner.query(api.banks.status, {})
+    expect(links).toHaveLength(1)
+    expect(links[0].accounts[0]).toMatchObject({ reads: ['2026-10-21T09:00:00.000Z'], syncedAt: expect.any(String) })
+    await expect(owner.action(api.banks.sync, { account: 'perso' })).rejects.toThrow(/moins d’une heure/)
   })
 })
