@@ -1,7 +1,9 @@
 import { ConvexError, v } from 'convex/values'
+import { hasConnector, sameNumber } from '../src/domain/accounts'
 import {
   type BankPreview,
   type BankPreviewAccount,
+  bankAccountKey,
   bankOfAspsp,
   closingBalance,
   type EbAspsp,
@@ -11,20 +13,26 @@ import {
   isCardAccount,
   readTransactions,
   sessionAccounts,
+  syncStart,
+  toTransactions,
 } from '../src/domain/enableBanking'
-import type { Bank } from '../src/domain/types'
+import type { Bank, Transaction } from '../src/domain/types'
 import { internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
-import { type ActionCtx, action, internalMutation, internalQuery, query } from './_generated/server'
+import { type ActionCtx, action, internalMutation, internalQuery, type MutationCtx, mutation, query } from './_generated/server'
 import { BankApiError, bankApi, bankApiConfigured } from './bankApi'
+import { upsertTransactions } from './flows'
+import { setBalances } from './ledger'
 import { allowedOrigins, ownerId, relyingParty, requireOwner } from './lib'
-import { bank } from './schema'
+import { scheduleNaming } from './naming'
+import { bank, transactionFields } from './schema'
+import { settingsDoc } from './settings'
 
 /*
- * Banque reliée par Enable Banking, première étape : lire sans rien enregistrer. Les comptes,
- * soldes et opérations reçus sont renvoyés au navigateur qui les affiche ; aucune opération,
- * aucun compte ni aucune session n'est écrit en base. Seule l'autorisation en cours (`bankAuths`)
- * y passe le temps de l'aller-retour chez la banque.
+ * Banque reliée par Enable Banking. La lecture d'une banque ouvre une session, gardée dans
+ * `bankLinks` avec les numéros de ses comptes, et s'affiche sans rien écrire d'autre (aperçu).
+ * Un compte déclaré se rattache au compte de la banque de même numéro ; une fois sa date de
+ * bascule choisie, la synchronisation écrit les opérations de la banque à partir de cette date.
  */
 
 const DAY_MS = 86_400_000
@@ -61,13 +69,35 @@ export function registeredRedirect(registered: readonly string[]): string {
 
 const aspsp = v.object({ name: v.string(), country: v.string() })
 
-/** Configuration, pour Réglages → Données. La clé n'est jamais renvoyée. */
+const linkSummary = v.object({
+  bank,
+  name: v.string(),
+  validUntil: v.string(),
+  accounts: v.array(
+    v.object({ number: v.optional(v.string()), card: v.boolean(), syncedAt: v.optional(v.string()), error: v.optional(v.string()) }),
+  ),
+})
+
+/** Configuration et banques reliées, pour Réglages. Ni la clé ni la session ne sont renvoyées. */
 export const status = query({
   args: {},
-  returns: v.object({ configured: v.boolean(), redirectUrl: v.string() }),
+  returns: v.object({ configured: v.boolean(), redirectUrl: v.string(), links: v.array(linkSummary) }),
   handler: async (ctx) => {
-    await requireOwner(ctx)
-    return { configured: bankApiConfigured(), redirectUrl: redirectUrl() }
+    const userId = await requireOwner(ctx)
+    const links = await ctx.db
+      .query('bankLinks')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .collect()
+    return {
+      configured: bankApiConfigured(),
+      redirectUrl: redirectUrl(),
+      links: links.map((l) => ({
+        bank: l.bank,
+        name: l.aspsp.name,
+        validUntil: l.validUntil,
+        accounts: l.accounts.map(({ number, card, syncedAt, error }) => ({ number, card, syncedAt, error })),
+      })),
+    }
   },
 })
 
@@ -225,18 +255,53 @@ export const complete = action({
         '/sessions',
         { code },
       )
-      return await readSession(
-        {
-          sessionId: session.session_id,
-          aspsp: auth.aspsp,
-          bank: auth.bank,
-          validUntil: session.access?.valid_until ?? new Date(Date.now() + PREVIEW_CONSENT_MS).toISOString(),
-        },
-        session.accounts ?? [],
-      )
+      const opened = {
+        sessionId: session.session_id,
+        aspsp: auth.aspsp,
+        bank: auth.bank,
+        validUntil: session.access?.valid_until ?? new Date(Date.now() + PREVIEW_CONSENT_MS).toISOString(),
+      }
+      const raw = session.accounts ?? []
+      const proposals = sessionAccounts(raw, auth.bank)
+      await ctx.runMutation(internal.banks.saveLink, {
+        userId,
+        ...opened,
+        accounts: raw.map((a, i) => ({ uid: a.uid, number: proposals[i].number, card: isCardAccount(a) })),
+      })
+      return await readSession(opened, raw)
     } catch (error) {
       throw readable(error)
     }
+  },
+})
+
+const linkAccount = v.object({ uid: v.string(), number: v.optional(v.string()), card: v.boolean() })
+
+/** Garde la session ouverte : elle remplace l'accès précédent à la même banque. */
+export const saveLink = internalMutation({
+  args: { userId: v.id('users'), sessionId: v.string(), aspsp, bank, validUntil: v.string(), accounts: v.array(linkAccount) },
+  returns: v.null(),
+  handler: async (ctx, { userId, ...link }) => {
+    const previous = await ctx.db
+      .query('bankLinks')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .collect()
+    for (const old of previous) if (old.bank === link.bank) await ctx.db.delete(old._id)
+    await ctx.db.insert('bankLinks', { userId, ...link })
+    return null
+  },
+})
+
+export const forgetLink = internalMutation({
+  args: { userId: v.id('users'), sessionId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { userId, sessionId }) => {
+    const links = await ctx.db
+      .query('bankLinks')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .collect()
+    for (const l of links) if (l.sessionId === sessionId) await ctx.db.delete(l._id)
+    return null
   },
 })
 
@@ -255,12 +320,192 @@ export const close = action({
   args: { sessionId: v.string() },
   returns: v.null(),
   handler: async (ctx, { sessionId }) => {
-    await requireOwnerAction(ctx)
+    const userId = await requireOwnerAction(ctx)
     try {
       await bankApi('DELETE', `/sessions/${encodeURIComponent(sessionId)}`)
     } catch (error) {
       throw readable(error)
     }
+    await ctx.runMutation(internal.banks.forgetLink, { userId, sessionId })
+    return null
+  },
+})
+
+/** Opération telle que le navigateur la lit : `id` côté domaine, `txId` en base. */
+const { txId: _txId, ...transactionInput } = transactionFields
+const transaction = v.object({ id: v.string(), ...transactionInput })
+
+const syncTarget = v.object({
+  account: v.string(),
+  bank,
+  syncFrom: v.optional(v.string()),
+  sessionId: v.string(),
+  uid: v.string(),
+  key: v.string(),
+  number: v.string(),
+  lastSynced: v.optional(v.string()),
+})
+
+/**
+ * Compte déclaré et compte de la banque qui lui répond : même banque, même numéro, dans la
+ * session gardée. Lève une erreur lisible quand le rattachement est impossible.
+ */
+export const target = internalQuery({
+  args: { userId: v.id('users'), account: v.string() },
+  returns: syncTarget,
+  handler: async (ctx, { userId, account: id }) => {
+    const account = (await settingsDoc(ctx, userId))?.accounts?.find((a) => a.id === id)
+    if (!account) throw new ConvexError('Compte introuvable.')
+    if (!hasConnector(account)) throw new ConvexError(`« ${account.name} » n'a pas de connecteur bancaire.`)
+    const link = (
+      await ctx.db
+        .query('bankLinks')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .collect()
+    ).find((l) => l.bank === account.bank)
+    if (!link) throw new ConvexError("Sa banque n'est pas reliée : la lire d'abord dans Réglages → Données.")
+    if (link.validUntil < new Date().toISOString()) throw new ConvexError("L'accès à la banque a expiré : la relire.")
+    const found = link.accounts.find((a) => !a.card && sameNumber(a.number, account.number))
+    if (!found?.number) throw new ConvexError(`La banque n'a pas de compte n° ${account.number ?? '(inconnu)'}.`)
+    const key = bankAccountKey(account.bank, found.number)
+    const prefix = `eb:${key}:`
+    const synced = await ctx.db
+      .query('transactions')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId).gte('txId', prefix).lt('txId', `${prefix}\uffff`))
+      .collect()
+    const lastSynced = synced.reduce<string | undefined>((max, t) => (!max || t.bookedOn > max ? t.bookedOn : max), undefined)
+    return {
+      account: account.id,
+      bank: account.bank,
+      syncFrom: account.syncFrom,
+      sessionId: link.sessionId,
+      uid: found.uid,
+      key,
+      number: found.number,
+      lastSynced,
+    }
+  },
+})
+
+/**
+ * Opérations comptabilisées du compte à la banque depuis `from`, sans rien enregistrer : la
+ * comparaison avec les relevés autour de la date de bascule se fait dans le navigateur.
+ */
+export const compare = action({
+  args: { account: v.string(), from: v.string() },
+  returns: v.array(transaction),
+  handler: async (ctx, { account, from }): Promise<Transaction[]> => {
+    const userId = await requireOwnerAction(ctx)
+    const found = await ctx.runQuery(internal.banks.target, { userId, account })
+    try {
+      const raw = await allTransactions(found.uid, from, today())
+      return toTransactions(raw, { account, bank: found.bank, accountNumber: found.number, key: found.key })
+    } catch (error) {
+      throw readable(error)
+    }
+  },
+})
+
+/**
+ * Date de bascule du compte : avant elle, ses relevés ; à partir d'elle, la banque seule. Écrite
+ * ici plutôt que par le navigateur, pour que la synchronisation qui suit la lise aussitôt.
+ */
+export const setSwitch = mutation({
+  args: { account: v.string(), from: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { account, from }) => {
+    const userId = await requireOwner(ctx)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new ConvexError('Date de bascule illisible.')
+    await ctx.runQuery(internal.banks.target, { userId, account })
+    const doc = await settingsDoc(ctx, userId)
+    if (!doc?.accounts) throw new ConvexError('Compte introuvable.')
+    await ctx.db.patch(doc._id, { accounts: doc.accounts.map((a) => (a.id === account ? { ...a, syncFrom: from } : a)) })
+    return null
+  },
+})
+
+/**
+ * Lit le compte à la banque et enregistre ses opérations comptabilisées à partir de la date de
+ * bascule, avec son solde. Une opération déjà reçue est mise à jour, jamais doublée.
+ */
+export const sync = action({
+  args: { account: v.string() },
+  returns: v.object({ added: v.number(), read: v.number() }),
+  handler: async (ctx, { account }): Promise<{ added: number; read: number }> => {
+    const userId = await requireOwnerAction(ctx)
+    const found = await ctx.runQuery(internal.banks.target, { userId, account })
+    const { syncFrom } = found
+    if (!syncFrom) throw new ConvexError("Choisir d'abord la date de bascule du compte.")
+    try {
+      const raw = await allTransactions(found.uid, syncStart(syncFrom, found.lastSynced), today())
+      const { balances = [] } = await bankApi<{ balances?: EbBalance[] }>('GET', `/accounts/${encodeURIComponent(found.uid)}/balances`)
+      const transactions = toTransactions(raw, { account, bank: found.bank, accountNumber: found.number, key: found.key }).filter(
+        (t) => t.bookedOn >= syncFrom,
+      )
+      const closing = closingBalance(balances, today())
+      const added: number = await ctx.runMutation(internal.banks.saveSync, {
+        userId,
+        sessionId: found.sessionId,
+        uid: found.uid,
+        transactions,
+        closing: closing && { account, ...closing },
+      })
+      return { added, read: transactions.length }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      await ctx.runMutation(internal.banks.syncFailed, { userId, sessionId: found.sessionId, uid: found.uid, error: message })
+      throw readable(error)
+    }
+  },
+})
+
+/** Note la dernière synchronisation d'un compte de la session, ou son erreur. */
+async function patchLinkAccount(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  sessionId: string,
+  uid: string,
+  patch: { syncedAt?: string; error?: string },
+) {
+  const link = (
+    await ctx.db
+      .query('bankLinks')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .collect()
+  ).find((l) => l.sessionId === sessionId)
+  if (!link) return
+  await ctx.db.patch(link._id, {
+    accounts: link.accounts.map((a) => {
+      if (a.uid !== uid) return a
+      const { error: _, ...rest } = a
+      return { ...rest, ...patch }
+    }),
+  })
+}
+
+export const saveSync = internalMutation({
+  args: {
+    userId: v.id('users'),
+    sessionId: v.string(),
+    uid: v.string(),
+    transactions: v.array(transaction),
+    closing: v.optional(v.object({ account: v.string(), amount: v.number(), asOf: v.string() })),
+  },
+  returns: v.number(),
+  handler: async (ctx, { userId, sessionId, uid, transactions, closing }) => {
+    const added = await upsertTransactions(ctx, userId, transactions)
+    if (closing) await setBalances(ctx, userId, [closing])
+    await patchLinkAccount(ctx, userId, sessionId, uid, { syncedAt: new Date().toISOString() })
+    if (added > 0) await scheduleNaming(ctx)
+    return added
+  },
+})
+
+export const syncFailed = internalMutation({
+  args: { userId: v.id('users'), sessionId: v.string(), uid: v.string(), error: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { userId, sessionId, uid, error }) => {
+    await patchLinkAccount(ctx, userId, sessionId, uid, { error })
     return null
   },
 })

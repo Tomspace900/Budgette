@@ -21,6 +21,11 @@ export interface Account {
   number?: string
   /** Objectif d'épargne choisi (compte d'épargne ou de placement) ; absent, le premier de son type. */
   goal?: string
+  /**
+   * Date de bascule : à partir de ce jour comptable, les opérations viennent de la banque reliée ;
+   * avant, des relevés. Absente, le compte ne vit que de ses relevés.
+   */
+  syncFrom?: string
 }
 
 export const BANK_NAME: Record<Bank, string> = {
@@ -28,6 +33,10 @@ export const BANK_NAME: Record<Bank, string> = {
   traderepublic: 'Trade Republic',
   caisseepargne: "Caisse d'Épargne",
 }
+
+/** Compte qu'une banque reliée sait lire : le compte courant BoursoBank ou Caisse d'Épargne. */
+export const hasConnector = (account: Pick<Account, 'bank' | 'type'>): boolean =>
+  account.type === 'current' && (account.bank === 'boursobank' || account.bank === 'caisseepargne')
 
 /** Couleur de la banque, en point à droite d'une opération (rose BoursoBank, noir TR, rouge CE). */
 export const BANK_DOT: Record<Bank, string> = {
@@ -77,6 +86,10 @@ export interface StatementAccount {
 
 /** Numéro comparable : sans espaces ni séparateurs, en majuscules. */
 const comparable = (number: string) => number.replace(/[\s.-]/g, '').toUpperCase()
+
+/** Deux numéros de compte identiques, quelle que soit leur mise en forme. */
+export const sameNumber = (a: string | undefined, b: string | undefined): boolean =>
+  a !== undefined && b !== undefined && comparable(a) === comparable(b)
 
 /**
  * Part d'un relevé importé dans un compte déclaré, rattachée à lui : on fait confiance au choix du

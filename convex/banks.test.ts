@@ -20,6 +20,7 @@ function fakeApi(calls: { method: string; path: string; body?: unknown; authoriz
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 })
     if (url.pathname === '/application') return json({ redirect_urls: ['https://budgette.example/reglages/donnees/'] })
     if (url.pathname === '/auth') return json({ url: 'https://banque.example/auth' })
+    if (init?.method === 'DELETE' && url.pathname === '/sessions/sess-1') return json({})
     if (url.pathname === '/sessions') {
       return json({
         session_id: 'sess-1',
@@ -98,7 +99,11 @@ describe('banque reliée, lecture seule', () => {
 
   it("dit si l'application est configurée, au seul propriétaire", async () => {
     const { owner, other } = await setup()
-    expect(await owner.query(api.banks.status, {})).toEqual({ configured: true, redirectUrl: 'https://budgette.example/reglages/donnees' })
+    expect(await owner.query(api.banks.status, {})).toEqual({
+      configured: true,
+      redirectUrl: 'https://budgette.example/reglages/donnees',
+      links: [],
+    })
     await expect(other.query(api.banks.status, {})).rejects.toThrow()
     vi.stubEnv('ENABLE_BANKING_PRIVATE_KEY', '')
     expect((await owner.query(api.banks.status, {})).configured).toBe(false)
@@ -119,7 +124,7 @@ describe('banque reliée, lecture seule', () => {
     expect(valid).toBe(true)
   })
 
-  it('lit comptes, soldes et opérations sans rien enregistrer', async () => {
+  it('lit comptes, soldes et opérations sans enregistrer d’opération', async () => {
     const { t, owner } = await setup()
     expect(await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })).toBe('https://banque.example/auth')
     const auth = calls.find((c) => c.path === '/auth')!.body as { state: string; redirect_url: string; access: { valid_until: string } }
@@ -139,13 +144,17 @@ describe('banque reliée, lecture seule', () => {
     expect(card).toMatchObject({ card: true, transactions: [] })
     expect(card.error).toMatch(/400/)
 
-    // Seule l'autorisation en cours est passée par la base, et elle en est repartie.
+    // Seule la session est gardée, avec les numéros de ses comptes ; l'autorisation est repartie.
     const tables = await t.run(async (ctx) => ({
       transactions: await ctx.db.query('transactions').collect(),
       bankLinks: await ctx.db.query('bankLinks').collect(),
       bankAuths: await ctx.db.query('bankAuths').collect(),
     }))
-    expect(tables).toEqual({ transactions: [], bankLinks: [], bankAuths: [] })
+    expect(tables).toMatchObject({
+      transactions: [],
+      bankLinks: [{ sessionId: 'sess-1', bank: 'boursobank', accounts: [{ uid: 'u1', number: '00012345678', card: false }, { uid: 'u2', card: true }] }],
+      bankAuths: [],
+    })
 
     // Une autorisation ne sert qu'une fois.
     await expect(owner.action(api.banks.complete, { code: 'code-1', state: auth.state })).rejects.toThrow(/plus valable/)
@@ -156,5 +165,95 @@ describe('banque reliée, lecture seule', () => {
     await owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
     const { state } = calls.find((c) => c.path === '/auth')!.body as { state: string }
     await expect(other.action(api.banks.complete, { code: 'c', state })).rejects.toThrow()
+  })
+
+  async function linked() {
+    const ctx = await setup()
+    await ctx.t.run(async (db) => {
+      const userId = (await db.db.query('users').first())!._id
+      await db.db.insert('settings', {
+        userId,
+        startMonth: '2026-01',
+        livretFloor: 0,
+        tranches: { amount: 0, months: [] },
+        categories: [],
+        planned: [],
+        rules: [],
+        targetHistory: [],
+        projection: { annualRate: 0, years: 1, peaValue: null },
+        accounts: [
+          { id: 'perso', bank: 'boursobank', type: 'current', name: 'Perso', number: '000 1234 5678' },
+          { id: 'livret', bank: 'boursobank', type: 'savings', name: 'Livret', number: '00099999999' },
+        ],
+      })
+      // Relevé CSV déjà importé, le jour de l'opération que la banque renvoie aussi.
+      await db.db.insert('transactions', {
+        userId,
+        txId: 'bourso:2026-10-02:-1250:CARTE MONOPRIX',
+        account: 'perso',
+        bookedOn: '2026-10-02',
+        date: '2026-09-30',
+        budgetMonth: '2026-09',
+        amount: -1250,
+        kind: 'card',
+        flow: 'external',
+        label: 'MONOPRIX',
+        rawLabel: 'CARTE MONOPRIX',
+        isSalary: false,
+        accountNumber: '00012345678',
+      })
+    })
+    await ctx.owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
+    const { state } = calls.find((c) => c.path === '/auth')!.body as { state: string }
+    await ctx.owner.action(api.banks.complete, { code: 'code-1', state })
+    return ctx
+  }
+
+  it('compare sans rien écrire le compte au même numéro, pas un compte sans connecteur', async () => {
+    const { t, owner } = await linked()
+    const read = await owner.action(api.banks.compare, { account: 'perso', from: '2026-09-25' })
+    expect(read.map((r) => [r.id, r.account, r.accountNumber])).toEqual([['eb:boursobank:00012345678:ref-1', 'perso', '00012345678']])
+    expect(calls.at(-1)!.path).toContain('date_from=2026-09-25')
+    await expect(owner.action(api.banks.compare, { account: 'livret', from: '2026-09-25' })).rejects.toThrow(/connecteur/)
+    expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toHaveLength(1)
+  })
+
+  it('bascule à la date choisie : relevés avant, banque à partir d’elle, rien de retiré', async () => {
+    const { t, owner } = await linked()
+    await expect(owner.action(api.banks.sync, { account: 'perso' })).rejects.toThrow(/date de bascule/)
+
+    // Bascule le lendemain du relevé : l'opération du 2 reste celle du relevé.
+    await owner.mutation(api.banks.setSwitch, { account: 'perso', from: '2026-10-03' })
+    expect(await owner.action(api.banks.sync, { account: 'perso' })).toEqual({ added: 0, read: 0 })
+    expect(calls.at(-2)!.path).toContain('date_from=2026-10-03')
+    expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['bourso:2026-10-02:-1250:CARTE MONOPRIX'])
+
+    // Bascule avancée au 2 : la banque l'emporte ce jour-là, le relevé reste en base sans compter.
+    await owner.mutation(api.banks.setSwitch, { account: 'perso', from: '2026-10-02' })
+    expect(await owner.action(api.banks.sync, { account: 'perso' })).toEqual({ added: 1, read: 1 })
+    expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['eb:boursobank:00012345678:ref-1'])
+    expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toHaveLength(2)
+    expect((await owner.query(api.ledger.meta, {})).balances).toEqual([{ account: 'perso', amount: 10040, asOf: '2026-10-19' }])
+
+    // Resynchroniser ne double rien.
+    expect(await owner.action(api.banks.sync, { account: 'perso' })).toEqual({ added: 0, read: 1 })
+    const { links } = await owner.query(api.banks.status, {})
+    expect(links[0].accounts[0]).toMatchObject({ number: '00012345678', syncedAt: expect.any(String) })
+    expect(links[0].accounts[0].error).toBeUndefined()
+  })
+
+  it('refuse un compte dont la banque ne connaît pas le numéro', async () => {
+    const { t, owner } = await linked()
+    await t.run(async (ctx) => {
+      const doc = (await ctx.db.query('settings').first())!
+      await ctx.db.patch(doc._id, { accounts: doc.accounts!.map((a) => (a.id === 'perso' ? { ...a, number: '00011111111' } : a)) })
+    })
+    await expect(owner.mutation(api.banks.setSwitch, { account: 'perso', from: '2026-10-02' })).rejects.toThrow(/00011111111/)
+  })
+
+  it('rendre l’accès oublie la session', async () => {
+    const { owner } = await linked()
+    await owner.action(api.banks.close, { sessionId: 'sess-1' })
+    expect((await owner.query(api.banks.status, {})).links).toEqual([])
   })
 })
