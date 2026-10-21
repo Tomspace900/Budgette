@@ -1,8 +1,6 @@
 import { ConvexError, type Infer, v } from 'convex/values'
 import { hasConnector, sameNumber } from '../src/domain/accounts'
 import {
-  type BankPreview,
-  type BankPreviewAccount,
   bankAccountKey,
   bankOfAspsp,
   closingBalance,
@@ -11,7 +9,6 @@ import {
   type EbSessionAccount,
   type EbTransaction,
   isCardAccount,
-  readTransactions,
   sessionAccounts,
   READS_PER_DAY,
   readLimit,
@@ -39,10 +36,8 @@ import { settingsDoc } from './settings'
  */
 
 const DAY_MS = 86_400_000
-/** Durée d'accès demandée : une journée suffit pour lire et relire. */
-const PREVIEW_CONSENT_MS = DAY_MS
-/** Historique lu. */
-const PREVIEW_DAYS = 90
+/** Durée d'accès demandée, faute de mieux tant que le renouvellement n'existe pas (#136). */
+const CONSENT_MS = DAY_MS
 /** Temps laissé pour passer par la banque avant que l'autorisation commencée ne soit oubliée. */
 const AUTH_TTL_MS = 30 * 60_000
 
@@ -90,7 +85,7 @@ const linkSummary = v.object({
 /** Configuration et banques reliées, pour Réglages. Ni la clé ni la session ne sont renvoyées. */
 export const status = query({
   args: {},
-  returns: v.object({ configured: v.boolean(), redirectUrl: v.string(), links: v.array(linkSummary) }),
+  returns: v.object({ configured: v.boolean(), links: v.array(linkSummary) }),
   handler: async (ctx) => {
     const userId = await requireOwner(ctx)
     const links = await ctx.db
@@ -99,7 +94,6 @@ export const status = query({
       .collect()
     return {
       configured: bankApiConfigured(),
-      redirectUrl: redirectUrl(),
       links: links.map((l) => ({
         bank: l.bank,
         name: l.aspsp.name,
@@ -161,7 +155,7 @@ export const start = action({
     try {
       const application = await bankApi<{ redirect_urls?: string[] | null }>('GET', '/application')
       const { url } = await bankApi<{ url: string }>('POST', '/auth', {
-        access: { valid_until: new Date(Date.now() + PREVIEW_CONSENT_MS).toISOString() },
+        access: { valid_until: new Date(Date.now() + CONSENT_MS).toISOString() },
         aspsp: { name, country },
         state,
         redirect_url: registeredRedirect(application.redirect_urls ?? []),
@@ -217,43 +211,13 @@ async function allTransactions(uid: string, from: string, to: string): Promise<E
   return all
 }
 
-/**
- * Lit chaque compte de la session : soldes et opérations des derniers jours, bruts et convertis.
- * Un compte qui échoue garde son erreur sans empêcher la lecture des autres. Rien n'est enregistré.
- */
-async function readSession(session: Omit<BankPreview, 'accounts' | 'readAt' | 'from' | 'to'>, raw: EbSessionAccount[]): Promise<BankPreview> {
-  const to = today()
-  const from = today(Date.now() - PREVIEW_DAYS * DAY_MS)
-  const proposals = sessionAccounts(raw, session.bank)
-  const accounts: BankPreviewAccount[] = []
-  for (const [i, account] of raw.entries()) {
-    const proposal = proposals[i]
-    const base = { uid: account.uid, proposal, card: isCardAccount(account), raw: account }
-    try {
-      const { balances = [] } = await bankApi<{ balances?: EbBalance[] }>('GET', `/accounts/${encodeURIComponent(account.uid)}/balances`)
-      const transactions = await allTransactions(account.uid, from, to)
-      const read = readTransactions(transactions, { account: proposal.id, bank: session.bank, accountNumber: proposal.number, key: proposal.id })
-      accounts.push({
-        ...base,
-        balances,
-        closing: closingBalance(balances, to),
-        transactions: transactions.map((tx, j) => ({ raw: tx, tx: read[j] })),
-      })
-    } catch (error) {
-      accounts.push({ ...base, balances: [], transactions: [], error: error instanceof Error ? error.message : String(error) })
-    }
-  }
-  return { ...session, readAt: new Date().toISOString(), from, to, accounts }
-}
-
-/** Retour de la banque (`?code=…&state=…`) : ouvre la session et lit ses comptes, sans rien enregistrer. */
+/** Retour de la banque (`?code=…&state=…`) : ouvre la session et garde les numéros de ses comptes. */
 export const complete = action({
   args: { code: v.string(), state: v.string() },
-  // Réponses brutes de la banque, gardées telles quelles pour les vérifier : type `BankPreview`.
-  returns: v.any(),
-  handler: async (ctx, { code, state }): Promise<BankPreview> => {
+  returns: v.null(),
+  handler: async (ctx, { code, state }): Promise<null> => {
     const userId = await requireOwnerAction(ctx)
-    const auth: { userId: Id<'users'>; aspsp: BankPreview['aspsp']; bank: Bank } | null = await ctx.runMutation(
+    const auth: { userId: Id<'users'>; aspsp: { name: string; country: string }; bank: Bank } | null = await ctx.runMutation(
       internal.banks.consumeAuth,
       { state },
     )
@@ -264,20 +228,17 @@ export const complete = action({
         '/sessions',
         { code },
       )
-      const opened = {
-        sessionId: session.session_id,
-        aspsp: auth.aspsp,
-        bank: auth.bank,
-        validUntil: session.access?.valid_until ?? new Date(Date.now() + PREVIEW_CONSENT_MS).toISOString(),
-      }
       const raw = session.accounts ?? []
       const proposals = sessionAccounts(raw, auth.bank)
       await ctx.runMutation(internal.banks.saveLink, {
         userId,
-        ...opened,
+        sessionId: session.session_id,
+        aspsp: auth.aspsp,
+        bank: auth.bank,
+        validUntil: session.access?.valid_until ?? new Date(Date.now() + CONSENT_MS).toISOString(),
         accounts: raw.map((a, i) => ({ uid: a.uid, number: proposals[i].number, card: isCardAccount(a) })),
       })
-      return await readSession(opened, raw)
+      return null
     } catch (error) {
       throw readable(error)
     }
@@ -286,56 +247,27 @@ export const complete = action({
 
 const linkAccount = v.object({ uid: v.string(), number: v.optional(v.string()), card: v.boolean() })
 
-/** Garde la session ouverte : elle remplace l'accès précédent à la même banque. */
+/**
+ * Garde la session ouverte : elle remplace l'accès précédent à la même banque. Chaque compte garde
+ * ses lectures et sa dernière synchronisation : la limite de la banque vaut par compte, pas par accès.
+ */
 export const saveLink = internalMutation({
   args: { userId: v.id('users'), sessionId: v.string(), aspsp, bank, validUntil: v.string(), accounts: v.array(linkAccount) },
   returns: v.null(),
-  handler: async (ctx, { userId, ...link }) => {
-    const previous = await ctx.db
-      .query('bankLinks')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .collect()
-    for (const old of previous) if (old.bank === link.bank) await ctx.db.delete(old._id)
-    await ctx.db.insert('bankLinks', { userId, ...link })
-    return null
-  },
-})
-
-export const forgetLink = internalMutation({
-  args: { userId: v.id('users'), sessionId: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { userId, sessionId }) => {
-    const links = await ctx.db
-      .query('bankLinks')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .collect()
-    for (const l of links) if (l.sessionId === sessionId) await ctx.db.delete(l._id)
-    return null
-  },
-})
-
-/** Relit une session encore ouverte, avec les comptes de la première lecture. */
-export const reread = action({
-  args: { sessionId: v.string(), aspsp, bank, validUntil: v.string(), accounts: v.array(v.any()) },
-  returns: v.any(),
-  handler: async (ctx, { accounts, ...session }): Promise<BankPreview> => {
-    await requireOwnerAction(ctx)
-    return await readSession(session, accounts as EbSessionAccount[])
-  },
-})
-
-/** Rend l'accès à la banque avant son expiration. */
-export const close = action({
-  args: { sessionId: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { sessionId }) => {
-    const userId = await requireOwnerAction(ctx)
-    try {
-      await bankApi('DELETE', `/sessions/${encodeURIComponent(sessionId)}`)
-    } catch (error) {
-      throw readable(error)
-    }
-    await ctx.runMutation(internal.banks.forgetLink, { userId, sessionId })
+  handler: async (ctx, { userId, accounts, ...link }) => {
+    const previous = (
+      await ctx.db
+        .query('bankLinks')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .collect()
+    ).filter((old) => old.bank === link.bank)
+    const before = previous.flatMap((old) => old.accounts)
+    const kept = accounts.map((a) => {
+      const same = a.number === undefined ? undefined : before.find((b) => b.number === a.number)
+      return same ? { ...a, syncedAt: same.syncedAt, reads: same.reads } : a
+    })
+    for (const old of previous) await ctx.db.delete(old._id)
+    await ctx.db.insert('bankLinks', { userId, ...link, accounts: kept })
     return null
   },
 })

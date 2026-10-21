@@ -49,10 +49,9 @@ couvre (compte courant BoursoBank et Caisse d'Épargne) par la banque à partir 
 bascule.
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
-La banque reliée par Enable Banking (DSP2, lecture seule) : Réglages → Données lit les comptes,
-soldes et opérations des 90 derniers jours d'une banque (`convex/banks.ts`, conversion dans
-`src/domain/enableBanking.ts`) et les affiche à côté des relevés ; la session est gardée avec les
-numéros de ses comptes (`bankLinks`). L'accès demandé dure un jour et se rend à la main.
+La banque reliée par Enable Banking (DSP2, lecture seule, `convex/banks.ts`, conversion dans
+`src/domain/enableBanking.ts`) : l'accès s'ouvre depuis le compte à connecter et sa session est
+gardée avec les numéros de ses comptes (`bankLinks`). L'accès demandé dure un jour.
 
 Un compte déclaré se rattache au compte de la banque de même numéro (la carte BoursoBank, dont
 les paiements sont déjà dans le compte courant, n'est pas lue) ; si son numéro, appris d'un
