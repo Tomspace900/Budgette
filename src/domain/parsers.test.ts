@@ -39,8 +39,8 @@ describe('BoursoBank', () => {
     expect(parseBankCsv(BOURSO).transactions.map((t) => t.id)).toEqual(ids)
   })
 
-  it('neutralise les mouvements internes et distingue les comptes par leur numéro', () => {
-    expect(parsed.transactions.filter((t) => t.flow === 'internal').map((t) => t.amount)).toEqual([-25000])
+  it('distingue les comptes par leur numéro, sans se fier aux « Mouvements internes »', () => {
+    expect(parsed.transactions.filter((t) => t.flow === 'internal')).toEqual([])
     const livret = parseBankCsv(LIVRET)
     expect(livret.accounts).toEqual([{ key: LIVRET_ID, bank: 'boursobank', number: '00087654321' }])
     expect(livret.closingBalances[LIVRET_ID]).toBe(525000)
@@ -170,7 +170,7 @@ describe("rapprochement Caisse d'Épargne", () => {
     expect(off.some((t) => t.flow === 'self')).toBe(false)
   })
 
-  it('apparie un « Mouvement interne » Bourso avec son arrivée à la Caisse d\'Épargne', () => {
+  it("apparie un virement Bourso sans mon nom avec son arrivée à mon nom à la Caisse d'Épargne", () => {
     const toCe = parseBankCsv(
       BOURSO.replace(
         /^(.*\n)/,
@@ -180,8 +180,18 @@ describe("rapprochement Caisse d'Épargne", () => {
     const arrival = parseBankCsv(
       `${header}\n06/03/2026;M DUPONT CAMILLE;VIR SEPA DUPONT CAMILLE;;;Virement recu;;;;+42,00;06/03/2026;06/03/2026;0`,
     ).transactions
-    const list = reconcile([...toCe, ...arrival])
+    const list = reconcile([...toCe, ...arrival], ['Camille Dupont'])
     expect(find(list, 'ce', 4200)).toMatchObject({ flow: 'internal', pairedWith: find(list, BOURSO_ID, -4200).id })
+  })
+
+  it('un « Mouvement interne » Bourso vers un compte non suivi (compte joint) reste externe', () => {
+    const toJoint = parseBankCsv(
+      BOURSO.replace(
+        /^(.*\n)/,
+        '$1"2026-03-05";"2026-03-05";"VIR Alimentation Compte Joint";"Vir Alimentation Compte Joint";"Virements émis de comptes à comptes";"Mouvements internes débiteurs";"-40,00";;00012345678;Perso;1490.40;Non\n',
+      ),
+    ).transactions
+    expect(find(reconcile(toJoint, ['Camille Dupont']), BOURSO_ID, -4000)).toMatchObject({ flow: 'external' })
   })
 
   it('sans mes noms, ces virements restent externes', () => {

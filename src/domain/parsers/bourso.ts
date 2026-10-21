@@ -33,11 +33,6 @@ const EXPECTED_HEADER = [
   'Pointage',
 ]
 
-export const BOURSO_INTERNAL_PARENTS = [
-  'Mouvements internes créditeurs',
-  'Mouvements internes débiteurs',
-]
-
 export function isBoursoCsv(text: string): boolean {
   return /^﻿?"?Date Opération"?;/.test(text)
 }
@@ -89,7 +84,7 @@ export function parseBourso(text: string): ParsedFile {
       budgetMonth: budgetMonthOf(effectiveDate, isSalary),
       amount,
       kind,
-      flow: BOURSO_INTERNAL_PARENTS.includes(parentCategory) ? 'internal' : 'external',
+      flow: 'external',
       label: displayLabel(rawLabel, row[COL.suggested], name),
       rawLabel,
       isSalary,

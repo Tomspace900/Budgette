@@ -1,5 +1,4 @@
 import { type Account, accountOf } from './accounts'
-import { BOURSO_INTERNAL_PARENTS } from './parsers/bourso'
 import { TR_INTERNAL_TYPES } from './parsers/tradeRepublic'
 import type { Bank, Flow, Transaction } from './types'
 
@@ -18,8 +17,10 @@ const PAIRING_WINDOW_DAYS = 3
  *   mes comptes sont suivis, et le montant varie parfois d'un côté à l'autre (virement arrondi
  *   pour couvrir des prélèvements) ;
  * - un virement retrouve son miroir (montant opposé, autre compte, 3 jours d'écart au plus) dès
- *   qu'un des deux côtés est prouvé à moi (mon nom, l'IBAN, un livret, ou « Mouvements internes »
- *   chez Bourso) : les deux deviennent internes, sauf le côté livret, qui reste de l'épargne.
+ *   qu'un des deux côtés est prouvé à moi (mon nom, l'IBAN, un livret) : les deux deviennent
+ *   internes, sauf le côté livret, qui reste de l'épargne.
+ * La catégorie « Mouvements internes » de Bourso ne compte pas : la banque y range aussi un compte
+ * joint que Budgette ne suit pas, et l'API de la banque ne la donne pas.
  * Fonction pure et idempotente, appliquée à chaque lecture des opérations (`convex/flows.ts`) :
  * les flux enregistrés à l'import ne comptent pas.
  */
@@ -41,8 +42,8 @@ export function reconcile(
     return names.some((name) => name.every((w) => words.has(w)))
   }
 
-  // Virements internes d'après la banque (IBAN chez TR, catégorie chez Bourso) ou d'après le
-  // compte (un livret) : à moi, mais leur miroir sur un autre compte reste à trouver.
+  // Virements internes d'après la banque (IBAN chez TR) ou d'après le compte (un livret) : à moi,
+  // mais leur miroir sur un autre compte reste à trouver.
   const ownTransfer = new Set<string>()
   const result = transactions.map((t): Transaction => {
     const { pairedWith: _, ...rest } = t
@@ -110,7 +111,6 @@ export function reconcile(
 
 function baseFlow(t: Transaction, bank: Bank, fromOwnAccount: boolean, mine: boolean): Flow {
   if (bank === 'traderepublic' && TR_INTERNAL_TYPES.includes(t.bankType ?? '')) return 'internal'
-  if (bank === 'boursobank' && BOURSO_INTERNAL_PARENTS.includes(t.bankParentCategory ?? '')) return 'internal'
   if (t.kind === 'transfer' && fromOwnAccount) return 'internal'
   if (t.kind === 'transfer' && mine) return 'self'
   return 'external'
