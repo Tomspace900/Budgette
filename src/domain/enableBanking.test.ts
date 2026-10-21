@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  accessState,
   accountNumberOf,
   bankOfAspsp,
   closingBalance,
+  consentUntil,
   type EbTransaction,
   readTransactions,
   sessionAccount,
@@ -262,5 +264,21 @@ describe('limite des lectures', () => {
     expect(readLimit(four, at('2026-10-21T10:00:00Z')).blockedUntil).toBe(at('2026-10-21T12:00:00Z'))
     const old = ['2026-10-19T08:00:00Z', ...four.slice(1)]
     expect(readLimit(old, at('2026-10-21T10:00:00Z'))).toEqual({ recent: four.slice(1) })
+  })
+})
+
+describe("durée de l'accès", () => {
+  const now = Date.parse('2026-10-21T10:00:00Z')
+
+  it('demande le maximum de la banque, 180 jours au plus, 90 sans maximum connu', () => {
+    expect(consentUntil(90 * 86_400, now)).toBe('2027-01-19T10:00:00.000Z')
+    expect(consentUntil(365 * 86_400, now)).toBe('2027-04-19T10:00:00.000Z')
+    expect(consentUntil(null, now)).toBe('2027-01-19T10:00:00.000Z')
+  })
+
+  it('signale un accès à moins de quatorze jours de sa fin', () => {
+    expect(accessState('2026-11-21T10:00:00Z', now)).toBe('valid')
+    expect(accessState('2026-11-01T10:00:00Z', now)).toBe('ending')
+    expect(accessState('2026-10-21T10:00:00Z', now)).toBe('expired')
   })
 })

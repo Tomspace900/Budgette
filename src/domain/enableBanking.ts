@@ -317,6 +317,26 @@ export function readLimit(reads: readonly string[], now: number): { recent: stri
   return until > now ? { recent, blockedUntil: until } : { recent }
 }
 
+/** Durée d'accès que DSP2 permet sans repasser par la banque. */
+const CONSENT_MAX_DAYS = 180
+/** Durée demandée quand la banque ne dit pas son maximum. */
+const CONSENT_DEFAULT_DAYS = 90
+/** À moins de ces jours de sa fin, l'accès est signalé à renouveler. */
+export const ACCESS_WARNING_DAYS = 14
+
+/** Fin de l'accès à demander : le maximum de la banque (`maximum_consent_validity`, en secondes), 180 jours au plus. */
+export function consentUntil(maximumSeconds: number | null | undefined, now: number): string {
+  const days = maximumSeconds && maximumSeconds > 0 ? Math.min(maximumSeconds / 86_400, CONSENT_MAX_DAYS) : CONSENT_DEFAULT_DAYS
+  return new Date(now + Math.floor(days * DAY_MS)).toISOString()
+}
+
+/** État d'un accès à la banque : `ending` à moins de `ACCESS_WARNING_DAYS` jours de sa fin. */
+export function accessState(validUntil: string, now: number): 'valid' | 'ending' | 'expired' {
+  const end = Date.parse(validUntil)
+  if (end <= now) return 'expired'
+  return end - now < ACCESS_WARNING_DAYS * DAY_MS ? 'ending' : 'valid'
+}
+
 /** Premier jour à demander à la banque : la date de bascule, puis quelques jours avant la dernière opération reçue. */
 export function syncStart(syncFrom: string, lastSynced: string | undefined): string {
   const overlap = lastSynced ? shiftDay(lastSynced, -OVERLAP_DAYS) : syncFrom

@@ -51,7 +51,11 @@ Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats
 
 La banque reliée par Enable Banking (DSP2, lecture seule, `convex/banks.ts`, conversion dans
 `src/domain/enableBanking.ts`) : l'accès s'ouvre depuis le compte à connecter et sa session est
-gardée avec les numéros de ses comptes (`bankLinks`). L'accès demandé dure un jour.
+gardée avec les numéros de ses comptes (`bankLinks`). L'accès demandé est le plus long que la banque
+permet, 180 jours au plus (`consentUntil`) ; à moins de quatorze jours de sa fin, et une fois fini,
+l'Aperçu et le compte le signalent avec « Renouveler » : un nouvel aller-retour chez la banque, qui
+remplace la session et garde la date de bascule, les lectures et la dernière synchronisation de
+chaque compte.
 
 Un compte déclaré se rattache au compte de la banque de même numéro (la carte BoursoBank, dont
 les paiements sont déjà dans le compte courant, n'est pas lue) ; si son numéro, appris d'un
@@ -62,10 +66,12 @@ l'historique de la banque ; un dernier relevé plus ancien que cet historique (9
 plutôt que de laisser un trou. La date partage les opérations du compte entre deux sources
 (`oneSourcePerAccount`) : avant elle, les relevés ; à partir d'elle, la banque seule. Rien n'est
 fusionné ni retiré, faute d'identifiant commun : un rapprochement par jour et montant serait
-ambigu. L'autre source reste en base et ne compte plus. La synchronisation, à la main, relit la
-banque depuis la date de bascule, puis depuis dix jours avant la dernière opération reçue. Une lecture d'un
+ambigu. L'autre source reste en base et ne compte plus. La synchronisation relit la banque chaque
+matin (`convex/crons.ts`) et à la main, depuis la date de bascule, puis depuis dix jours avant la dernière opération reçue. Une lecture d'un
 compte attend une heure après la précédente, et pas plus de quatre en 24 heures (limite DSP2 des
-accès sans l'utilisateur) : le serveur refuse au-delà (`readLimit`).
+accès sans l'utilisateur) : le serveur refuse au-delà (`readLimit`), et la lecture du matin en fait
+partie ; elle laisse un compte lu dans l'heure ou dont l'accès a fini. L'erreur de la dernière
+lecture reste affichée sur le compte jusqu'à la suivante qui réussit.
 
 ## Règles du budget
 

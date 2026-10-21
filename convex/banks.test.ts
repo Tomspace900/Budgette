@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from './_generated/api'
+import { api, internal } from './_generated/api'
 import schema from './schema'
 
 const modules = import.meta.glob('./**/*.ts')
@@ -19,6 +19,7 @@ function fakeApi(calls: { method: string; path: string; body?: unknown; authoriz
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 })
     if (url.pathname === '/application') return json({ redirect_urls: ['https://budgette.example/reglages/donnees/'] })
     if (url.pathname === '/auth') return json({ url: 'https://banque.example/auth' })
+    if (url.pathname === '/aspsps') return json({ aspsps: [{ name: 'Boursorama', country: 'FR', maximum_consent_validity: 15_552_000 }] })
     if (url.pathname === '/sessions') {
       return json({
         session_id: 'sess-1',
@@ -131,7 +132,8 @@ describe('banque reliée, lecture seule', () => {
     const auth = calls.find((c) => c.path === '/auth')!.body as { state: string; redirect_url: string; access: { valid_until: string } }
     // L'adresse de retour est reprise telle que l'application la déclare.
     expect(auth.redirect_url).toBe('https://budgette.example/reglages/donnees/')
-    expect(Date.parse(auth.access.valid_until) - Date.now()).toBeLessThanOrEqual(86_400_000)
+    // L'accès demandé est le plus long que la banque permet : 180 jours.
+    expect(auth.access.valid_until).toBe('2027-04-19T09:00:00.000Z')
 
     expect(await owner.action(api.banks.complete, { code: 'code-1', state: auth.state })).toBeNull()
     // Aucune lecture de compte : la limite de la banque est gardée pour les synchronisations.
@@ -262,5 +264,26 @@ describe('banque reliée, lecture seule', () => {
     expect(links).toHaveLength(1)
     expect(links[0].accounts[0]).toMatchObject({ reads: ['2026-10-21T09:00:00.000Z'], syncedAt: expect.any(String) })
     await expect(owner.action(api.banks.sync, { account: 'perso' })).rejects.toThrow(/moins d’une heure/)
+  })
+
+  it('lit chaque jour les comptes basculés, dans la limite des lectures', async () => {
+    const { t, owner } = await linked()
+    // Rien de basculé : rien n'est lu.
+    await t.action(internal.banks.syncDaily, {})
+    expect(calls.some((c) => c.path.startsWith('/accounts/'))).toBe(false)
+
+    await owner.mutation(api.banks.switchToBank, { account: 'perso' })
+    await t.action(internal.banks.syncDaily, {})
+    expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['eb:boursobank:00012345678:ref-1'])
+    // La lecture du jour compte parmi les quatre : une lecture à la main attend l'heure suivante.
+    await expect(owner.action(api.banks.sync, { account: 'perso' })).rejects.toThrow(/moins d’une heure/)
+    const reads = calls.length
+    // Une seconde lecture trop proche est laissée, sans erreur notée sur le compte.
+    await t.action(internal.banks.syncDaily, {})
+    expect(calls.length).toBe(reads)
+    const { links } = await owner.query(api.banks.status, {})
+    expect(links[0]).toMatchObject({ name: 'Boursorama', country: 'FR' })
+    expect(links[0].accounts[0]).toMatchObject({ reads: ['2026-10-21T09:00:00.000Z'] })
+    expect(links[0].accounts[0].error).toBeUndefined()
   })
 })

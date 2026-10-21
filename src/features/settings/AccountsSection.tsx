@@ -6,12 +6,13 @@ import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
 import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME } from '@/domain/accounts'
+import { accessState } from '@/domain/enableBanking'
 import { goalOf, goalsOf } from '@/domain/settings'
 import type { AccountId, Bank, Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { type ImportRecord, useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { AttachLine, ConnectButton, SyncButton } from './AccountConnection'
+import { AttachLine, ConnectButton, RenewButton, SyncButton } from './AccountConnection'
 import { type Connection, connectionOf, useBankReturn, useBankStatus } from './connection'
 import { useAccounts } from './useAccounts'
 import { AddRow, Field, Section } from './parts'
@@ -227,14 +228,28 @@ function AccountRow({
   )
 }
 
-/** À droite d'un compte connecté : dernière mise à jour, ou ce qui l'empêche, et la synchronisation. */
-function ConnectionState({ account, connection }: { account: Account; connection: Extract<Connection, { kind: 'connected' }> }) {
+type Connected = Extract<Connection, { kind: 'connected' }>
+
+/** L'accès à la banque d'un compte connecté : valable, bientôt fini, ou fini. */
+const accessOf = (connection: Connected) =>
+  connection.expired || !connection.validUntil ? 'expired' : accessState(connection.validUntil, Date.now())
+
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
+
+/**
+ * À droite d'un compte connecté : dernière mise à jour, ou ce qui l'empêche, et la synchronisation ;
+ * le renouvellement quand l'accès à la banque finit bientôt ou a fini.
+ */
+function ConnectionState({ account, connection }: { account: Account; connection: Connected }) {
+  const access = accessOf(connection)
   const label = connection.expired ? (
     <span className="text-warn">Accès expiré</span>
   ) : connection.error ? (
     <span className="text-destructive" title={connection.error}>
       Erreur
     </span>
+  ) : access === 'ending' && connection.validUntil ? (
+    <span className="text-warn">Accès jusqu'au {shortDay(connection.validUntil)}</span>
   ) : (
     <>
       <Link2 className="size-3.5 shrink-0 text-gain" aria-hidden />
@@ -247,7 +262,21 @@ function ConnectionState({ account, connection }: { account: Account; connection
   return (
     <div className="flex shrink-0 items-center gap-1 text-xs">
       {label}
+      {access !== 'valid' && connection.aspsp && <RenewButton aspsp={connection.aspsp} />}
       {!connection.expired && <SyncButton account={account} reads={connection.reads} />}
+    </div>
+  )
+}
+
+/** Fin de l'accès à la banque, dans le volet d'un compte connecté. */
+function AccessLine({ connection }: { connection: Connected }) {
+  const access = accessOf(connection)
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span className={access === 'valid' ? 'text-muted-foreground' : 'text-warn'}>
+        {access === 'expired' || !connection.validUntil ? 'Accès à la banque expiré' : `Accès à la banque jusqu'au ${longDate(connection.validUntil.slice(0, 10))}`}
+      </span>
+      {access !== 'valid' && connection.aspsp && <RenewButton aspsp={connection.aspsp} />}
     </div>
   )
 }
@@ -332,9 +361,7 @@ function AccountPanel({
           </p>
         )}
         {connection.kind === 'connected' && connection.error && <p className="text-xs text-destructive">{connection.error}</p>}
-        {connection.kind === 'connected' && connection.expired && (
-          <p className="text-xs text-warn">Accès à la banque expiré : relire la banque pour reprendre.</p>
-        )}
+        {connection.kind === 'connected' && <AccessLine connection={connection} />}
       </Field>
       <Field label="Relevés CSV">
         {imports.length === 0 && <p className="text-xs text-muted-foreground">Aucun relevé</p>}

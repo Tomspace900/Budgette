@@ -109,6 +109,29 @@ export function ConnectButton({ account, connection }: { account: Account; conne
   )
 }
 
+/**
+ * Renouvelle l'accès à la banque : un aller-retour chez elle, qui garde les rattachements et la
+ * date de bascule des comptes (ils se retrouvent par leur numéro).
+ */
+export function RenewButton({ aspsp }: { aspsp: { name: string; country: string } }) {
+  const start = useAction(api.banks.start)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try {
+      window.location.assign(await start(aspsp))
+    } catch (e) {
+      toast(errorMessage(e), { tone: 'error' })
+      setBusy(false)
+    }
+  }
+  return (
+    <Button variant="outline" size="sm" disabled={busy} onClick={() => void run()}>
+      <Link2 /> Renouveler
+    </Button>
+  )
+}
+
 /** Relit le compte à la banque. */
 export function SyncButton({ account, reads }: { account: Account; reads: string[] }) {
   const sync = useAction(api.banks.sync)
