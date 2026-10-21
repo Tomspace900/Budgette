@@ -1,13 +1,12 @@
 import { useAction, useMutation } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
-import { Link2, RefreshCw, Unlink } from 'lucide-react'
+import { Link2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type Account, sameNumber } from '@/domain/accounts'
 import { readLimit } from '@/domain/enableBanking'
 import { errorMessage } from '@/features/copilot/errors'
 import { useSettings } from '@/store/settings'
-import { confirm } from '@/store/confirm'
 import { toast } from '@/store/toast'
 import { api } from '../../../convex/_generated/api'
 import type { Connection } from './connection'
@@ -189,37 +188,3 @@ export function AttachLine({ account, numbers }: { account: Account; numbers: st
   )
 }
 
-/**
- * Délie le compte : il revient aux relevés CSV, et l'accès à la banque est rendu quand c'était
- * son dernier compte connecté. Le reconnecter retrouve les opérations déjà reçues.
- */
-export function UnlinkButton({ account }: { account: Account & { syncFrom: string } }) {
-  const unlink = useAction(api.banks.unlink)
-  const accounts = useSettings((s) => s.accounts) ?? []
-  const [busy, setBusy] = useState(false)
-  const last = !accounts.some((a) => a.id !== account.id && a.syncFrom && a.bank === account.bank)
-  const run = async () => {
-    const ok = await confirm({
-      title: `Délier « ${account.name} » ?`,
-      description: `Ses opérations reçues de la banque depuis le ${longDay(account.syncFrom)} ne comptent plus : elles reviennent aux relevés CSV.${last ? ' L\'accès à la banque est rendu.' : ''}`,
-      confirmLabel: 'Délier',
-    })
-    if (!ok) return
-    setBusy(true)
-    try {
-      const { returned } = await unlink({ account: account.id })
-      toast(`« ${account.name} » délié${returned ? ', accès à la banque rendu' : ''}`)
-    } catch (e) {
-      toast(errorMessage(e), { tone: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Button variant="outline" size="sm" disabled={busy} onClick={() => void run()}>
-      <Unlink /> Délier
-    </Button>
-  )
-}
-
-const longDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })

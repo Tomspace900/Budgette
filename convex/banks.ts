@@ -472,45 +472,14 @@ async function switchAccount(ctx: MutationCtx, userId: Id<'users'>, account: str
   return from
 }
 
-/**
- * Délie un compte : il revient à ses relevés, sa date de bascule retirée. Les opérations reçues de
- * la banque restent en base sans compter (`oneSourcePerAccount`), et le reconnecter les retrouve.
- * Quand plus aucun compte de sa banque n'est connecté, l'accès est rendu à la banque.
- */
-export const unlink = action({
-  args: { account: v.string() },
-  returns: v.object({ returned: v.boolean() }),
-  handler: async (ctx, { account }) => {
-    const userId = await requireOwnerAction(ctx)
-    const sessions: string[] = await ctx.runMutation(internal.banks.detach, { userId, account })
+/** Suite de la suppression d'un compte (`ledger.removeAccount`) : efface, puis rend l'accès s'il y a lieu. */
+export const purgeAccount = internalAction({
+  args: { userId: v.id('users'), account: v.string(), bank },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const sessions: string[] = await ctx.runMutation(internal.ledger.purgeAccount, args)
     for (const id of sessions) await revoke(id)
-    return { returned: sessions.length > 0 }
-  },
-})
-
-export const detach = internalMutation({
-  args: { userId: v.id('users'), account: v.string() },
-  returns: v.array(v.string()),
-  handler: async (ctx, { userId, account }) => {
-    const doc = await settingsDoc(ctx, userId)
-    const found = doc?.accounts?.find((a) => a.id === account)
-    if (!doc?.accounts || !found) throw new ConvexError('Compte introuvable.')
-    await ctx.db.patch(doc._id, {
-      accounts: doc.accounts.map((a) => {
-        if (a.id !== account) return a
-        const { syncFrom: _, ...rest } = a
-        return rest
-      }),
-    })
-    if (doc.accounts.some((a) => a.id !== account && a.syncFrom && a.bank === found.bank)) return []
-    const links = (
-      await ctx.db
-        .query('bankLinks')
-        .withIndex('by_user', (q) => q.eq('userId', userId))
-        .collect()
-    ).filter((l) => l.bank === found.bank)
-    for (const link of links) await ctx.db.delete(link._id)
-    return links.map((l) => l.sessionId)
+    return null
   },
 })
 

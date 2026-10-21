@@ -9,10 +9,14 @@ import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME, hasConne
 import { accessState } from '@/domain/enableBanking'
 import { goalOf, goalsOf } from '@/domain/settings'
 import type { AccountId, Bank, Transaction } from '@/domain/types'
+import { errorMessage } from '@/features/copilot/errors'
+import { mutate } from '@/lib/convex'
 import { cn } from '@/lib/utils'
 import { type ImportRecord, useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { AttachLine, ConnectButton, RenewButton, SyncButton, UnlinkButton } from './AccountConnection'
+import { toast } from '@/store/toast'
+import { api } from '../../../convex/_generated/api'
+import { AttachLine, ConnectButton, RenewButton, SyncButton } from './AccountConnection'
 import { type Connection, connectionOf, useBankReturn, useBankStatus } from './connection'
 import { useAccounts } from './useAccounts'
 import { AddRow, Field, Section } from './parts'
@@ -95,7 +99,6 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
             account={opened}
             connection={connectionOf(opened, status, now)}
             imports={importsOf(opened.id)}
-            removable={!byAccount.has(opened.id) && importsOf(opened.id).length === 0}
             onImport={onImport}
             onRemoved={() => setPanelOpen(false)}
           />
@@ -296,14 +299,12 @@ function AccountPanel({
   account,
   connection,
   imports,
-  removable,
   onImport,
   onRemoved,
 }: {
   account: Account
   connection: Connection
   imports: ImportRecord[]
-  removable: boolean
   onImport: ImportStatement
   onRemoved: () => void
 }) {
@@ -314,6 +315,7 @@ function AccountPanel({
   const goals = account.type === 'current' ? [] : goalsOf(settings).filter((g) => g.type === account.type)
   const goal = goalOf(account.id, settings)
   const [name, setName] = useState(account.name)
+  const [removing, setRemoving] = useState(false)
   const commitName = () => {
     const next = clean(name)
     if (next === '') setName(account.name)
@@ -372,7 +374,6 @@ function AccountPanel({
         )}
         {connection.kind === 'connected' && connection.error && <p className="text-xs text-destructive">{connection.error}</p>}
         {connection.kind === 'connected' && <AccessLine connection={connection} />}
-        {account.syncFrom && <UnlinkButton account={{ ...account, syncFrom: account.syncFrom }} />}
       </Field>
       <Field label="Relevés CSV">
         {imports.length === 0 && <p className="text-xs text-muted-foreground">Aucun relevé</p>}
@@ -402,18 +403,24 @@ function AccountPanel({
           </>
         )}
       </Field>
-      {removable && (
-        <Button
-          variant="destructive"
-          size="sm"
-          onClick={() => {
-            onRemoved()
-            removeWithUndo(`« ${account.name} » retiré`, () => removeAccount(account.id))
-          }}
-        >
-          <Trash2 /> Retirer le compte
-        </Button>
-      )}
+      <Button
+        variant="destructive"
+        size="sm"
+        disabled={removing}
+        onClick={() => {
+          // Le serveur programme l'effacement avant que le compte ne quitte les réglages : il y lit sa banque.
+          setRemoving(true)
+          mutate(api.ledger.removeAccount, { account: account.id })
+            .then(() => {
+              onRemoved()
+              removeWithUndo(`« ${account.name} » supprimé, avec ses opérations`, () => removeAccount(account.id))
+            })
+            .catch((e: unknown) => toast(errorMessage(e), { tone: 'error' }))
+            .finally(() => setRemoving(false))
+        }}
+      >
+        <Trash2 /> Supprimer le compte
+      </Button>
     </div>
   )
 }

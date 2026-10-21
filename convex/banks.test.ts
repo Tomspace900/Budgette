@@ -350,30 +350,52 @@ describe('banque reliée, lecture seule', () => {
     expect((await owner.action(api.banks.complete, { code: 'code-3', state })).missing).toEqual(['Perso'])
   })
 
-  it('délie un compte : il revient aux relevés, et l’accès est rendu avec le dernier compte', async () => {
+  const dropAccount = (t: Awaited<ReturnType<typeof setup>>['t'], id: string) =>
+    t.run(async (ctx) => {
+      const doc = (await ctx.db.query('settings').first())!
+      await ctx.db.patch(doc._id, { accounts: doc.accounts!.filter((a) => a.id !== id) })
+    })
+
+  it('supprime un compte : ses opérations, annotations, solde et relevés, puis rend l’accès', async () => {
     const { t, owner } = await linked()
     await owner.mutation(api.banks.switchToBank, { account: 'perso' })
     await owner.action(api.banks.sync, { account: 'perso' })
-    calls.length = 0
-    expect(await owner.action(api.banks.unlink, { account: 'perso' })).toEqual({ returned: true })
-    expect(calls).toMatchObject([{ method: 'DELETE', path: '/sessions/sess-1' }])
-    expect((await owner.query(api.banks.status, {})).links).toEqual([])
-    // Le relevé compte de nouveau ; l'opération de la banque reste en base.
-    expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['bourso:2026-10-02:-1250:CARTE MONOPRIX'])
+    await t.run(async (ctx) => {
+      const userId = (await ctx.db.query('users').first())!._id
+      await ctx.db.insert('annotations', { userId, txId: 'eb:boursobank:00012345678:ref-1', assignment: 'courses' })
+      await ctx.db.insert('imports', { userId, fileName: 'a.csv', importedAt: '2026-10-01', bank: 'boursobank', accounts: ['perso', 'livret'], from: '2026-09-01', to: '2026-10-02', added: 1, duplicates: 0 })
+    })
+    await owner.mutation(api.ledger.removeAccount, { account: 'perso' })
+    await expect(owner.mutation(api.ledger.removeAccount, { account: 'inconnu' })).rejects.toThrow(/introuvable/)
+
+    // Encore déclaré (« Annuler ») : rien n'est effacé.
+    await t.action(internal.banks.purgeAccount, { userId: (await t.run((ctx) => ctx.db.query('users').first()))!._id, account: 'perso', bank: 'boursobank' })
     expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toHaveLength(2)
-    const accounts = await t.run(async (ctx) => (await ctx.db.query('settings').first())!.accounts!)
-    expect(accounts.find((a) => a.id === 'perso')!.syncFrom).toBeUndefined()
+
+    await dropAccount(t, 'perso')
+    calls.length = 0
+    await t.action(internal.banks.purgeAccount, { userId: (await t.run((ctx) => ctx.db.query('users').first()))!._id, account: 'perso', bank: 'boursobank' })
+    const left = await t.run(async (ctx) => ({
+      transactions: await ctx.db.query('transactions').collect(),
+      annotations: await ctx.db.query('annotations').collect(),
+      balances: await ctx.db.query('balances').collect(),
+      imports: await ctx.db.query('imports').collect(),
+      bankLinks: await ctx.db.query('bankLinks').collect(),
+    }))
+    expect(left).toMatchObject({ transactions: [], annotations: [], balances: [], imports: [{ accounts: ['livret'] }], bankLinks: [] })
+    expect(calls).toMatchObject([{ method: 'DELETE', path: '/sessions/sess-1' }])
   })
 
-  it('délier un compte garde l’accès quand un autre compte de la banque est connecté', async () => {
+  it('supprimer un compte garde l’accès quand un autre compte de la banque est connecté', async () => {
     const { t, owner } = await linked()
     await t.run(async (ctx) => {
       const doc = (await ctx.db.query('settings').first())!
       await ctx.db.patch(doc._id, {
-        accounts: [...doc.accounts!.map((a) => (a.id === 'perso' ? { ...a, syncFrom: '2026-10-02' } : a)), { id: 'joint', bank: 'boursobank', type: 'current', name: 'Joint', syncFrom: '2026-10-01' }],
+        accounts: [...doc.accounts!.filter((a) => a.id !== 'perso'), { id: 'joint', bank: 'boursobank', type: 'current', name: 'Joint', syncFrom: '2026-10-01' }],
       })
     })
-    expect(await owner.action(api.banks.unlink, { account: 'perso' })).toEqual({ returned: false })
+    const userId = (await t.run((ctx) => ctx.db.query('users').first()))!._id
+    await t.action(internal.banks.purgeAccount, { userId, account: 'perso', bank: 'boursobank' })
     expect((await owner.query(api.banks.status, {})).links).toHaveLength(1)
   })
 })

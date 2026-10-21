@@ -59,10 +59,12 @@ chaque compte. Un aller-retour chez la banque qui revient annulé, refusé ou in
 rien : l'autorisation commencée est oubliée et l'accès en cours reste. Le compte à connecter est
 noté avec l'autorisation (`bankAuths`) et connecté par le serveur au retour, jamais plus tard. Un
 renouvellement dont la banque retire un compte connecté est refusé tant que l'accès précédent
-vaut ; la session remplacée ou refusée est rendue à la banque. « Délier » remet un compte à ses
-relevés : sa date de bascule est retirée, les opérations reçues de la banque restent en base sans
-compter, et le reconnecter les retrouve. Avec le dernier compte connecté d'une banque, l'accès lui
-est rendu.
+vaut ; la session remplacée ou refusée est rendue à la banque.
+
+« Supprimer le compte » le retire des réglages avec ses règles « compte », et « Annuler » le
+rétablit. Trente secondes plus tard (`ledger.removeAccount`), sauf s'il a été rétabli, ses
+opérations, leurs annotations, son solde et sa part des relevés importés sont effacés ; avec le
+dernier compte connecté d'une banque, l'accès lui est rendu.
 
 Un compte déclaré se rattache au compte de la banque de même numéro (la carte BoursoBank, dont
 les paiements sont déjà dans le compte courant, n'est pas lue) ; si son numéro, appris d'un

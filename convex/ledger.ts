@@ -1,10 +1,12 @@
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
+import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { type MutationCtx, mutation, query } from './_generated/server'
+import { internalMutation, type MutationCtx, mutation, query } from './_generated/server'
 import { reconciledTransactions, upsertTransactions } from './flows'
 import { requireOwner } from './lib'
 import { bank, transactionFields } from './schema'
 import { scheduleNaming } from './naming'
+import { settingsDoc } from './settings'
 
 const { txId: _txId, ...transactionInput } = transactionFields
 /** Opération telle que le navigateur la produit : `id` côté domaine, `txId` en base. */
@@ -162,3 +164,74 @@ async function wipe(ctx: MutationCtx, userId: Id<'users'>): Promise<void> {
     .collect()
   for (const doc of [...transactions, ...imports, ...balances]) await ctx.db.delete(doc._id)
 }
+
+/** Temps laissé pour annuler la suppression d'un compte avant que ses opérations ne soient effacées. */
+export const PURGE_DELAY_MS = 30_000
+
+/**
+ * Supprime un compte avec tout ce qui vient de lui. Le navigateur le retire des réglages, avec
+ * « Annuler » ; ses données sont effacées après `PURGE_DELAY_MS`, sauf s'il a été rétabli.
+ */
+export const removeAccount = mutation({
+  args: { account },
+  returns: v.null(),
+  handler: async (ctx, { account: id }) => {
+    const userId = await requireOwner(ctx)
+    const found = (await settingsDoc(ctx, userId))?.accounts?.find((a) => a.id === id)
+    if (!found) throw new ConvexError('Compte introuvable.')
+    await ctx.scheduler.runAfter(PURGE_DELAY_MS, internal.banks.purgeAccount, { userId, account: id, bank: found.bank })
+    return null
+  },
+})
+
+/**
+ * Efface un compte supprimé : ses opérations et leurs annotations, son solde, sa part des relevés
+ * importés. Rien si le compte a été rétabli entre-temps. Quand plus aucun compte de sa banque n'est
+ * connecté, l'accès à la banque est oublié ; ses sessions sont renvoyées pour être rendues.
+ */
+export const purgeAccount = internalMutation({
+  args: { userId: v.id('users'), account, bank },
+  returns: v.array(v.string()),
+  handler: async (ctx, { userId, account: id, bank: accountBank }) => {
+    const accounts = (await settingsDoc(ctx, userId))?.accounts ?? []
+    if (accounts.some((a) => a.id === id)) return []
+    const transactions = (
+      await ctx.db
+        .query('transactions')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+        .collect()
+    ).filter((t) => t.account === id)
+    for (const t of transactions) {
+      const annotation = await ctx.db
+        .query('annotations')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', t.txId))
+        .unique()
+      if (annotation) await ctx.db.delete(annotation._id)
+      await ctx.db.delete(t._id)
+    }
+    const balances = await ctx.db
+      .query('balances')
+      .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', id))
+      .collect()
+    for (const b of balances) await ctx.db.delete(b._id)
+    const imports = await ctx.db
+      .query('imports')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .collect()
+    for (const record of imports) {
+      if (!record.accounts.includes(id)) continue
+      const rest = record.accounts.filter((a) => a !== id)
+      if (rest.length === 0) await ctx.db.delete(record._id)
+      else await ctx.db.patch(record._id, { accounts: rest })
+    }
+    if (accounts.some((a) => a.syncFrom && a.bank === accountBank)) return []
+    const links = (
+      await ctx.db
+        .query('bankLinks')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .collect()
+    ).filter((l) => l.bank === accountBank)
+    for (const link of links) await ctx.db.delete(link._id)
+    return links.map((l) => l.sessionId)
+  },
+})
