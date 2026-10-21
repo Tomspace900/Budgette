@@ -1,43 +1,39 @@
 import { useAction, useMutation } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
-import { Link2, RefreshCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Link2, RefreshCw, Unlink } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type Account, sameNumber } from '@/domain/accounts'
 import { readLimit } from '@/domain/enableBanking'
 import { errorMessage } from '@/features/copilot/errors'
 import { useSettings } from '@/store/settings'
+import { confirm } from '@/store/confirm'
 import { toast } from '@/store/toast'
 import { api } from '../../../convex/_generated/api'
 import type { Connection } from './connection'
 
 type Available = FunctionReturnType<typeof api.banks.available>[number]
 
-/** Compte à connecter dès le retour de la banque : l'aller-retour recharge la page. */
-const PENDING_KEY = 'budgette:connect'
-
-function pendingAccount(): string | null {
-  try {
-    return sessionStorage.getItem(PENDING_KEY)
-  } catch {
-    return null
-  }
-}
-
-function setPendingAccount(id: string | null) {
-  try {
-    if (id) sessionStorage.setItem(PENDING_KEY, id)
-    else sessionStorage.removeItem(PENDING_KEY)
-  } catch {
-    // Stockage refusé : il faudra appuyer une seconde fois au retour.
-  }
+/**
+ * Retour arrière depuis la banque : le navigateur peut rendre la page telle qu'elle était partie
+ * (cache de navigation), bouton grisé compris. Rien n'a changé côté serveur ; le bouton se libère.
+ */
+function useBackFromBank(reset: () => void) {
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) reset()
+    }
+    window.addEventListener('pageshow', onShow)
+    return () => window.removeEventListener('pageshow', onShow)
+  }, [reset])
 }
 
 const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
 
 /**
- * « Connecter le compte » : relie la banque si besoin (un aller-retour chez elle, qui reprend ici au
- * retour), puis bascule le compte au jour de son dernier relevé et lance la première synchronisation.
+ * « Connecter le compte » : relie la banque si besoin (un aller-retour chez elle ; le serveur, qui
+ * sait quel compte attend, le connecte au retour), puis bascule le compte au jour de son dernier
+ * relevé et lance la première synchronisation.
  */
 export function ConnectButton({ account, connection }: { account: Account; connection: Connection }) {
   const listBanks = useAction(api.banks.available)
@@ -46,6 +42,7 @@ export function ConnectButton({ account, connection }: { account: Account; conne
   const sync = useAction(api.banks.sync)
   const [busy, setBusy] = useState(false)
   const [choices, setChoices] = useState<Available[] | null>(null)
+  useBackFromBank(useCallback(() => setBusy(false), []))
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true)
@@ -59,8 +56,7 @@ export function ConnectButton({ account, connection }: { account: Account; conne
   }
   const authorize = (bank: Available) =>
     run(async () => {
-      setPendingAccount(account.id)
-      window.location.assign(await start({ name: bank.name, country: bank.country }))
+      window.location.assign(await start({ name: bank.name, country: bank.country, account: account.id }))
     })
   const connect = () =>
     run(async () => {
@@ -78,15 +74,6 @@ export function ConnectButton({ account, connection }: { account: Account; conne
       else setChoices(banks)
     })
   }
-
-  // Retour de la banque : la connexion commencée reprend d'elle-même.
-  useEffect(() => {
-    if (connection.kind !== 'ready' || pendingAccount() !== account.id) return
-    setPendingAccount(null)
-    void connect()
-    // `connect` change à chaque rendu ; seul l'état de la connexion compte ici.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection.kind, account.id])
 
   if (choices) {
     return (
@@ -116,6 +103,7 @@ export function ConnectButton({ account, connection }: { account: Account; conne
 export function RenewButton({ aspsp }: { aspsp: { name: string; country: string } }) {
   const start = useAction(api.banks.start)
   const [busy, setBusy] = useState(false)
+  useBackFromBank(useCallback(() => setBusy(false), []))
   const run = async () => {
     setBusy(true)
     try {
@@ -200,3 +188,38 @@ export function AttachLine({ account, numbers }: { account: Account; numbers: st
     </ul>
   )
 }
+
+/**
+ * Délie le compte : il revient aux relevés CSV, et l'accès à la banque est rendu quand c'était
+ * son dernier compte connecté. Le reconnecter retrouve les opérations déjà reçues.
+ */
+export function UnlinkButton({ account }: { account: Account & { syncFrom: string } }) {
+  const unlink = useAction(api.banks.unlink)
+  const accounts = useSettings((s) => s.accounts) ?? []
+  const [busy, setBusy] = useState(false)
+  const last = !accounts.some((a) => a.id !== account.id && a.syncFrom && a.bank === account.bank)
+  const run = async () => {
+    const ok = await confirm({
+      title: `Délier « ${account.name} » ?`,
+      description: `Ses opérations reçues de la banque depuis le ${longDay(account.syncFrom)} ne comptent plus : elles reviennent aux relevés CSV.${last ? ' L\'accès à la banque est rendu.' : ''}`,
+      confirmLabel: 'Délier',
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      const { returned } = await unlink({ account: account.id })
+      toast(`« ${account.name} » délié${returned ? ', accès à la banque rendu' : ''}`)
+    } catch (e) {
+      toast(errorMessage(e), { tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button variant="outline" size="sm" disabled={busy} onClick={() => void run()}>
+      <Unlink /> Délier
+    </Button>
+  )
+}
+
+const longDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })

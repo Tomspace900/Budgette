@@ -12,7 +12,7 @@ import type { AccountId, Bank, Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { type ImportRecord, useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { AttachLine, ConnectButton, RenewButton, SyncButton } from './AccountConnection'
+import { AttachLine, ConnectButton, RenewButton, SyncButton, UnlinkButton } from './AccountConnection'
 import { type Connection, connectionOf, useBankReturn, useBankStatus } from './connection'
 import { useAccounts } from './useAccounts'
 import { AddRow, Field, Section } from './parts'
@@ -360,6 +360,7 @@ function AccountPanel({
         )}
         {connection.kind === 'connected' && connection.error && <p className="text-xs text-destructive">{connection.error}</p>}
         {connection.kind === 'connected' && <AccessLine connection={connection} />}
+        {account.syncFrom && <UnlinkButton account={{ ...account, syncFrom: account.syncFrom }} />}
       </Field>
       <Field label="Relevés CSV">
         {imports.length === 0 && <p className="text-xs text-muted-foreground">Aucun relevé</p>}

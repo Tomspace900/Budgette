@@ -1,4 +1,4 @@
-import { type Account, BANK_NAME } from './accounts'
+import { type Account, BANK_NAME, sameNumber } from './accounts'
 import { budgetMonthOf } from './budgetMonth'
 import { parseDecimalAmount } from './money'
 import { readLabel } from './parsers/bourso'
@@ -337,7 +337,15 @@ export function accessState(validUntil: string, now: number): 'valid' | 'ending'
   return end - now < ACCESS_WARNING_DAYS * DAY_MS ? 'ending' : 'valid'
 }
 
-/** Premier jour à demander à la banque : la date de bascule, puis quelques jours avant la dernière opération reçue. */
+/**
+ * Comptes basculés qu'une nouvelle session ne couvre plus : la banque laisse décocher des comptes
+ * pendant l'autorisation.
+ */
+export function uncovered<T extends Pick<Account, 'number'>>(connected: readonly T[], accounts: readonly { number?: string; card: boolean }[]): T[] {
+  return connected.filter((c) => !accounts.some((a) => !a.card && sameNumber(a.number, c.number)))
+}
+
+/** Premier jour à demander à la banque :la date de bascule, puis quelques jours avant la dernière opération reçue. */
 export function syncStart(syncFrom: string, lastSynced: string | undefined): string {
   const overlap = lastSynced ? shiftDay(lastSynced, -OVERLAP_DAYS) : syncFrom
   return overlap > syncFrom ? overlap : syncFrom

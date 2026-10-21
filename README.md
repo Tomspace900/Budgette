@@ -55,7 +55,14 @@ gardée avec les numéros de ses comptes (`bankLinks`). L'accès demandé est le
 permet, 180 jours au plus (`consentUntil`) ; à moins de quatorze jours de sa fin, et une fois fini,
 l'Aperçu et le compte le signalent avec « Renouveler » : un nouvel aller-retour chez la banque, qui
 remplace la session et garde la date de bascule, les lectures et la dernière synchronisation de
-chaque compte.
+chaque compte. Un aller-retour chez la banque qui revient annulé, refusé ou incomplet ne change
+rien : l'autorisation commencée est oubliée et l'accès en cours reste. Le compte à connecter est
+noté avec l'autorisation (`bankAuths`) et connecté par le serveur au retour, jamais plus tard. Un
+renouvellement dont la banque retire un compte connecté est refusé tant que l'accès précédent
+vaut ; la session remplacée ou refusée est rendue à la banque. « Délier » remet un compte à ses
+relevés : sa date de bascule est retirée, les opérations reçues de la banque restent en base sans
+compter, et le reconnecter les retrouve. Avec le dernier compte connecté d'une banque, l'accès lui
+est rendu.
 
 Un compte déclaré se rattache au compte de la banque de même numéro (la carte BoursoBank, dont
 les paiements sont déjà dans le compte courant, n'est pas lue) ; si son numéro, appris d'un

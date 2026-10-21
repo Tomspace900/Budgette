@@ -127,5 +127,7 @@ export async function bankApi<T>(method: 'GET' | 'POST' | 'DELETE', path: string
     }
     throw failure(response.status, parsed)
   }
-  return (await response.json()) as T
+  // Une suppression (`DELETE /sessions/…`) peut répondre sans corps.
+  const text = await response.text()
+  return (text ? JSON.parse(text) : null) as T
 }

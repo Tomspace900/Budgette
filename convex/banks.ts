@@ -5,6 +5,7 @@ import {
   bankOfAspsp,
   closingBalance,
   consentUntil,
+  uncovered,
   type EbAspsp,
   type EbBalance,
   type EbSessionAccount,
@@ -151,14 +152,14 @@ export const available = action({
  * banque, où le navigateur part s'authentifier. L'accès demandé est le plus long que la banque permet.
  */
 export const start = action({
-  args: { name: v.string(), country: v.string() },
+  args: { name: v.string(), country: v.string(), account: v.optional(v.string()) },
   returns: v.string(),
-  handler: async (ctx, { name, country }) => {
+  handler: async (ctx, { name, country, account }) => {
     const userId = await requireOwnerAction(ctx)
     const known = bankOfAspsp(name)
     if (!known) throw new ConvexError(`Budgette ne sait pas encore lire les opérations de ${name}.`)
     const state = crypto.randomUUID()
-    await ctx.runMutation(internal.banks.beginAuth, { userId, state, aspsp: { name, country }, bank: known })
+    await ctx.runMutation(internal.banks.beginAuth, { userId, state, aspsp: { name, country }, bank: known, account })
     try {
       const application = await bankApi<{ redirect_urls?: string[] | null }>('GET', '/application')
       const found = (await frenchAspsps()).find((a) => a.name === name && a.country === country)
@@ -177,7 +178,7 @@ export const start = action({
 })
 
 export const beginAuth = internalMutation({
-  args: { userId: v.id('users'), state: v.string(), aspsp, bank },
+  args: { userId: v.id('users'), state: v.string(), aspsp, bank, account: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     // Les autorisations abandonnées en route sont oubliées ici.
@@ -189,17 +190,49 @@ export const beginAuth = internalMutation({
   },
 })
 
+const pendingAuth = v.object({ userId: v.id('users'), aspsp, bank, account: v.optional(v.string()) })
+
+/** L'autorisation commencée, retirée : elle ne sert qu'une fois, réussie ou non. */
+async function takeAuth(ctx: MutationCtx, state: string): Promise<Infer<typeof pendingAuth> | null> {
+  const auth = await ctx.db
+    .query('bankAuths')
+    .withIndex('by_state', (q) => q.eq('state', state))
+    .unique()
+  if (!auth) return null
+  await ctx.db.delete(auth._id)
+  if (auth.expiresAt < Date.now()) return null
+  return { userId: auth.userId, aspsp: auth.aspsp, bank: auth.bank, account: auth.account }
+}
+
 export const consumeAuth = internalMutation({
   args: { state: v.string() },
-  returns: v.union(v.object({ userId: v.id('users'), aspsp, bank }), v.null()),
+  returns: v.union(pendingAuth, v.null()),
+  handler: (ctx, { state }) => takeAuth(ctx, state),
+})
+
+async function linkOf(ctx: QueryCtx, userId: Id<'users'>, bank: Bank) {
+  return (
+    await ctx.db
+      .query('bankLinks')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .collect()
+  ).find((l) => l.bank === bank)
+}
+
+/**
+ * Retour de la banque sans accès (annulé, refusé, ou sans code) : l'autorisation est oubliée, rien
+ * d'autre ne change. Renvoie la banque et la fin de l'accès précédent quand il vaut encore.
+ */
+export const abandon = mutation({
+  args: { state: v.string() },
+  returns: v.union(v.object({ name: v.string(), validUntil: v.optional(v.string()) }), v.null()),
   handler: async (ctx, { state }) => {
-    const auth = await ctx.db
-      .query('bankAuths')
-      .withIndex('by_state', (q) => q.eq('state', state))
-      .unique()
-    if (!auth) return null
-    await ctx.db.delete(auth._id)
-    return auth.expiresAt < Date.now() ? null : { userId: auth.userId, aspsp: auth.aspsp, bank: auth.bank }
+    const userId = await requireOwner(ctx)
+    const auth = await takeAuth(ctx, state)
+    if (!auth || auth.userId !== userId) return null
+    const link = await linkOf(ctx, userId, auth.bank)
+    const live = link && link.validUntil > new Date().toISOString() ? link.validUntil : undefined
+    return { name: auth.aspsp.name, validUntil: live }
   },
 })
 
@@ -219,50 +252,102 @@ async function allTransactions(uid: string, from: string, to: string): Promise<E
   return all
 }
 
-/** Retour de la banque (`?code=…&state=…`) : ouvre la session et garde les numéros de ses comptes. */
+const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })
+const quoted = (names: readonly string[]) => names.map((n) => `« ${n} »`).join(', ')
+
+/** Rend une session à la banque. Un échec reste sans suite : la session finit d'elle-même. */
+async function revoke(sessionId: string): Promise<void> {
+  try {
+    await bankApi('DELETE', `/sessions/${encodeURIComponent(sessionId)}`)
+  } catch (error) {
+    console.warn(`Session ${sessionId} non rendue : ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+const completed = v.object({
+  name: v.string(),
+  validUntil: v.string(),
+  /** Comptes basculés que le nouvel accès ne couvre pas, alors que l'accès précédent avait fini. */
+  missing: v.array(v.string()),
+  /** Compte connecté au retour : sa date de bascule et sa première lecture, ou ce qui a échoué. */
+  connected: v.optional(
+    v.object({ account: v.string(), from: v.optional(v.string()), added: v.optional(v.number()), error: v.optional(v.string()) }),
+  ),
+})
+
+/**
+ * Retour de la banque (`?code=…&state=…`) : ouvre la session et garde les numéros de ses comptes,
+ * puis connecte le compte qui l'attendait. Rien n'est gardé si l'ouverture échoue, et un
+ * renouvellement qui perdrait un compte connecté est refusé tant que l'accès précédent vaut.
+ */
 export const complete = action({
   args: { code: v.string(), state: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { code, state }): Promise<null> => {
+  returns: completed,
+  handler: async (ctx, { code, state }): Promise<Infer<typeof completed>> => {
     const userId = await requireOwnerAction(ctx)
-    const auth: { userId: Id<'users'>; aspsp: { name: string; country: string }; bank: Bank } | null = await ctx.runMutation(
-      internal.banks.consumeAuth,
-      { state },
-    )
+    const auth: Infer<typeof pendingAuth> | null = await ctx.runMutation(internal.banks.consumeAuth, { state })
     if (!auth || auth.userId !== userId) throw new ConvexError("Cette autorisation bancaire n'est plus valable : recommencer.")
+    let session: { session_id: string; accounts?: EbSessionAccount[]; access?: { valid_until?: string } }
     try {
-      const session = await bankApi<{ session_id: string; accounts?: EbSessionAccount[]; access?: { valid_until?: string } }>(
-        'POST',
-        '/sessions',
-        { code },
-      )
-      const raw = session.accounts ?? []
-      const proposals = sessionAccounts(raw, auth.bank)
-      await ctx.runMutation(internal.banks.saveLink, {
-        userId,
-        sessionId: session.session_id,
-        aspsp: auth.aspsp,
-        bank: auth.bank,
-        // Sans date de fin rendue, l'accès est tenu pour court : mieux vaut le renouveler trop tôt.
-        validUntil: session.access?.valid_until ?? new Date(Date.now() + DAY_MS).toISOString(),
-        accounts: raw.map((a, i) => ({ uid: a.uid, number: proposals[i].number, card: isCardAccount(a) })),
-      })
-      return null
+      session = await bankApi('POST', '/sessions', { code })
     } catch (error) {
       throw readable(error)
+    }
+    const raw = session.accounts ?? []
+    const proposals = sessionAccounts(raw, auth.bank)
+    // Sans date de fin rendue, l'accès est tenu pour court : mieux vaut le renouveler trop tôt.
+    const validUntil = session.access?.valid_until ?? new Date(Date.now() + DAY_MS).toISOString()
+    const saved: Infer<typeof savedLink> = await ctx.runMutation(internal.banks.saveLink, {
+      userId,
+      sessionId: session.session_id,
+      aspsp: auth.aspsp,
+      bank: auth.bank,
+      validUntil,
+      accounts: raw.map((a, i) => ({ uid: a.uid, number: proposals[i].number, card: isCardAccount(a) })),
+    })
+    if (!saved.saved) {
+      await revoke(session.session_id)
+      throw new ConvexError(
+        `${auth.aspsp.name} n'a pas donné accès à ${quoted(saved.missing)} : l'accès précédent reste valable jusqu'au ${day(saved.previousUntil)}.`,
+      )
+    }
+    for (const old of saved.replaced) await revoke(old)
+    const result: Infer<typeof completed> = { name: auth.aspsp.name, validUntil, missing: saved.missing }
+    if (!auth.account) return result
+    const account = auth.account
+    try {
+      const from: string = await ctx.runMutation(internal.banks.switchFor, { userId, account })
+      try {
+        const { added } = await syncAccount(ctx, userId, account)
+        return { ...result, connected: { account, from, added } }
+      } catch (error) {
+        return { ...result, connected: { account, from, error: errorText(error) } }
+      }
+    } catch (error) {
+      return { ...result, connected: { account, error: errorText(error) } }
     }
   },
 })
 
+const errorText = (error: unknown) =>
+  error instanceof ConvexError && typeof error.data === 'string' ? error.data : error instanceof Error ? error.message : String(error)
+
 const linkAccount = v.object({ uid: v.string(), number: v.optional(v.string()), card: v.boolean() })
 
+const savedLink = v.union(
+  v.object({ saved: v.literal(true), missing: v.array(v.string()), replaced: v.array(v.string()) }),
+  v.object({ saved: v.literal(false), missing: v.array(v.string()), previousUntil: v.string() }),
+)
+
 /**
- * Garde la session ouverte : elle remplace l'accès précédent à la même banque. Chaque compte garde
- * ses lectures et sa dernière synchronisation : la limite de la banque vaut par compte, pas par accès.
+ * Garde la session ouverte : elle remplace l'accès précédent à la même banque, dont les sessions
+ * sont renvoyées pour être rendues. Chaque compte garde ses lectures et sa dernière synchronisation :
+ * la limite de la banque vaut par compte, pas par accès. Refusée quand elle ne couvre plus un compte
+ * connecté que l'accès précédent, encore valable, couvre.
  */
 export const saveLink = internalMutation({
   args: { userId: v.id('users'), sessionId: v.string(), aspsp, bank, validUntil: v.string(), accounts: v.array(linkAccount) },
-  returns: v.null(),
+  returns: savedLink,
   handler: async (ctx, { userId, accounts, ...link }) => {
     const previous = (
       await ctx.db
@@ -270,6 +355,14 @@ export const saveLink = internalMutation({
         .withIndex('by_user', (q) => q.eq('userId', userId))
         .collect()
     ).filter((old) => old.bank === link.bank)
+    const connected = ((await settingsDoc(ctx, userId))?.accounts ?? []).filter((a) => a.syncFrom && a.bank === link.bank)
+    const missing = uncovered(connected, accounts)
+    const now = new Date().toISOString()
+    const live = previous.filter((old) => old.validUntil > now)
+    const covered = live.flatMap((old) => old.accounts)
+    const lost = missing.filter((a) => uncovered([a], covered).length === 0)
+    if (lost.length > 0) return { saved: false as const, missing: lost.map((a) => a.name), previousUntil: live[0].validUntil }
+
     const before = previous.flatMap((old) => old.accounts)
     const kept = accounts.map((a) => {
       const same = a.number === undefined ? undefined : before.find((b) => b.number === a.number)
@@ -277,7 +370,11 @@ export const saveLink = internalMutation({
     })
     for (const old of previous) await ctx.db.delete(old._id)
     await ctx.db.insert('bankLinks', { userId, ...link, accounts: kept })
-    return null
+    return {
+      saved: true as const,
+      missing: missing.map((a) => a.name),
+      replaced: previous.map((old) => old.sessionId).filter((id) => id !== link.sessionId),
+    }
   },
 })
 
@@ -347,24 +444,73 @@ async function findTarget(ctx: QueryCtx, userId: Id<'users'>, id: string): Promi
 export const switchToBank = mutation({
   args: { account: v.string() },
   returns: v.string(),
+  handler: async (ctx, { account }) => switchAccount(ctx, await requireOwner(ctx), account),
+})
+
+export const switchFor = internalMutation({
+  args: { userId: v.id('users'), account: v.string() },
+  returns: v.string(),
+  handler: (ctx, { userId, account }) => switchAccount(ctx, userId, account),
+})
+
+async function switchAccount(ctx: MutationCtx, userId: Id<'users'>, account: string): Promise<string> {
+  const found = await findTarget(ctx, userId, account)
+  if (found.syncFrom) return found.syncFrom
+  const transactions = await ctx.db
+    .query('transactions')
+    .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+    .collect()
+  let from: string
+  try {
+    from = switchDate(account, transactions.map(toDomain), today())
+  } catch (error) {
+    throw readable(error)
+  }
+  const doc = await settingsDoc(ctx, userId)
+  if (!doc?.accounts) throw new ConvexError('Compte introuvable.')
+  await ctx.db.patch(doc._id, { accounts: doc.accounts.map((a) => (a.id === account ? { ...a, syncFrom: from } : a)) })
+  return from
+}
+
+/**
+ * Délie un compte : il revient à ses relevés, sa date de bascule retirée. Les opérations reçues de
+ * la banque restent en base sans compter (`oneSourcePerAccount`), et le reconnecter les retrouve.
+ * Quand plus aucun compte de sa banque n'est connecté, l'accès est rendu à la banque.
+ */
+export const unlink = action({
+  args: { account: v.string() },
+  returns: v.object({ returned: v.boolean() }),
   handler: async (ctx, { account }) => {
-    const userId = await requireOwner(ctx)
-    const found = await findTarget(ctx, userId, account)
-    if (found.syncFrom) return found.syncFrom
-    const transactions = await ctx.db
-      .query('transactions')
-      .withIndex('by_user_txId', (q) => q.eq('userId', userId))
-      .collect()
-    let from: string
-    try {
-      from = switchDate(account, transactions.map(toDomain), today())
-    } catch (error) {
-      throw readable(error)
-    }
+    const userId = await requireOwnerAction(ctx)
+    const sessions: string[] = await ctx.runMutation(internal.banks.detach, { userId, account })
+    for (const id of sessions) await revoke(id)
+    return { returned: sessions.length > 0 }
+  },
+})
+
+export const detach = internalMutation({
+  args: { userId: v.id('users'), account: v.string() },
+  returns: v.array(v.string()),
+  handler: async (ctx, { userId, account }) => {
     const doc = await settingsDoc(ctx, userId)
-    if (!doc?.accounts) throw new ConvexError('Compte introuvable.')
-    await ctx.db.patch(doc._id, { accounts: doc.accounts.map((a) => (a.id === account ? { ...a, syncFrom: from } : a)) })
-    return from
+    const found = doc?.accounts?.find((a) => a.id === account)
+    if (!doc?.accounts || !found) throw new ConvexError('Compte introuvable.')
+    await ctx.db.patch(doc._id, {
+      accounts: doc.accounts.map((a) => {
+        if (a.id !== account) return a
+        const { syncFrom: _, ...rest } = a
+        return rest
+      }),
+    })
+    if (doc.accounts.some((a) => a.id !== account && a.syncFrom && a.bank === found.bank)) return []
+    const links = (
+      await ctx.db
+        .query('bankLinks')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .collect()
+    ).filter((l) => l.bank === found.bank)
+    for (const link of links) await ctx.db.delete(link._id)
+    return links.map((l) => l.sessionId)
   },
 })
 
