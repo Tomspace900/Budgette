@@ -1,4 +1,4 @@
-import { ConvexError, v } from 'convex/values'
+import { ConvexError, type Infer, v } from 'convex/values'
 import { hasConnector, sameNumber } from '../src/domain/accounts'
 import {
   type BankPreview,
@@ -13,15 +13,16 @@ import {
   isCardAccount,
   readTransactions,
   sessionAccounts,
+  switchDate,
   syncStart,
   toTransactions,
 } from '../src/domain/enableBanking'
-import type { Bank, Transaction } from '../src/domain/types'
+import type { Bank } from '../src/domain/types'
 import { internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
-import { type ActionCtx, action, internalMutation, internalQuery, type MutationCtx, mutation, query } from './_generated/server'
+import { type ActionCtx, action, internalMutation, internalQuery, type MutationCtx, mutation, type QueryCtx, query } from './_generated/server'
 import { BankApiError, bankApi, bankApiConfigured } from './bankApi'
-import { upsertTransactions } from './flows'
+import { toDomain, upsertTransactions } from './flows'
 import { setBalances } from './ledger'
 import { allowedOrigins, ownerId, relyingParty, requireOwner } from './lib'
 import { scheduleNaming } from './naming'
@@ -31,8 +32,8 @@ import { settingsDoc } from './settings'
 /*
  * Banque reliée par Enable Banking. La lecture d'une banque ouvre une session, gardée dans
  * `bankLinks` avec les numéros de ses comptes, et s'affiche sans rien écrire d'autre (aperçu).
- * Un compte déclaré se rattache au compte de la banque de même numéro ; une fois sa date de
- * bascule choisie, la synchronisation écrit les opérations de la banque à partir de cette date.
+ * Un compte déclaré se rattache au compte de la banque de même numéro ; une fois basculé (au jour
+ * de son dernier relevé), la synchronisation écrit les opérations de la banque à partir de cette date.
  */
 
 const DAY_MS = 86_400_000
@@ -353,74 +354,68 @@ const syncTarget = v.object({
 export const target = internalQuery({
   args: { userId: v.id('users'), account: v.string() },
   returns: syncTarget,
-  handler: async (ctx, { userId, account: id }) => {
-    const account = (await settingsDoc(ctx, userId))?.accounts?.find((a) => a.id === id)
-    if (!account) throw new ConvexError('Compte introuvable.')
-    if (!hasConnector(account)) throw new ConvexError(`« ${account.name} » n'a pas de connecteur bancaire.`)
-    const link = (
-      await ctx.db
-        .query('bankLinks')
-        .withIndex('by_user', (q) => q.eq('userId', userId))
-        .collect()
-    ).find((l) => l.bank === account.bank)
-    if (!link) throw new ConvexError("Sa banque n'est pas reliée : la lire d'abord dans Réglages → Données.")
-    if (link.validUntil < new Date().toISOString()) throw new ConvexError("L'accès à la banque a expiré : la relire.")
-    const found = link.accounts.find((a) => !a.card && sameNumber(a.number, account.number))
-    if (!found?.number) throw new ConvexError(`La banque n'a pas de compte n° ${account.number ?? '(inconnu)'}.`)
-    const key = bankAccountKey(account.bank, found.number)
-    const prefix = `eb:${key}:`
-    const synced = await ctx.db
-      .query('transactions')
-      .withIndex('by_user_txId', (q) => q.eq('userId', userId).gte('txId', prefix).lt('txId', `${prefix}\uffff`))
-      .collect()
-    const lastSynced = synced.reduce<string | undefined>((max, t) => (!max || t.bookedOn > max ? t.bookedOn : max), undefined)
-    return {
-      account: account.id,
-      bank: account.bank,
-      syncFrom: account.syncFrom,
-      sessionId: link.sessionId,
-      uid: found.uid,
-      key,
-      number: found.number,
-      lastSynced,
-    }
-  },
+  handler: (ctx, { userId, account }) => findTarget(ctx, userId, account),
 })
 
+async function findTarget(ctx: QueryCtx, userId: Id<'users'>, id: string): Promise<Infer<typeof syncTarget>> {
+  const account = (await settingsDoc(ctx, userId))?.accounts?.find((a) => a.id === id)
+  if (!account) throw new ConvexError('Compte introuvable.')
+  if (!hasConnector(account)) throw new ConvexError(`« ${account.name} » n'a pas de connecteur bancaire.`)
+  const link = (
+    await ctx.db
+      .query('bankLinks')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .collect()
+  ).find((l) => l.bank === account.bank)
+  if (!link) throw new ConvexError("Sa banque n'est pas reliée : la lire d'abord dans Réglages → Données.")
+  if (link.validUntil < new Date().toISOString()) throw new ConvexError("L'accès à la banque a expiré : la relire.")
+  const found = link.accounts.find((a) => !a.card && sameNumber(a.number, account.number))
+  if (!found?.number) throw new ConvexError(`La banque n'a pas de compte n° ${account.number ?? '(inconnu)'}.`)
+  const key = bankAccountKey(account.bank, found.number)
+  const prefix = `eb:${key}:`
+  const synced = await ctx.db
+    .query('transactions')
+    .withIndex('by_user_txId', (q) => q.eq('userId', userId).gte('txId', prefix).lt('txId', `${prefix}\uffff`))
+    .collect()
+  const lastSynced = synced.reduce<string | undefined>((max, t) => (!max || t.bookedOn > max ? t.bookedOn : max), undefined)
+  return {
+    account: account.id,
+    bank: account.bank,
+    syncFrom: account.syncFrom,
+    sessionId: link.sessionId,
+    uid: found.uid,
+    key,
+    number: found.number,
+    lastSynced,
+  }
+}
+
 /**
- * Opérations comptabilisées du compte à la banque depuis `from`, sans rien enregistrer : la
- * comparaison avec les relevés autour de la date de bascule se fait dans le navigateur.
+ * Bascule le compte sur la banque au jour de son dernier relevé (`switchDate`) : avant, ses
+ * relevés ; ce jour-là et après, la banque seule. Écrite ici plutôt que par le navigateur, pour
+ * que la synchronisation qui suit la lise aussitôt. Une bascule déjà faite n'est pas déplacée.
  */
-export const compare = action({
-  args: { account: v.string(), from: v.string() },
-  returns: v.array(transaction),
-  handler: async (ctx, { account, from }): Promise<Transaction[]> => {
-    const userId = await requireOwnerAction(ctx)
-    const found = await ctx.runQuery(internal.banks.target, { userId, account })
+export const switchToBank = mutation({
+  args: { account: v.string() },
+  returns: v.string(),
+  handler: async (ctx, { account }) => {
+    const userId = await requireOwner(ctx)
+    const found = await findTarget(ctx, userId, account)
+    if (found.syncFrom) return found.syncFrom
+    const transactions = await ctx.db
+      .query('transactions')
+      .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+      .collect()
+    let from: string
     try {
-      const raw = await allTransactions(found.uid, from, today())
-      return toTransactions(raw, { account, bank: found.bank, accountNumber: found.number, key: found.key })
+      from = switchDate(account, transactions.map(toDomain), today())
     } catch (error) {
       throw readable(error)
     }
-  },
-})
-
-/**
- * Date de bascule du compte : avant elle, ses relevés ; à partir d'elle, la banque seule. Écrite
- * ici plutôt que par le navigateur, pour que la synchronisation qui suit la lise aussitôt.
- */
-export const setSwitch = mutation({
-  args: { account: v.string(), from: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { account, from }) => {
-    const userId = await requireOwner(ctx)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new ConvexError('Date de bascule illisible.')
-    await ctx.runQuery(internal.banks.target, { userId, account })
     const doc = await settingsDoc(ctx, userId)
     if (!doc?.accounts) throw new ConvexError('Compte introuvable.')
     await ctx.db.patch(doc._id, { accounts: doc.accounts.map((a) => (a.id === account ? { ...a, syncFrom: from } : a)) })
-    return null
+    return from
   },
 })
 

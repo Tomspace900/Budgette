@@ -7,10 +7,9 @@ import {
   readTransactions,
   sessionAccount,
   sessionAccounts,
-  aroundSwitch,
   oneSourcePerAccount,
-  proposedSwitch,
   statementTwins,
+  switchDate,
   syncStart,
   toTransactions,
 } from './enableBanking'
@@ -235,13 +234,13 @@ describe('bascule des relevés à la banque', () => {
     ...over,
   })
 
-  it('propose le lendemain du dernier jour des relevés du compte', () => {
+  it('bascule au jour du dernier relevé du compte, que la banque donne alors entier', () => {
     const all = [op('b:1', '2026-09-28'), op('b:2', '2026-09-30'), op('eb:x', '2026-10-05'), op('b:3', '2026-10-09', { account: 'autre' })]
-    expect(proposedSwitch('perso', all, '2026-10-21')).toBe('2026-10-01')
-    // Sans relevé, aujourd'hui.
-    expect(proposedSwitch('vide', all, '2026-10-21')).toBe('2026-10-21')
-    // Fin de mois : le jour suivant change de mois.
-    expect(proposedSwitch('perso', [op('b:1', '2026-02-28')], '2026-10-21')).toBe('2026-03-01')
+    expect(switchDate('perso', all, '2026-10-21')).toBe('2026-09-30')
+    // Sans relevé, tout l'historique de la banque.
+    expect(switchDate('vide', all, '2026-10-21')).toBe('2026-07-24')
+    // Un relevé trop ancien laisserait un trou.
+    expect(() => switchDate('perso', [op('b:1', '2026-07-01')], '2026-10-21')).toThrow(/2026-07-01/)
   })
 
   it("lit depuis la bascule, puis depuis quelques jours avant la dernière opération reçue", () => {
@@ -261,18 +260,5 @@ describe('bascule des relevés à la banque', () => {
     ]
     const accounts = [{ id: 'perso', syncFrom: '2026-10-01' }, { id: 'livret' }]
     expect(oneSourcePerAccount(all, accounts).map((t) => t.id)).toEqual(['b:avant', 'eb:apres', 'b:livret'])
-  })
-
-  it('montre les jours autour de la bascule, ce qui reste et la jumelle de chaque opération', () => {
-    const statements = [op('b:1', '2026-09-27'), op('b:2', '2026-09-30'), op('b:3', '2026-10-01', { amount: -900 })]
-    const read = [op('eb:2', '2026-09-30'), op('eb:3', '2026-10-01', { amount: -900 }), op('eb:4', '2026-10-02', { amount: -50 })]
-    const rows = aroundSwitch(statements, read, '2026-10-01', 3)
-    expect(rows.map((r) => [r.tx.id, r.source, r.kept, r.twin?.id])).toEqual([
-      ['b:2', 'statement', true, 'eb:2'],
-      ['eb:2', 'bank', false, 'b:2'],
-      ['b:3', 'statement', false, 'eb:3'],
-      ['eb:3', 'bank', true, 'b:3'],
-      ['eb:4', 'bank', true, undefined],
-    ])
   })
 })

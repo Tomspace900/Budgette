@@ -1,32 +1,21 @@
 import { useAction, useMutation, useQuery } from 'convex/react'
-import { useMemo, useState } from 'react'
-import { Amount } from '@/components/Amount'
-import { inputClass } from '@/components/MoneyInput'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type Account, hasConnector, sameNumber } from '@/domain/accounts'
-import { aroundSwitch, proposedSwitch } from '@/domain/enableBanking'
-import type { Transaction } from '@/domain/types'
 import { errorMessage } from '@/features/copilot/errors'
 import { isDemo } from '@/lib/convex'
-import { cn } from '@/lib/utils'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
 import { api } from '../../../convex/_generated/api'
 
-const DAY_MS = 86_400_000
-/** Jours montrés de part et d'autre de la date de bascule. */
-const AROUND = 3
-
-const today = () => new Date().toISOString().slice(0, 10)
-const shiftDay = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
 const day = (iso: string) =>
   new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' })
 
 /**
- * Banque reliée, sous un compte qui a un connecteur : rattachement par le numéro, choix de la date
- * de bascule après comparaison avec les relevés, puis synchronisation.
+ * Banque reliée, sous un compte qui a un connecteur : rattachement par le numéro, bascule au jour
+ * du dernier relevé, puis synchronisation.
  */
-export function BankSwitch({ account, transactions }: { account: Account; transactions: Transaction[] }) {
+export function BankSwitch({ account }: { account: Account }) {
   // En démo, pas de banque reliée.
   const status = useQuery(api.banks.status, isDemo ? 'skip' : {})
   const [now] = useState(() => new Date().toISOString())
@@ -38,7 +27,7 @@ export function BankSwitch({ account, transactions }: { account: Account; transa
   const linked = link.accounts.find((a) => !a.card && sameNumber(a.number, account.number))
   if (!linked) return <Attach account={account} numbers={link.accounts.flatMap((a) => (!a.card && a.number ? [a.number] : []))} />
   if (account.syncFrom) return <Synced account={account} syncedAt={linked.syncedAt} error={linked.error} />
-  return <Switch account={account} transactions={transactions} />
+  return <Switch account={account} />
 }
 
 /**
@@ -106,100 +95,29 @@ function Synced({ account, syncedAt, error }: { account: Account; syncedAt?: str
   )
 }
 
-/** Choix de la date de bascule : les opérations des deux sources autour d'elle, puis validation. */
-function Switch({ account, transactions }: { account: Account; transactions: Transaction[] }) {
-  const compare = useAction(api.banks.compare)
-  const setSwitch = useMutation(api.banks.setSwitch)
+/** Bascule au jour du dernier relevé, calculée par le serveur, puis première synchronisation. */
+function Switch({ account }: { account: Account }) {
+  const switchToBank = useMutation(api.banks.switchToBank)
   const sync = useAction(api.banks.sync)
-  const [open, setOpen] = useState(false)
-  const [date, setDate] = useState(() => proposedSwitch(account.id, transactions, today()))
-  const [read, setRead] = useState<{ from: string; transactions: Transaction[] } | null>(null)
   const [busy, setBusy] = useState(false)
-  // Une date plus ancienne que la lecture demande de relire la banque.
-  const covered = read !== null && shiftDay(date, -AROUND) >= read.from
-  const rows = useMemo(() => (covered ? aroundSwitch(transactions, read.transactions, date, AROUND) : []), [covered, transactions, read, date])
-  const hidden = transactions.filter((t) => t.bookedOn >= date).length
-
-  const run = async (task: () => Promise<void>) => {
+  const run = async () => {
     setBusy(true)
     try {
-      await task()
+      const from = await switchToBank({ account: account.id })
+      const { added } = await sync({ account: account.id })
+      toast(`Banque depuis le ${day(from)} : ${added} opération${added > 1 ? 's' : ''}`)
     } catch (e) {
       toast(errorMessage(e), { tone: 'error' })
     } finally {
       setBusy(false)
     }
   }
-  const load = () =>
-    run(async () => {
-      const from = shiftDay(date, -AROUND)
-      setRead({ from, transactions: await compare({ account: account.id, from }) })
-    })
-  const confirm = () =>
-    run(async () => {
-      await setSwitch({ account: account.id, from: date })
-      const { added } = await sync({ account: account.id })
-      toast(`Bascule au ${day(date)} : ${added} opération${added > 1 ? 's' : ''} de la banque`)
-    })
-
-  if (!open) {
-    return (
-      <div className="col-start-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <p className="text-muted-foreground">Banque reliée, même numéro</p>
-        <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
-          Basculer sur la banque
-        </Button>
-      </div>
-    )
-  }
-
   return (
-    <div className="col-start-2 space-y-2 rounded-lg border p-3 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2">
-          <span className="text-muted-foreground">Banque à partir du</span>
-          <input
-            type="date"
-            aria-label="Date de bascule"
-            value={date}
-            max={today()}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-            className={cn(inputClass, 'h-9 w-40')}
-          />
-        </label>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void load()}>
-          {read ? 'Relire' : 'Comparer'}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-          Annuler
-        </Button>
-      </div>
-      {hidden > 0 && (
-        <p className="text-warn">
-          <span className="num">{hidden}</span> opération{hidden > 1 ? 's' : ''} des relevés à partir de cette date ne compteront
-          plus.
-        </p>
-      )}
-      {read && !covered && <p className="text-muted-foreground">Date avant la lecture : relire la banque.</p>}
-      {covered && (
-        <ul className="divide-y rounded-md border">
-          {rows.length === 0 && <li className="px-2 py-2 text-muted-foreground">Aucune opération autour de cette date.</li>}
-          {rows.map((row) => (
-            <li key={`${row.source}:${row.tx.id}`} className={cn('flex items-baseline gap-2 px-2 py-1.5', !row.kept && 'opacity-50')}>
-              <span className="num w-14 shrink-0">{day(row.tx.bookedOn)}</span>
-              <span className="w-12 shrink-0 text-muted-foreground">{row.source === 'bank' ? 'banque' : 'relevé'}</span>
-              <span className={cn('min-w-0 flex-1 truncate', !row.kept && 'line-through')}>{row.tx.label}</span>
-              {!row.twin && <span className="shrink-0 text-warn">seule</span>}
-              <Amount cents={row.tx.amount} tone="auto" />
-            </li>
-          ))}
-        </ul>
-      )}
-      {covered && (
-        <Button size="sm" disabled={busy} onClick={() => void confirm()}>
-          Basculer au {day(date)}
-        </Button>
-      )}
+    <div className="col-start-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <p className="text-muted-foreground">Banque reliée, même numéro</p>
+      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run()}>
+        Relier à la banque
+      </Button>
     </div>
   )
 }

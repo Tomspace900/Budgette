@@ -294,13 +294,25 @@ const shiftDay = (date: string, days: number) => new Date(Date.parse(`${date}T00
 /** Jours relus à chaque synchronisation : une opération comptabilisée en retard y est rattrapée. */
 const OVERLAP_DAYS = 10
 
-/** Date de bascule proposée : le lendemain du dernier jour comptable que les relevés du compte apportent. */
-export function proposedSwitch(account: AccountId, transactions: readonly Transaction[], today: string): string {
+/** Historique que la banque donne : au-delà, une date de bascule laisserait un trou. */
+export const BANK_HISTORY_DAYS = 90
+
+/**
+ * Date de bascule d'un compte : le jour comptable de son dernier relevé, qui vient alors entier de
+ * la banque (un export fait en cours de journée n'a qu'une partie de ce jour). Sans relevé, tout
+ * l'historique de la banque. Lève une erreur lisible si la banque ne remonte pas jusque-là.
+ */
+export function switchDate(account: AccountId, transactions: readonly Pick<Transaction, 'id' | 'account' | 'bookedOn'>[], today: string): string {
+  const oldest = shiftDay(today, -(BANK_HISTORY_DAYS - 1))
   const last = transactions.reduce<string | undefined>(
     (max, t) => (t.account === account && !isSynced(t) && (!max || t.bookedOn > max) ? t.bookedOn : max),
     undefined,
   )
-  return last ? shiftDay(last, 1) : today
+  if (last === undefined) return oldest
+  if (last < oldest) {
+    throw new Error(`Le dernier relevé date du ${last} et la banque ne remonte qu'au ${oldest} : importer d'abord un relevé plus récent.`)
+  }
+  return last
 }
 
 /** Premier jour à demander à la banque : la date de bascule, puis quelques jours avant la dernière opération reçue. */
@@ -324,41 +336,6 @@ export function oneSourcePerAccount<T extends Pick<Transaction, 'id' | 'account'
     if (syncFrom === undefined) return !isSynced(t)
     return isSynced(t) ? t.bookedOn >= syncFrom : t.bookedOn < syncFrom
   })
-}
-
-/** Opération autour de la bascule, telle que la comparaison la montre. */
-export interface SwitchRow {
-  tx: Transaction
-  source: 'statement' | 'bank'
-  /** Gardée après la bascule : un relevé avant la date, la banque à partir d'elle. */
-  kept: boolean
-  /** Même opération dans l'autre source (même numéro, jour, montant). */
-  twin?: Transaction
-}
-
-/**
- * Opérations des relevés et de la banque autour d'une date de bascule (`days` jours de part et
- * d'autre), avec celles qui resteraient et leur jumelle dans l'autre source. Ne décide rien :
- * sert à vérifier la date avant de la valider.
- */
-export function aroundSwitch(
-  statements: readonly Transaction[],
-  read: readonly Transaction[],
-  syncFrom: string,
-  days = 3,
-): SwitchRow[] {
-  const first = shiftDay(syncFrom, -days)
-  const last = shiftDay(syncFrom, days - 1)
-  const inWindow = (t: Transaction) => t.bookedOn >= first && t.bookedOn <= last
-  const csv = statements.filter((t) => !isSynced(t) && inWindow(t))
-  const bank = read.filter(inWindow)
-  const twins = statementTwins(bank, csv)
-  const twinOf = new Map(bank.flatMap((t, i) => (twins[i] ? [[twins[i]!.id, t] as const] : [])))
-  const rows: SwitchRow[] = [
-    ...csv.map((tx) => ({ tx, source: 'statement' as const, kept: tx.bookedOn < syncFrom, twin: twinOf.get(tx.id) })),
-    ...bank.map((tx, i) => ({ tx, source: 'bank' as const, kept: tx.bookedOn >= syncFrom, twin: twins[i] })),
-  ]
-  return rows.sort((a, b) => a.tx.bookedOn.localeCompare(b.tx.bookedOn) || Number(a.source === 'bank') - Number(b.source === 'bank'))
 }
 
 /** Compte lu à la banque, tel que l'aperçu le montre : réponses brutes et conversion. */
