@@ -90,9 +90,13 @@ describe('banque reliée, lecture seule', () => {
     vi.stubEnv('SITE_URL', 'https://budgette.example')
     calls.length = 0
     vi.stubGlobal('fetch', vi.fn(fakeApi(calls)))
+    // Jour fixe : la session fictive vaut jusqu'au 21/10 à 10 h.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-21T09:00:00Z'))
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
   })
@@ -209,37 +213,35 @@ describe('banque reliée, lecture seule', () => {
     return ctx
   }
 
-  it('compare sans rien écrire le compte au même numéro, pas un compte sans connecteur', async () => {
+  it('bascule au jour du dernier relevé : ce jour vient de la banque, rien n’est retiré', async () => {
     const { t, owner } = await linked()
-    const read = await owner.action(api.banks.compare, { account: 'perso', from: '2026-09-25' })
-    expect(read.map((r) => [r.id, r.account, r.accountNumber])).toEqual([['eb:boursobank:00012345678:ref-1', 'perso', '00012345678']])
-    expect(calls.at(-1)!.path).toContain('date_from=2026-09-25')
-    await expect(owner.action(api.banks.compare, { account: 'livret', from: '2026-09-25' })).rejects.toThrow(/connecteur/)
-    expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toHaveLength(1)
-  })
+    await expect(owner.action(api.banks.sync, { account: 'perso' })).rejects.toThrow(/bascule/)
+    await expect(owner.mutation(api.banks.switchToBank, { account: 'livret' })).rejects.toThrow(/connecteur/)
 
-  it('bascule à la date choisie : relevés avant, banque à partir d’elle, rien de retiré', async () => {
-    const { t, owner } = await linked()
-    await expect(owner.action(api.banks.sync, { account: 'perso' })).rejects.toThrow(/date de bascule/)
-
-    // Bascule le lendemain du relevé : l'opération du 2 reste celle du relevé.
-    await owner.mutation(api.banks.setSwitch, { account: 'perso', from: '2026-10-03' })
-    expect(await owner.action(api.banks.sync, { account: 'perso' })).toEqual({ added: 0, read: 0 })
-    expect(calls.at(-2)!.path).toContain('date_from=2026-10-03')
-    expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['bourso:2026-10-02:-1250:CARTE MONOPRIX'])
-
-    // Bascule avancée au 2 : la banque l'emporte ce jour-là, le relevé reste en base sans compter.
-    await owner.mutation(api.banks.setSwitch, { account: 'perso', from: '2026-10-02' })
+    // Le relevé s'arrête le 2 : la banque donne ce jour entier, le relevé reste en base sans compter.
+    expect(await owner.mutation(api.banks.switchToBank, { account: 'perso' })).toBe('2026-10-02')
     expect(await owner.action(api.banks.sync, { account: 'perso' })).toEqual({ added: 1, read: 1 })
+    expect(calls.at(-2)!.path).toContain('date_from=2026-10-02')
     expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['eb:boursobank:00012345678:ref-1'])
     expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toHaveLength(2)
     expect((await owner.query(api.ledger.meta, {})).balances).toEqual([{ account: 'perso', amount: 10040, asOf: '2026-10-19' }])
 
-    // Resynchroniser ne double rien.
+    // Une bascule faite ne bouge plus, et resynchroniser ne double rien.
+    expect(await owner.mutation(api.banks.switchToBank, { account: 'perso' })).toBe('2026-10-02')
     expect(await owner.action(api.banks.sync, { account: 'perso' })).toEqual({ added: 0, read: 1 })
     const { links } = await owner.query(api.banks.status, {})
     expect(links[0].accounts[0]).toMatchObject({ number: '00012345678', syncedAt: expect.any(String) })
     expect(links[0].accounts[0].error).toBeUndefined()
+  })
+
+  it('refuse de basculer quand la banque ne remonte pas jusqu’au dernier relevé', async () => {
+    const { t, owner } = await linked()
+    vi.setSystemTime(new Date('2027-03-01T09:00:00Z'))
+    await t.run(async (ctx) => {
+      const link = (await ctx.db.query('bankLinks').first())!
+      await ctx.db.patch(link._id, { validUntil: '2027-03-02T00:00:00Z' })
+    })
+    await expect(owner.mutation(api.banks.switchToBank, { account: 'perso' })).rejects.toThrow(/plus récent/)
   })
 
   it('refuse un compte dont la banque ne connaît pas le numéro', async () => {
@@ -248,7 +250,7 @@ describe('banque reliée, lecture seule', () => {
       const doc = (await ctx.db.query('settings').first())!
       await ctx.db.patch(doc._id, { accounts: doc.accounts!.map((a) => (a.id === 'perso' ? { ...a, number: '00011111111' } : a)) })
     })
-    await expect(owner.mutation(api.banks.setSwitch, { account: 'perso', from: '2026-10-02' })).rejects.toThrow(/00011111111/)
+    await expect(owner.mutation(api.banks.switchToBank, { account: 'perso' })).rejects.toThrow(/00011111111/)
   })
 
   it('rendre l’accès oublie la session', async () => {

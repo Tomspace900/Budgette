@@ -226,7 +226,7 @@ function AccountRow({
         />
       </div>
 
-      <BankSwitch account={account} transactions={transactions} />
+      <BankSwitch account={account} />
 
       {goals.length > 1 && goal && (
         <div className="col-start-2 flex items-center gap-2">

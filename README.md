@@ -56,13 +56,15 @@ numéros de ses comptes (`bankLinks`). L'accès demandé dure un jour et se rend
 
 Un compte déclaré se rattache au compte de la banque de même numéro (la carte BoursoBank, dont
 les paiements sont déjà dans le compte courant, n'est pas lue) ; si son numéro, appris d'un
-relevé, n'est pas celui de la banque, celui de la banque peut le remplacer. Sa **date de bascule**,
-proposée au lendemain du dernier jour de ses relevés, partage ses opérations entre deux sources
-(`oneSourcePerAccount`) : avant elle, les relevés ; à partir d'elle, la banque seule. Aucune
-opération n'est dédoublonnée ni retirée : l'autre source reste en base et ne compte plus. Avant de
-valider, les opérations des deux sources autour de la date s'affichent avec leur jumelle (même
-numéro, jour comptable et montant). La synchronisation, à la main, relit la banque depuis la date de
-bascule, puis depuis dix jours avant la dernière opération reçue.
+relevé, n'est pas celui de la banque, celui de la banque peut le remplacer. « Relier à la banque »
+fixe sa **date de bascule** au jour comptable de son dernier relevé (`switchDate`), qui vient alors
+entier de la banque : un export fait en cours de journée n'en a qu'une partie. Sans relevé, tout
+l'historique de la banque ; un dernier relevé plus ancien que cet historique (90 jours) est refusé
+plutôt que de laisser un trou. La date partage les opérations du compte entre deux sources
+(`oneSourcePerAccount`) : avant elle, les relevés ; à partir d'elle, la banque seule. Rien n'est
+fusionné ni retiré, faute d'identifiant commun : un rapprochement par jour et montant serait
+ambigu. L'autre source reste en base et ne compte plus. La synchronisation, à la main, relit la
+banque depuis la date de bascule, puis depuis dix jours avant la dernière opération reçue.
 
 ## Règles du budget
 
