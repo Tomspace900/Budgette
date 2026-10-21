@@ -1,6 +1,6 @@
 // Mode démonstration (serveur de développement uniquement, voir `isDemo`) : remplit les stores
 // avec des relevés et un budget fictifs. Jamais chargé en production.
-import { attachAccounts, declaredAccount } from '@/domain/accounts'
+import { statementFor } from '@/domain/accounts'
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, FIXTURE_ACCOUNTS, LIVRET, TR } from '@/domain/fixtures'
 import { withNaming } from '@/domain/labels'
 import { parseBankCsv } from '@/domain/parsers'
@@ -14,14 +14,20 @@ import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/
 const DEMO_OWNER_NAMES = ['Camille Dupont']
 
 export function loadDemo(): void {
-  // Comme un import dans des comptes déjà déclarés : chaque compte lu retrouve le sien.
+  // Comme des imports, un relevé par compte déclaré : le relevé Trade Republic sert ses deux comptes.
   const accounts = FIXTURE_ACCOUNTS
-  const files = [...[BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv)), parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME)].map(
-    (parsed) => ({
-      ...parsed,
-      ...attachAccounts(parsed, new Map(parsed.accounts.map((s) => [s.key, declaredAccount(s, accounts)!.id]))),
-    }),
-  )
+  const files = (
+    [
+      [BOURSO, 'boursobank:00012345678'],
+      [LIVRET, 'boursobank:00087654321'],
+      [TR, 'tr'],
+      [TR, 'pea'],
+      [CAISSE_EPARGNE, 'caisseepargne:00011122233'],
+    ] as const
+  ).map(([csv, id]) => {
+    const account = accounts.find((a) => a.id === id)!
+    return { account, ...statementFor(parseBankCsv(csv, CAISSE_EPARGNE_FILE_NAME), account).file }
+  })
   const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
   receiveRemoteSettings({
     ...defaults,
@@ -64,7 +70,7 @@ export function loadDemo(): void {
       fileName: `${f.bank}-fictif.csv`,
       importedAt: '2026-03-08T10:00:00.000Z',
       bank: f.bank,
-      accounts: f.accountIds,
+      accounts: [f.account.id],
       from: f.from,
       to: f.to,
       added: f.transactions.length,

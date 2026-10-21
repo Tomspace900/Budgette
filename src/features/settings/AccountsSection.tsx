@@ -1,12 +1,12 @@
 import { ChevronDown, CircleAlert, FileUp, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { AccountIcon } from '@/components/AccountIcon'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME, normalizeNumber } from '@/domain/accounts'
+import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME } from '@/domain/accounts'
 import { goalOf, goalsOf } from '@/domain/settings'
-import type { Bank, Transaction } from '@/domain/types'
+import type { AccountId, Bank, Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { type ImportRecord, useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
@@ -24,17 +24,15 @@ const FOLDED = 2
 
 const clean = (text: string) => text.trim().replace(/\s+/g, ' ')
 
-/** Un autre compte déclaré de la même banque porte déjà ce numéro. */
-function numberTaken(accounts: readonly Account[], bank: Bank, number: string, except?: string): boolean {
-  const n = normalizeNumber(number)
-  return n !== '' && accounts.some((a) => a.id !== except && a.bank === bank && a.number !== undefined && normalizeNumber(a.number) === n)
-}
+/** Import d'un relevé CSV dans un compte choisi. */
+export type ImportStatement = (accountId: AccountId, file: File) => void
 
 /**
- * Comptes déclarés : banque, type (qui décide de l'épargne et des placements), nom et numéro, qui
- * rattache les lignes d'un relevé. Chacun montre ses opérations et les relevés qui l'alimentent.
+ * Comptes déclarés : banque, type (qui décide de l'épargne et des placements) et nom. Un relevé
+ * s'importe depuis son compte ; le numéro vient du premier relevé qui en donne un. Chacun montre
+ * ses opérations et les relevés qui l'alimentent.
  */
-export function AccountsSection({ onImport }: { onImport: () => void }) {
+export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
   const accounts = useAccounts()
   const transactions = useLedger((s) => s.transactions)
   const imports = useLedger((s) => s.imports)
@@ -44,29 +42,22 @@ export function AccountsSection({ onImport }: { onImport: () => void }) {
     for (const t of transactions) map.set(t.account, [...(map.get(t.account) ?? []), t])
     return map
   }, [transactions])
-  // Les relevés les plus récents d'abord ; un relevé de plusieurs comptes apparaît sous chacun.
+  // Les relevés les plus récents d'abord.
   const recent = useMemo(() => [...imports].sort((a, b) => b.to.localeCompare(a.to) || b.importedAt.localeCompare(a.importedAt)), [imports])
 
   return (
-    <Section
-      title="Comptes"
-      action={
-        <Button variant="secondary" size="sm" onClick={onImport}>
-          <FileUp /> Importer des relevés
-        </Button>
-      }
-    >
+    <Section title="Comptes">
       {accounts.map((account) => (
         <AccountRow
           key={account.id}
           account={account}
-          accounts={accounts}
           transactions={byAccount.get(account.id) ?? []}
           imports={recent.filter((r) => r.accounts.includes(account.id))}
+          onImport={onImport}
         />
       ))}
       {declaring || accounts.length === 0 ? (
-        <DeclareAccount accounts={accounts} onDone={accounts.length > 0 ? () => setDeclaring(false) : undefined} />
+        <DeclareAccount onDone={accounts.length > 0 ? () => setDeclaring(false) : undefined} />
       ) : (
         <AddRow label="Déclarer un compte" onClick={() => setDeclaring(true)} />
       )}
@@ -75,62 +66,45 @@ export function AccountsSection({ onImport }: { onImport: () => void }) {
 }
 
 /** Formulaire de déclaration d'un compte. `onDone` : ferme le formulaire (absent pour le premier compte). */
-function DeclareAccount({ accounts, onDone }: { accounts: Account[]; onDone?: () => void }) {
+function DeclareAccount({ onDone }: { onDone?: () => void }) {
   const addAccount = useSettings((s) => s.addAccount)
   const [bank, setBank] = useState<Bank>('boursobank')
   const [type, setType] = useState<AccountType>('current')
   const [name, setName] = useState('')
-  const [number, setNumber] = useState('')
-  const taken = numberTaken(accounts, bank, number)
-  const valid = clean(name) !== '' && !taken
 
   return (
     <form
-      className="space-y-2 px-3 py-3 text-sm"
+      className="flex flex-wrap items-center gap-2 px-3 py-3 text-sm"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!valid) return
-        addAccount({ bank, type, name: clean(name), ...(number.trim() ? { number: number.trim() } : {}) })
+        if (clean(name) === '') return
+        addAccount({ bank, type, name: clean(name) })
         setName('')
-        setNumber('')
         onDone?.()
       }}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <Picker label="Banque" value={bank} onChange={(b) => setBank(b as Bank)} options={BANKS} className="h-9 w-44 shrink-0" />
-        <Picker
-          label="Type du compte"
-          value={type}
-          onChange={(t) => setType(t as AccountType)}
-          options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank }} /> }))}
-          className="h-9 w-44 shrink-0"
-        />
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          aria-label="Nom du compte"
-          placeholder="Nom"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className={cn(inputClass, 'h-9 min-w-0 flex-1 basis-40')}
-        />
-        <input
-          aria-label="Numéro du compte"
-          placeholder="Numéro"
-          inputMode="numeric"
-          value={number}
-          onChange={(e) => setNumber(e.target.value)}
-          className={cn(inputClass, 'num h-9 min-w-0 flex-1 basis-40')}
-        />
-      </div>
-      {taken && <p className="text-xs text-loss">Ce numéro est déjà déclaré chez {BANK_NAME[bank]}.</p>}
-      <div className="flex justify-end gap-2">
+      <Picker label="Banque" value={bank} onChange={(b) => setBank(b as Bank)} options={BANKS} className="h-9 w-44 shrink-0" />
+      <Picker
+        label="Type du compte"
+        value={type}
+        onChange={(t) => setType(t as AccountType)}
+        options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank }} /> }))}
+        className="h-9 w-44 shrink-0"
+      />
+      <input
+        aria-label="Nom du compte"
+        placeholder="Nom"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        className={cn(inputClass, 'h-9 min-w-0 flex-1 basis-40')}
+      />
+      <div className="flex gap-2">
         {onDone && (
           <Button type="button" variant="ghost" size="sm" onClick={onDone}>
             Annuler
           </Button>
         )}
-        <Button type="submit" size="sm" disabled={!valid}>
+        <Button type="submit" size="sm" disabled={clean(name) === ''}>
           Déclarer
         </Button>
       </div>
@@ -143,14 +117,14 @@ const monthYear = (date: string) =>
 
 function AccountRow({
   account,
-  accounts,
   transactions,
   imports,
+  onImport,
 }: {
   account: Account
-  accounts: Account[]
   transactions: Transaction[]
   imports: ImportRecord[]
+  onImport: ImportStatement
 }) {
   const settings = useSettings()
   const { updateAccount, removeAccount } = settings
@@ -158,21 +132,12 @@ function AccountRow({
   const goals = account.type === 'current' ? [] : goalsOf(settings).filter((g) => g.type === account.type)
   const goal = goalOf(account.id, settings)
   const [name, setName] = useState(account.name)
-  const [number, setNumber] = useState(account.number ?? '')
   const [expanded, setExpanded] = useState(false)
-  const taken = numberTaken(accounts, account.bank, number, account.id)
+  const picker = useRef<HTMLInputElement>(null)
   const commitName = () => {
     const next = clean(name)
     if (next === '') setName(account.name)
     else if (next !== account.name) updateAccount(account.id, { name: next })
-  }
-  const commitNumber = () => {
-    const next = number.trim()
-    if (taken) setNumber(account.number ?? '')
-    else if (next !== (account.number ?? '')) updateAccount(account.id, { number: next })
-  }
-  const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') e.currentTarget.blur()
   }
   const dates = transactions.map((t) => t.date).sort()
   const shown = expanded ? imports : imports.slice(0, FOLDED)
@@ -189,7 +154,9 @@ function AccountRow({
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={commitName}
-          onKeyDown={blurOnEnter}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
           className={cn(inputClass, 'h-9 min-w-0 flex-1')}
         />
         <Picker
@@ -201,40 +168,52 @@ function AccountRow({
         />
       </div>
 
-      <div className="col-start-2 flex items-center gap-2">
-        <input
-          aria-label={`Numéro du compte ${account.name}`}
-          placeholder="Numéro"
-          inputMode="numeric"
-          value={number}
-          onChange={(e) => setNumber(e.target.value)}
-          onBlur={commitNumber}
-          onKeyDown={blurOnEnter}
-          className={cn(inputClass, 'num h-8 min-w-0 flex-1', taken && 'border-loss')}
-        />
-        {removable && (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Retirer le compte ${account.name}`}
-            onClick={() => removeWithUndo(`« ${account.name} » retiré`, () => removeAccount(account.id))}
-          >
-            <Trash2 />
+      <div className="col-start-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {BANK_NAME[account.bank]}
+          {account.number && (
+            <>
+              {' · n° '}
+              <span className="num">{account.number}</span>
+            </>
+          )}
+          {' · relevés CSV'}
+          {dates.length > 0 && (
+            <>
+              {' · '}
+              <span className="num">{dates.length}</span> opération{dates.length > 1 ? 's' : ''}, {monthYear(dates[0])} →{' '}
+              {monthYear(dates.at(-1)!)}
+            </>
+          )}
+        </p>
+        <div className="flex gap-1">
+          {removable && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Retirer le compte ${account.name}`}
+              onClick={() => removeWithUndo(`« ${account.name} » retiré`, () => removeAccount(account.id))}
+            >
+              <Trash2 />
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => picker.current?.click()}>
+            <FileUp /> Importer un relevé
           </Button>
-        )}
+        </div>
+        <input
+          ref={picker}
+          type="file"
+          // Android annonce parfois un CSV sous un autre type : sans eux, le fichier est grisé.
+          accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (file) onImport(account.id, file)
+          }}
+        />
       </div>
-      {taken && <p className="col-start-2 text-xs text-loss">Ce numéro est déjà déclaré chez {BANK_NAME[account.bank]}.</p>}
-
-      <p className="col-start-2 text-xs text-muted-foreground">
-        {BANK_NAME[account.bank]} · relevés CSV
-        {dates.length > 0 && (
-          <>
-            {' · '}
-            <span className="num">{dates.length}</span> opération{dates.length > 1 ? 's' : ''}, {monthYear(dates[0])} →{' '}
-            {monthYear(dates.at(-1)!)}
-          </>
-        )}
-      </p>
 
       {goals.length > 1 && goal && (
         <div className="col-start-2 flex items-center gap-2">

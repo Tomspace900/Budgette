@@ -73,51 +73,52 @@ export interface StatementAccount {
   number?: string
   /** Type que le format donne : Trade Republic distingue le compte espèces du PEA. */
   type?: AccountType
-  /** Libellé du compte dans le relevé (BoursoBank). */
-  name?: string
 }
 
 /** Numéro comparable : sans espaces ni séparateurs, en majuscules. */
-export function normalizeNumber(number: string): string {
-  return number.replace(/[\s.-]/g, '').toUpperCase()
-}
+const comparable = (number: string) => number.replace(/[\s.-]/g, '').toUpperCase()
 
 /**
- * Compte déclaré d'un compte de relevé : même banque et même numéro. Sans numéro (Trade
- * Republic), le seul compte déclaré de la banque et du type donnés par le relevé ; sinon aucun.
+ * Part d'un relevé importé dans un compte déclaré, rattachée à lui : on fait confiance au choix du
+ * compte, avec trois vérifications. Le relevé vient de la banque du compte ; un numéro déjà connu
+ * du compte se retrouve dans le relevé (un relevé sans numéro passe) ; un relevé de plusieurs
+ * comptes se réduit à celui du compte, par son numéro ou par son type (Trade Republic). `number` :
+ * le numéro que le compte apprend de ce relevé, s'il n'en avait pas. Lève une erreur lisible sinon.
  */
-export function declaredAccount(statement: StatementAccount, accounts: readonly Account[]): Account | undefined {
-  const sameBank = accounts.filter((a) => a.bank === statement.bank)
-  if (statement.number !== undefined) {
-    const number = normalizeNumber(statement.number)
-    return sameBank.find((a) => a.number !== undefined && normalizeNumber(a.number) === number)
+export function statementFor(parsed: ParsedFile, account: Account): { file: ParsedFile; number?: string } {
+  if (parsed.bank !== account.bank) {
+    throw new Error(`Ce relevé est un export ${BANK_NAME[parsed.bank]}, pas ${BANK_NAME[account.bank]}.`)
   }
-  const alike = sameBank.filter((a) => a.type === statement.type)
-  return statement.type !== undefined && alike.length === 1 ? alike[0] : undefined
-}
-
-/**
- * Comptes déclarés qu'on peut choisir pour un compte de relevé inconnu : ceux de sa banque, sans
- * numéro quand le relevé en donne un (le choix le leur attribue).
- */
-export function candidateAccounts(statement: StatementAccount, accounts: readonly Account[]): Account[] {
-  return accounts.filter((a) => a.bank === statement.bank && (statement.number === undefined || a.number === undefined))
-}
-
-/** Relevé lu, rattaché aux comptes déclarés : ses opérations et ses soldes portent leur identifiant. */
-export function attachAccounts(
-  parsed: ParsedFile,
-  ids: ReadonlyMap<string, AccountId>,
-): { accountIds: AccountId[]; transactions: Transaction[]; closingBalances: Record<AccountId, number> } {
-  const idOf = (key: string) => {
-    const id = ids.get(key)
-    if (id === undefined) throw new Error(`Compte du relevé non rattaché (${key}).`)
-    return id
+  if (parsed.accounts.length === 0) throw new Error('Ce relevé ne contient aucune opération.')
+  let candidates = parsed.accounts
+  const numbers = candidates.flatMap((s) => (s.number === undefined ? [] : [s.number]))
+  if (account.number !== undefined && numbers.length > 0) {
+    candidates = candidates.filter((s) => s.number !== undefined && comparable(s.number) === comparable(account.number!))
+    if (candidates.length === 0) {
+      throw new Error(`Ce relevé est celui du compte n° ${numbers.join(', ')}, pas de « ${account.name} » (n° ${account.number}).`)
+    }
   }
+  if (candidates.some((s) => s.type !== undefined)) {
+    candidates = candidates.filter((s) => s.type === account.type)
+    if (candidates.length === 0) throw new Error(`Ce relevé ne contient aucune opération de type ${ACCOUNT_TYPE_LABEL[account.type].toLowerCase()}.`)
+  }
+  if (candidates.length > 1) {
+    throw new Error(`Ce relevé couvre plusieurs comptes (n° ${numbers.join(', ')}) : exporter le compte seul.`)
+  }
+  const [statement] = candidates
+  const transactions = parsed.transactions.filter((t) => t.account === statement.key).map((t) => ({ ...t, account: account.id }))
+  const dates = transactions.map((t) => t.bookedOn).sort()
+  const balance = parsed.closingBalances[statement.key]
   return {
-    accountIds: [...new Set(parsed.accounts.map((a) => idOf(a.key)))],
-    transactions: parsed.transactions.map((t) => ({ ...t, account: idOf(t.account) })),
-    closingBalances: Object.fromEntries(Object.entries(parsed.closingBalances).map(([key, amount]) => [idOf(key), amount])),
+    file: {
+      ...parsed,
+      accounts: [statement],
+      transactions,
+      from: dates[0] ?? '',
+      to: dates.at(-1) ?? '',
+      closingBalances: balance === undefined ? {} : { [account.id]: balance },
+    },
+    number: account.number === undefined ? statement.number : undefined,
   }
 }
 

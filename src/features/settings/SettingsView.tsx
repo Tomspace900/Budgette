@@ -12,7 +12,7 @@ import { navigation } from '@/lib/useBackToClose'
 import { toast } from '@/store/toast'
 import { useUi } from '@/store/ui'
 import { checkForUpdate, restart, useUpdate } from '@/store/update'
-import { AccountsSection } from './AccountsSection'
+import { AccountsSection, type ImportStatement } from './AccountsSection'
 import { BankPreviewSection } from './BankPreviewSection'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
@@ -29,8 +29,8 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['id']
 
-/** `onImport` : ouvre le choix de fichiers, depuis Données (seul accès à l'import sur téléphone). */
-export function SettingsView({ onImport }: { onImport: () => void }) {
+/** `onImport` : importe un relevé dans un compte, depuis Données. */
+export function SettingsView({ onImport }: { onImport: ImportStatement }) {
   // L'onglet est gardé dans l'adresse : un rechargement y ramène.
   const [tab, setTabState] = useState<Tab>(
     () => TABS.find((t) => t.path !== undefined && t.path === navigation.section())?.id ?? 'budget',
@@ -54,7 +54,7 @@ export function SettingsView({ onImport }: { onImport: () => void }) {
 }
 
 /** Comptes, relevés importés, banque reliée et sauvegardes. */
-function DataTab({ onImport }: { onImport: () => void }) {
+function DataTab({ onImport }: { onImport: ImportStatement }) {
   return (
     <div className="space-y-8">
       <AccountsSection onImport={onImport} />

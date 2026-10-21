@@ -15,7 +15,6 @@ const COL = {
   parentCategory: 5,
   amount: 6,
   accountNumber: 8,
-  accountLabel: 9,
   balance: 10,
 } as const
 
@@ -63,7 +62,7 @@ export function parseBourso(text: string): ParsedFile {
     // Un export couvre tous les comptes du client, distingués par leur numéro.
     const account = `boursobank:${accountNumber}`
     if (!accounts.some((a) => a.key === account)) {
-      accounts.push({ key: account, bank: 'boursobank', number: accountNumber, name: row[COL.accountLabel] || undefined })
+      accounts.push({ key: account, bank: 'boursobank', number: accountNumber })
     }
     const { kind, name, date } = readLabel(rawLabel)
     const category = row[COL.category]

@@ -39,12 +39,12 @@ describe('BoursoBank', () => {
     expect(parseBankCsv(BOURSO).transactions.map((t) => t.id)).toEqual(ids)
   })
 
-  it('neutralise les mouvements internes et reconnaît le Livret A', () => {
+  it('neutralise les mouvements internes et distingue les comptes par leur numéro', () => {
     expect(parsed.transactions.filter((t) => t.flow === 'internal').map((t) => t.amount)).toEqual([-25000])
     const livret = parseBankCsv(LIVRET)
-    expect(livret.accounts).toEqual([{ key: LIVRET_ID, bank: 'boursobank', number: '00087654321', name: 'LIVRET A' }])
+    expect(livret.accounts).toEqual([{ key: LIVRET_ID, bank: 'boursobank', number: '00087654321' }])
     expect(livret.closingBalances[LIVRET_ID]).toBe(525000)
-    expect(parsed.accounts).toEqual([{ key: BOURSO_ID, bank: 'boursobank', number: '00012345678', name: 'Perso' }])
+    expect(parsed.accounts).toEqual([{ key: BOURSO_ID, bank: 'boursobank', number: '00012345678' }])
   })
 
   it('refuse un fichier au mauvais format', () => {

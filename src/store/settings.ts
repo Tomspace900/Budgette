@@ -69,7 +69,7 @@ interface SettingsState extends Settings {
   setOwnerNames: (names: string[]) => void
   /** Déclare un compte ; renvoie son identifiant. */
   addAccount: (account: Omit<Account, 'id'>) => string
-  /** Renomme un compte, change son type, son numéro ou son objectif ; la banque reste. */
+  /** Renomme un compte, change son type ou son objectif, lui donne le numéro lu dans un relevé ; la banque reste. */
   updateAccount: (id: string, patch: Partial<Pick<Account, 'name' | 'type' | 'number' | 'goal'>>) => void
   /** Retire un compte déclaré ; à réserver à un compte sans opérations. */
   removeAccount: (id: string) => void
@@ -244,13 +244,7 @@ export const useSettings = create<SettingsState>()((set) => ({
       },
       updateAccount: (id, patch) =>
         set(({ accounts = [] }) => ({
-          accounts: accounts.map((a) => {
-            if (a.id !== id) return a
-            const next = { ...a, ...patch }
-            // Un numéro effacé n'est plus un numéro : le compte n'en a pas.
-            if (next.number !== undefined && next.number.trim() === '') delete next.number
-            return next
-          }),
+          accounts: accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
         })),
       removeAccount: (id) => set(({ accounts = [] }) => ({ accounts: accounts.filter((a) => a.id !== id) })),
       addGoal: (name, type) => {
