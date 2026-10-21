@@ -272,7 +272,7 @@ function AccessLine({ connection }: { connection: Connected }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
       <span className={access === 'valid' ? 'text-muted-foreground' : 'text-warn'}>
-        {access === 'expired' || !connection.validUntil ? 'Accès à la banque expiré' : `Accès à la banque jusqu'au ${longDate(connection.validUntil.slice(0, 10))}`}
+        {access === 'expired' || !connection.validUntil ? 'Accès expiré' : `Accès jusqu'au ${longDate(connection.validUntil.slice(0, 10))}`}
       </span>
       {access !== 'valid' && connection.aspsp && <RenewButton aspsp={connection.aspsp} />}
     </div>
