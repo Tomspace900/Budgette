@@ -22,6 +22,8 @@ const TYPES = (Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map((type) => (
 }))
 const BANKS = (Object.keys(BANK_NAME) as Bank[]).map((bank) => ({ value: bank, label: BANK_NAME[bank] }))
 
+const TYPE_ORDER: Record<AccountType, number> = { current: 0, investment: 1, savings: 2 }
+
 const clean = (text: string) => text.trim().replace(/\s+/g, ' ')
 
 /** Import d'un relevé CSV dans un compte choisi. */
@@ -52,13 +54,18 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
   const recent = useMemo(() => [...imports].sort((a, b) => b.to.localeCompare(a.to) || b.importedAt.localeCompare(a.importedAt)), [imports])
   const importsOf = (id: AccountId) => recent.filter((r) => r.accounts.includes(id))
 
+  // Courants, placements, puis épargne ; dans chaque type, les comptes connectés d'abord.
+  const sorted = accounts
+    .map((account) => ({ account, connection: connectionOf(account, status, now) }))
+    .sort((a, b) => TYPE_ORDER[a.account.type] - TYPE_ORDER[b.account.type] || Number(b.connection.kind === 'connected') - Number(a.connection.kind === 'connected'))
+
   return (
     <Section title="Comptes">
-      {accounts.map((account) => (
+      {sorted.map(({ account, connection }) => (
         <AccountRow
           key={account.id}
           account={account}
-          connection={connectionOf(account, status, now)}
+          connection={connection}
           transactions={byAccount.get(account.id) ?? []}
           onImport={onImport}
           onOpen={() => {
