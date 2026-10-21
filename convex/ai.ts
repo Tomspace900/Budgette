@@ -17,7 +17,6 @@ import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { withNaming } from '../src/domain/labels'
 import { reconcile } from '../src/domain/reconcile'
 import { withSalaries } from '../src/domain/salary'
-import { knownAccounts } from '../src/domain/accounts'
 import {
   DEFAULT_SETTINGS,
   fallbackCategory,
@@ -97,7 +96,7 @@ export async function snapshot(ctx: QueryCtx, owner?: Id<'users'>): Promise<Snap
   const domain = docs.map(toDomain)
   const settings: Settings = {
     ...stored,
-    ...withAccountRules(stored, knownAccounts(stored.accounts, domain)),
+    ...withAccountRules(stored),
     assignments: Object.fromEntries(annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
     plannedLinks: Object.fromEntries(
       annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),

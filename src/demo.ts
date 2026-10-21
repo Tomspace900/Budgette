@@ -1,6 +1,7 @@
 // Mode démonstration (serveur de développement uniquement, voir `isDemo`) : remplit les stores
 // avec des relevés et un budget fictifs. Jamais chargé en production.
-import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET, TR } from '@/domain/fixtures'
+import { statementFor } from '@/domain/accounts'
+import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, FIXTURE_ACCOUNTS, LIVRET, TR } from '@/domain/fixtures'
 import { withNaming } from '@/domain/labels'
 import { parseBankCsv } from '@/domain/parsers'
 import { reconcile } from '@/domain/reconcile'
@@ -13,13 +14,21 @@ import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/
 const DEMO_OWNER_NAMES = ['Camille Dupont']
 
 export function loadDemo(): void {
-  const files = [
-    ...[BOURSO, LIVRET, TR].map((csv) => parseBankCsv(csv)),
-    parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME),
-  ]
+  // Comme des imports, un relevé par compte déclaré : le relevé Trade Republic sert ses deux comptes.
+  const accounts = FIXTURE_ACCOUNTS
+  const files = (
+    [
+      [BOURSO, 'boursobank:00012345678'],
+      [LIVRET, 'boursobank:00087654321'],
+      [TR, 'tr'],
+      [TR, 'pea'],
+      [CAISSE_EPARGNE, 'caisseepargne:00011122233'],
+    ] as const
+  ).map(([csv, id]) => {
+    const account = accounts.find((a) => a.id === id)!
+    return { account, ...statementFor(parseBankCsv(csv, CAISSE_EPARGNE_FILE_NAME), account).file }
+  })
   const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
-  // Comme un premier import : chaque compte lu est nouveau.
-  const accounts = files.flatMap((f) => f.accounts)
   receiveRemoteSettings({
     ...defaults,
     accounts,
@@ -52,7 +61,7 @@ export function loadDemo(): void {
     ],
   })
   const statements = reconcile(files.flatMap((f) => f.transactions), DEMO_OWNER_NAMES, accounts)
-  ensureAccountRules(statements)
+  ensureAccountRules()
   useLedger.setState({
     loaded: true,
     transactions: withSalaries(statements, useSettings.getState()),
@@ -61,7 +70,7 @@ export function loadDemo(): void {
       fileName: `${f.bank}-fictif.csv`,
       importedAt: '2026-03-08T10:00:00.000Z',
       bank: f.bank,
-      accounts: f.accounts.map((a) => a.id),
+      accounts: [f.account.id],
       from: f.from,
       to: f.to,
       added: f.transactions.length,

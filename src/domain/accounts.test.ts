@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { type Account, accountOf, assignAccounts, defaultChoices, freeAccountId, proposeAccounts } from './accounts'
-import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, LIVRET } from './fixtures'
+import { type Account, accountOf, statementFor } from './accounts'
+import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { reconcile } from './reconcile'
 import { DEFAULT_SETTINGS, resolveCategory, SAVINGS, withAccountRules } from './settings'
-import type { ParsedFile, Transaction } from './types'
-
-const BOURSO_ID = 'boursobank:00012345678'
+import type { Transaction } from './types'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -23,73 +21,54 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   ...over,
 })
 
-/** Import sans rien demander : chaque compte lu va au compte proposé, sinon devient nouveau. */
-const importAs = (file: ParsedFile, accounts: Account[], stored: Transaction[]) =>
-  assignAccounts(file, defaultChoices(proposeAccounts(file.accounts, accounts, stored)))
+const perso: Account = { id: 'a1', bank: 'boursobank', type: 'current', name: 'Perso' }
+const tr: Account = { id: 'a3', bank: 'traderepublic', type: 'current', name: 'TR' }
+const pea: Account = { id: 'a4', bank: 'traderepublic', type: 'investment', name: 'PEA' }
+const ce: Account = { id: 'a2', bank: 'caisseepargne', type: 'current', name: 'CE' }
+const ldds = BOURSO.replaceAll('00012345678;Perso', '00099999999;LDDS')
 
-describe('comptes des premiers imports', () => {
-  // Opérations enregistrées avant que les comptes soient des réglages.
-  const stored = [
-    tx('b', { account: 'bourso', accountNumber: '00012345678' }),
-    tx('l', { account: 'livretA', accountNumber: '00087654321' }),
-    tx('c', { account: 'ce', accountNumber: '00011122233' }),
-  ]
-
-  it('sont retrouvés par leur numéro, sans rien demander, et gardent leur identifiant', () => {
-    const bourso = parseBankCsv(BOURSO)
-    expect(proposeAccounts(bourso.accounts, [], stored)).toEqual([{ account: bourso.accounts[0], match: 'bourso', sure: true }])
-    const assigned = importAs(bourso, [], stored)
-    expect(assigned.accountIds).toEqual(['bourso'])
-    expect(new Set(assigned.transactions.map((t) => t.account))).toEqual(new Set(['bourso']))
-    expect(assigned.closingBalances).toEqual({ bourso: 149040 })
-    expect(assigned.created).toEqual([])
-    expect(importAs(parseBankCsv(LIVRET), [], stored).accountIds).toEqual(['livretA'])
-    expect(importAs(parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME), [], stored).accountIds).toEqual(['ce'])
+describe('import d’un relevé dans un compte', () => {
+  it('rattache ses opérations et son solde au compte, qui apprend le numéro', () => {
+    const { file, number } = statementFor(parseBankCsv(BOURSO), perso)
+    expect(number).toBe('00012345678')
+    expect(file.transactions).toHaveLength(8)
+    expect(file.transactions.every((t) => t.account === 'a1')).toBe(true)
+    expect(file.closingBalances).toEqual({ a1: 149040 })
   })
 
-  it('gardent leur type et leur nom sans réglage', () => {
-    expect(accountOf('livretA')).toMatchObject({ bank: 'boursobank', type: 'savings', name: 'Livret A' })
-    expect(accountOf('pea')).toMatchObject({ bank: 'traderepublic', type: 'investment' })
-  })
-})
-
-describe('compte inconnu à l’import', () => {
-  it('un autre numéro chez la même banque est à confirmer, proposé comme compte nouveau au type deviné', () => {
-    const stored = [tx('b', { account: 'bourso', accountNumber: '00012345678' })]
-    const ldds = parseBankCsv(BOURSO.replaceAll('00012345678;Perso', '00099999999;"LDDS"'))
-    const [proposal] = proposeAccounts(ldds.accounts, [], stored)
-    expect(proposal).toEqual({
-      account: { id: 'boursobank:00099999999', bank: 'boursobank', type: 'savings', name: 'LDDS', number: '00099999999' },
-      match: undefined,
-      sure: false,
-    })
+  it('vérifie ensuite le numéro, quelle que soit sa mise en forme', () => {
+    const known = { ...perso, number: '000 1234 5678' }
+    expect(statementFor(parseBankCsv(BOURSO), known).number).toBeUndefined()
+    expect(() => statementFor(parseBankCsv(ldds), known)).toThrow('n° 00099999999, pas de « Perso »')
   })
 
-  it('prend le nom et le type confirmés, ou rejoint le compte existant choisi', () => {
-    const file = parseBankCsv(BOURSO)
-    const created = { ...file.accounts[0], name: 'Joint', type: 'current' as const }
-    expect(assignAccounts(file, [{ id: BOURSO_ID, create: created }]).created).toEqual([created])
-    const merged = assignAccounts(file, [{ id: BOURSO_ID, target: 'bourso' }])
-    expect(merged).toMatchObject({ accountIds: ['bourso'], created: [] })
-    expect(merged.transactions.every((t) => t.account === 'bourso')).toBe(true)
+  it('refuse le relevé d’une autre banque', () => {
+    expect(() => statementFor(parseBankCsv(TR), perso)).toThrow('export Trade Republic, pas BoursoBank')
   })
 
-  it('un compte créé est retrouvé ensuite par son numéro', () => {
-    const known: Account[] = [{ id: BOURSO_ID, bank: 'boursobank', type: 'current', name: 'Perso', number: '00012345678' }]
-    expect(proposeAccounts(parseBankCsv(BOURSO).accounts, known, [])[0]).toMatchObject({ match: BOURSO_ID, sure: true })
+  it('Trade Republic, sans numéro : la part du compte selon son type', () => {
+    const parsed = parseBankCsv(TR)
+    expect(statementFor(parsed, pea).file.transactions.map((t) => t.id)).toEqual(['tr:t3', 'tr:b1'])
+    expect(statementFor(parsed, tr).file.transactions.every((t) => t.account === 'a3')).toBe(true)
+    expect(() => statementFor(parsed, { ...tr, type: 'savings' })).toThrow('aucune opération de type épargne')
   })
 
-  it("un relevé Caisse d'Épargne renommé, sans numéro, propose le seul compte de la banque, à confirmer", () => {
-    const known: Account[] = [
-      { id: 'caisseepargne:00011122233', bank: 'caisseepargne', type: 'current', name: 'CE', number: '00011122233' },
-    ]
-    const [proposal] = proposeAccounts(parseBankCsv(CAISSE_EPARGNE, 'releve.csv').accounts, known, [])
-    expect(proposal).toMatchObject({ match: 'caisseepargne:00011122233', sure: false })
+  it('un export de plusieurs comptes se réduit au numéro connu, sinon est refusé', () => {
+    const both = parseBankCsv(`${BOURSO}${ldds.split('\n').slice(1).join('\n')}`)
+    expect(() => statementFor(both, perso)).toThrow('plusieurs comptes')
+    const only = statementFor(both, { ...perso, number: '00012345678' }).file
+    expect(only.transactions).toHaveLength(8)
+    expect(only.accounts).toEqual([{ key: 'boursobank:00012345678', bank: 'boursobank', number: '00012345678' }])
   })
 
-  it('un compte nouveau prend un identifiant libre', () => {
-    expect(freeAccountId('ce', ['bourso'])).toBe('ce')
-    expect(freeAccountId('ce', ['ce', 'ce-2'])).toBe('ce-3')
+  it("un relevé Caisse d'Épargne renommé, sans numéro, passe sur la confiance", () => {
+    const known = { ...ce, number: '00011122233' }
+    expect(statementFor(parseBankCsv(CAISSE_EPARGNE, 'releve.csv'), known).file.transactions).toHaveLength(5)
+    expect(statementFor(parseBankCsv(CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME), ce).number).toBe('00011122233')
+  })
+
+  it('un compte retiré des réglages reste lisible, en compte courant', () => {
+    expect(accountOf('a9', [perso])).toMatchObject({ id: 'a9', type: 'current', name: 'a9' })
   })
 })
 
@@ -99,7 +78,7 @@ describe('type de compte', () => {
   it('un livret reçoit sa règle d’épargne, quelle que soit sa banque', () => {
     const t = tx('versement', { account: ldds.id, amount: 10000 })
     const settings = { ...DEFAULT_SETTINGS, accounts: [ldds] }
-    expect(resolveCategory(t, { ...settings, ...withAccountRules(settings, [ldds]) }).categoryId).toBe(SAVINGS)
+    expect(resolveCategory(t, { ...settings, ...withAccountRules(settings) }).categoryId).toBe(SAVINGS)
   })
 
   it('un virement de livret retrouve son miroir dans une autre banque, sans mon nom', () => {

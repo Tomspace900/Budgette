@@ -1,9 +1,6 @@
-import type { Account } from './accounts'
+import type { StatementAccount } from './accounts'
 
-/**
- * Identifiant d'un compte (voir `accounts.ts`). Ceux des premiers imports (`bourso`, `livretA`,
- * `tr`, `pea`, `ce`) sont gardés ; un compte découvert depuis porte sa banque en préfixe.
- */
+/** Identifiant d'un compte déclaré (voir `accounts.ts`). */
 export type AccountId = string
 
 export type Bank = 'boursobank' | 'traderepublic' | 'caisseepargne'
@@ -80,12 +77,12 @@ export interface BalanceCheck {
 
 export interface ParsedFile {
   bank: Bank
-  /** Comptes lus, avec un identifiant provisoire et un type deviné, à rapprocher des comptes connus. */
-  accounts: Account[]
+  /** Comptes que le relevé désigne ; ses opérations et ses soldes portent leur `key`. */
+  accounts: StatementAccount[]
   transactions: Transaction[]
   from: string
   to: string
   balanceCheck?: BalanceCheck
-  /** Dernier solde comptable connu, en centimes, par compte. */
+  /** Dernier solde comptable connu, en centimes, par compte (`key` avant le rattachement). */
   closingBalances: Record<AccountId, number>
 }

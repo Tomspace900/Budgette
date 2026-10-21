@@ -12,9 +12,8 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useMutation, useQuery } from 'convex/react'
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Command, CommandPalette } from '@/components/CommandPalette'
-import { AccountPromptDialog } from '@/components/AccountPromptDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Toaster } from '@/components/Toaster'
@@ -40,15 +39,15 @@ import { navigation, type View } from '@/lib/useBackToClose'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { closeCopilot, openCopilot } from '@/store/copilot'
-import { type ImportFailure, useLedger } from '@/store/ledger'
+import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
 import { api } from '../convex/_generated/api'
 import { shownLabel } from '@/domain/labels'
 
 /**
- * Écrans de l'application. Sur téléphone, l'import n'a pas d'onglet : il passe par Réglages →
- * Données (avec l'historique des imports) et par le bandeau de l'Aperçu.
+ * Écrans de l'application. Un relevé s'importe depuis son compte, dans Réglages → Données ; l'écran
+ * Import (comptes et restauration) n'existe que tant qu'il n'y a aucune opération.
  */
 const NAV: { view: View; label: string; icon: LucideIcon; desktopOnly?: boolean }[] = [
   { view: 'overview', label: 'Aperçu', icon: LayoutDashboard },
@@ -61,19 +60,16 @@ const NAV: { view: View; label: string; icon: LucideIcon; desktopOnly?: boolean 
 
 export default function App() {
   const transactions = useLedger((s) => s.transactions)
-  const importFiles = useLedger((s) => s.importFiles)
+  const importFile = useLedger((s) => s.importFile)
   const [view, setViewState] = useState<View>(() => navigation.current())
   // Les changements d'écran passent par l'historique : le geste retour du téléphone les suit.
   const setView = navigation.go
   useEffect(() => navigation.onChange(setViewState), [])
   const [selectedMonth, setSelectedMonth] = useState<string>()
-  const [failures, setFailures] = useState<ImportFailure[]>([])
-  const [dragging, setDragging] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [txQuery, setTxQuery] = useState('')
   const [toClassify, setToClassify] = useState(false)
   const [autoClassify, setAutoClassify] = useState<{ id: number; months: string[] } | null>(null)
-  const filePicker = useRef<HTMLInputElement>(null)
   const isDesktop = useIsDesktop()
   const nav = NAV.filter((n) => isDesktop || !n.desktopOnly)
   const aiStatus = useQuery(api.ai.status, isDemo ? 'skip' : {})
@@ -89,7 +85,7 @@ export default function App() {
   const bar = isDesktop ? nav.filter((n) => (n.view === 'import') === empty) : nav
   // Un écran gardé dans l'historique peut ne plus exister sur cet appareil (Import sur téléphone).
   const current: View = empty ? 'import' : nav.some((n) => n.view === view) ? view : 'overview'
-  // Sans aucune opération sur téléphone : un écran d'accueil propose l'import.
+  // Sans aucune opération sur téléphone : l'écran Import, sans barre d'onglets.
   const welcome = empty && !isDesktop
   const latestMonth = months.at(-1) ?? ''
 
@@ -122,67 +118,42 @@ export default function App() {
     animateEnter(mainRef.current, Math.sign(to - from) as Step)
   }, [current])
 
-  const handleFiles = async (files: File[]) => {
-    if (files.length === 0) return
-    const result = await importFiles(files)
-    setFailures(result.failures)
-    haptic(result.failures.length > 0 ? 'error' : 'success')
-    // Sur téléphone, pas d'écran Import pour détailler les échecs : un toast par fichier refusé.
-    if (!isDesktop) {
-      for (const f of result.failures) toast(`${f.fileName} : ${f.error}`, { tone: 'error' })
-    }
-    if (result.records.length > 0) {
-      const added = result.records.reduce((n, r) => n + r.added, 0)
-      const known = result.records.reduce((n, r) => n + r.duplicates, 0)
-      // Les nouvelles opérations se classent dans la foulée : Gemini analyse les mois importés.
-      const dated = result.records.filter((r) => /^\d{4}-\d{2}/.test(r.from) && /^\d{4}-\d{2}/.test(r.to))
-      const first = dated.map((r) => r.from.slice(0, 7)).sort()[0]
-      const last = dated.map((r) => r.to.slice(0, 7)).sort().at(-1)
-      const classifyImported = () => {
-        const covered: string[] = []
-        for (let m = first!; m <= last!; m = shiftMonth(m, 1)) covered.push(m)
-        setSelectedMonth(last)
-        setTxQuery('')
-        setToClassify(true)
-        setAutoClassify({ id: Date.now(), months: covered })
-        setView('transactions')
-      }
-      toast(
-        `${added} opération${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''}` +
-          (known > 0 ? `, ${known} déjà connue${known > 1 ? 's' : ''}` : ''),
-        added > 0 && geminiAvailable && first && last ? { action: { label: 'Classer avec Gemini', run: classifyImported } } : {},
-      )
-    }
-    if (result.failures.length === 0) setView('overview')
-    else if (isDesktop) setView('import')
-  }
+  /** Comptes et relevés : Réglages → Données, ou l'écran Import tant qu'il n'y a rien. */
+  const goToAccounts = useCallback(() => {
+    if (empty) return
+    navigation.go('settings')
+    navigation.setSection('donnees')
+  }, [empty])
 
-  // Dépôt de fichiers n'importe où dans la fenêtre.
-  useEffect(() => {
-    const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false
-    const onOver = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      e.preventDefault()
-      setDragging(true)
+  const importStatement = async (accountId: string, file: File) => {
+    let record
+    try {
+      record = await importFile(accountId, file)
+    } catch (e) {
+      haptic('error')
+      toast(`${file.name} : ${e instanceof Error ? e.message : String(e)}`, { tone: 'error' })
+      return
     }
-    const onLeave = (e: DragEvent) => {
-      if (e.relatedTarget === null) setDragging(false)
+    haptic('success')
+    const { added, duplicates: known } = record
+    // Les nouvelles opérations se classent dans la foulée : Gemini analyse les mois importés.
+    const first = record.from.slice(0, 7)
+    const last = record.to.slice(0, 7)
+    const classifyImported = () => {
+      const covered: string[] = []
+      for (let m = first; m <= last; m = shiftMonth(m, 1)) covered.push(m)
+      setSelectedMonth(last)
+      setTxQuery('')
+      setToClassify(true)
+      setAutoClassify({ id: Date.now(), months: covered })
+      setView('transactions')
     }
-    const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      e.preventDefault()
-      setDragging(false)
-      void handleFiles([...(e.dataTransfer?.files ?? [])])
-    }
-    window.addEventListener('dragover', onOver)
-    window.addEventListener('dragleave', onLeave)
-    window.addEventListener('drop', onDrop)
-    return () => {
-      window.removeEventListener('dragover', onOver)
-      window.removeEventListener('dragleave', onLeave)
-      window.removeEventListener('drop', onDrop)
-    }
-  })
+    toast(
+      `${added} opération${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''}` +
+        (known > 0 ? `, ${known} déjà connue${known > 1 ? 's' : ''}` : ''),
+      added > 0 && geminiAvailable && /^\d{4}-\d{2}$/.test(first) ? { action: { label: 'Classer avec Gemini', run: classifyImported } } : {},
+    )
+  }
 
   // Un nouvel écran s'ouvre en haut, pas à la hauteur où l'on avait laissé le précédent.
   // Accolades obligatoires : les navigateurs récents font renvoyer une promesse à scrollTo,
@@ -191,7 +162,7 @@ export default function App() {
     window.scrollTo(0, 0)
   }, [current])
 
-  // Raccourcis globaux : ⌘K ouvre la palette, I lance un import.
+  // Raccourcis globaux : ⌘K ouvre la palette, I ouvre les comptes pour importer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -201,11 +172,11 @@ export default function App() {
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [role=dialog]')) return
-      if (e.key.toLowerCase() === 'i') filePicker.current?.click()
+      if (e.key.toLowerCase() === 'i') goToAccounts()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [goToAccounts])
 
   /** Dans la palette : le texte saisi sert aussi à retrouver des opérations. */
   const searchOperations = (query: string): Command[] => {
@@ -237,7 +208,7 @@ export default function App() {
 
   // Les commandes : ce qu'on lance souvent (import, exports, nommage), sans la navigation.
   const commands: Command[] = [
-    { id: 'import', label: 'Importer des relevés CSV', keywords: 'fichier bourso trade republic caisse epargne', shortcut: 'I', icon: FileUp, run: () => filePicker.current?.click() },
+    { id: 'import', label: 'Importer un relevé CSV', keywords: 'fichier comptes bourso trade republic caisse epargne', shortcut: 'I', icon: FileUp, run: goToAccounts },
     ...(empty
       ? []
       : [
@@ -342,14 +313,13 @@ export default function App() {
         <main ref={mainRef} className="mx-auto max-w-4xl px-4 py-4 md:px-8">
           {/* Une erreur dans un écran reste dans cet écran ; changer d'onglet repart de zéro. */}
           <ErrorBoundary key={current} onReset={() => setView('overview')} resetLabel="Revenir à l'Aperçu">
-          {welcome && <MobileWelcome onPick={() => filePicker.current?.click()} />}
-          {current === 'import' && !welcome && <ImportView failures={failures} onFiles={handleFiles} />}
+          {current === 'import' && <ImportView onImport={importStatement} />}
           {current === 'overview' && month && (
             <OverviewView
               month={month}
               months={months}
               onSelectMonth={setSelectedMonth}
-              onImport={() => filePicker.current?.click()}
+              onImport={goToAccounts}
               onReview={() => {
                 setTxQuery('')
                 setToClassify(true)
@@ -368,23 +338,11 @@ export default function App() {
             />
           )}
           {current === 'savings' && latestMonth && <SavingsView month={latestMonth} />}
-          {current === 'settings' && !empty && <SettingsView onImport={() => filePicker.current?.click()} />}
+          {current === 'settings' && !empty && <SettingsView onImport={importStatement} />}
           </ErrorBoundary>
         </main>
       </div>
 
-      <input
-        ref={filePicker}
-        type="file"
-        // Android annonce parfois un CSV sous un autre type : sans eux, le fichier est grisé.
-        accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
-        multiple
-        hidden
-        onChange={(e) => {
-          void handleFiles([...(e.target.files ?? [])])
-          e.target.value = ''
-        }}
-      />
       {geminiAvailable && month && <CopilotPanel month={month} />}
 
       <CommandPalette
@@ -412,31 +370,7 @@ export default function App() {
       />
       <Toaster />
       <ConfirmDialog />
-      <AccountPromptDialog />
 
-      {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm">
-          <div className="rounded-xl border border-dashed border-ring px-10 py-8 text-sm font-medium">
-            Relâchez pour importer
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** Premier lancement sur téléphone, sans aucun relevé. */
-function MobileWelcome({ onPick }: { onPick: () => void }) {
-  return (
-    <div className="flex flex-col items-center gap-3 px-2 py-16 text-center">
-      <FileUp className="size-6 text-muted-foreground" aria-hidden />
-      <h2 className="text-base font-medium">Aucun relevé pour l'instant</h2>
-      <p className="max-w-xs text-sm text-muted-foreground">
-        Exports CSV BoursoBank, Trade Republic et Caisse d'Épargne
-      </p>
-      <Button size="sm" onClick={onPick}>
-        <FileUp /> Importer des relevés CSV
-      </Button>
     </div>
   )
 }

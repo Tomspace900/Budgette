@@ -169,14 +169,13 @@ describe('catégories indispensables', () => {
 })
 
 describe('règles des comptes', () => {
-  it('un livret connu par ses seules opérations reçoit sa règle, enregistrée', async () => {
-    receiveRemoteSettings(defaults)
-    const livret = { id: 'x', account: 'livretA', bookedOn: '2026-03-01', date: '2026-03-01', budgetMonth: '2026-03', amount: 1000, kind: 'transfer', flow: 'external', label: 'X', rawLabel: 'X', isSalary: false } as const
-    ensureAccountRules([livret])
+  it('un livret déclaré reçoit sa règle, enregistrée', async () => {
+    receiveRemoteSettings({ ...defaults, accounts: [{ id: 'livretA', bank: 'boursobank', type: 'savings', name: 'Livret A' }] })
+    ensureAccountRules()
     expect(useSettings.getState().rules[0]).toEqual({ id: 'account-livretA', account: 'livretA', categoryId: 'savings', plannedId: 'livret' })
     await vi.runAllTimersAsync()
     expect(saves().at(-1).accountRules).toEqual(['livretA'])
-    ensureAccountRules([livret])
+    ensureAccountRules()
     expect(useSettings.getState().rules.filter((r) => r.account === 'livretA')).toHaveLength(1)
     await vi.runAllTimersAsync()
   })

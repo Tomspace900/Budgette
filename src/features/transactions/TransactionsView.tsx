@@ -5,7 +5,6 @@ import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Picker } from '@/components/Picker'
 import { TransactionRow } from '@/components/TransactionRow'
-import { knownAccounts } from '@/domain/accounts'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
 import { parseQuery, searchTransactions } from '@/domain/search'
@@ -76,8 +75,8 @@ export function TransactionsView({
     [transactions, settings, query, searching],
   )
   const accounts = useMemo(
-    () => knownAccounts(settings.accounts, transactions).filter((a) => scope.some((t) => t.account === a.id)),
-    [settings.accounts, transactions, scope],
+    () => (settings.accounts ?? []).filter((a) => scope.some((t) => t.account === a.id)),
+    [settings.accounts, scope],
   )
   const days = useMemo(() => {
     const visible = scope

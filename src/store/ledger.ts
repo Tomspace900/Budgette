@@ -1,12 +1,11 @@
 import { create } from 'zustand'
-import { type AccountChoice, assignAccounts, defaultChoices, knownAccounts, proposeAccounts } from '@/domain/accounts'
+import { statementFor } from '@/domain/accounts'
 import type { LedgerData } from '@/domain/backup'
 import { renamed } from '@/domain/labels'
 import { decodeCsv, parseBankCsv } from '@/domain/parsers'
 import type { AccountId, BalanceCheck, ParsedFile, Transaction } from '@/domain/types'
 import { mutate, reportSyncError } from '@/lib/convex'
 import { api } from '../../convex/_generated/api'
-import { askAccounts } from './accountPrompt'
 import { useSettings } from './settings'
 
 export interface ImportRecord {
@@ -22,11 +21,6 @@ export interface ImportRecord {
   balanceCheck?: BalanceCheck
 }
 
-export interface ImportFailure {
-  fileName: string
-  error: string
-}
-
 interface LedgerState {
   /** Faux tant que la première synchronisation avec Convex n'est pas arrivée. */
   loaded: boolean
@@ -40,7 +34,8 @@ interface LedgerState {
   name: (id: string, change: { label?: string | null; description?: string | null }) => void
   /** Plusieurs opérations à la fois, en un seul envoi. */
   nameMany: (items: { txId: string; label?: string | null; description?: string | null; named?: boolean }[]) => void
-  importFiles: (files: File[]) => Promise<{ records: ImportRecord[]; failures: ImportFailure[] }>
+  /** Importe un relevé dans un compte déclaré (`statementFor`) ; lève une erreur lisible s'il ne lui va pas. */
+  importFile: (accountId: AccountId, file: File) => Promise<ImportRecord>
   /** Remplace les relevés et annotations du serveur par ceux d'une sauvegarde. */
   restore: (
     data: LedgerData,
@@ -86,52 +81,26 @@ export const useLedger = create<LedgerState>()((set, get) => ({
     mutate(api.annotations.nameMany, { items }).catch(reportSyncError)
   },
 
-  importFiles: async (files) => {
-    const records: ImportRecord[] = []
-    const failures: ImportFailure[] = []
-    for (const file of files) {
-      try {
-        const parsed = parseBankCsv(decodeCsv(await file.arrayBuffer()), file.name)
-        // Les comptes du relevé retrouvent les comptes connus par leur numéro ; les autres se
-        // confirment (compte existant, ou nom et type du compte nouveau) avant l'import.
-        const accounts = useSettings.getState().accounts ?? []
-        const proposals = proposeAccounts(parsed.accounts, accounts, get().transactions)
-        const unsure = proposals.filter((p) => !p.sure)
-        let choices: AccountChoice[] = defaultChoices(proposals.filter((p) => p.sure))
-        if (unsure.length > 0) {
-          const answer = await askAccounts({
-            fileName: file.name,
-            proposals: unsure,
-            known: knownAccounts(accounts, get().transactions),
-          })
-          if (answer === null) continue
-          choices = [...choices, ...answer]
-        }
-        const assigned = assignAccounts(parsed, choices)
-        if (assigned.created.length > 0) useSettings.getState().addAccounts(assigned.created)
-        const meta = {
-          fileName: file.name,
-          bank: parsed.bank,
-          accounts: assigned.accountIds,
-          from: parsed.from,
-          to: parsed.to,
-          balanceCheck: parsed.balanceCheck,
-        }
-        const result = await mutate(api.ledger.importFile, {
-          ...meta,
-          transactions: assigned.transactions,
-          closingBalances: Object.entries(assigned.closingBalances).map(([account, amount]) => ({
-            account,
-            amount,
-            asOf: parsed.to,
-          })),
-        })
-        records.push({ id: crypto.randomUUID(), importedAt: new Date().toISOString(), ...meta, ...result })
-      } catch (e) {
-        failures.push({ fileName: file.name, error: e instanceof Error ? e.message : String(e) })
-      }
+  importFile: async (accountId, file) => {
+    const account = useSettings.getState().accounts?.find((a) => a.id === accountId)
+    if (!account) throw new Error('Ce compte n’est plus déclaré.')
+    const { file: statement, number } = statementFor(parseBankCsv(decodeCsv(await file.arrayBuffer()), file.name), account)
+    const meta = {
+      fileName: file.name,
+      bank: statement.bank,
+      accounts: [account.id],
+      from: statement.from,
+      to: statement.to,
+      balanceCheck: statement.balanceCheck,
     }
-    return { records, failures }
+    const result = await mutate(api.ledger.importFile, {
+      ...meta,
+      transactions: statement.transactions,
+      closingBalances: Object.entries(statement.closingBalances).map(([id, amount]) => ({ account: id, amount, asOf: statement.to })),
+    })
+    // Le premier relevé qui donne un numéro le fait connaître au compte ; les suivants le vérifient.
+    if (number !== undefined) useSettings.getState().updateAccount(account.id, { number })
+    return { id: crypto.randomUUID(), importedAt: new Date().toISOString(), ...meta, ...result }
   },
 
   restore: async (data, { assignments, plannedLinks, smoothing }) => {

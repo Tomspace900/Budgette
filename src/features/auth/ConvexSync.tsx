@@ -80,8 +80,8 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
   // Après les réglages du serveur, jamais avant : sinon les réglages par défaut seraient enregistrés.
   const accounts = useSettings((s) => s.accounts)
   useEffect(() => {
-    if (loaded && transactions) ensureAccountRules(transactions)
-  }, [loaded, transactions, accounts])
+    if (loaded) ensureAccountRules()
+  }, [loaded, accounts])
 
   if (!loaded) {
     // Hors ligne, rien n'arrivera : on le dit plutôt que d'afficher un écran qui attend.

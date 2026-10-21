@@ -165,11 +165,6 @@ describe('réglages enregistrés', () => {
     expect(normalizeSettings(next)).toBe(next)
   })
 
-  it('une règle de compte d’avant reçoit l’objectif de son compte', () => {
-    const saved: SavedSettings = { ...stored, rules: [{ id: 'account-livretA', account: 'livretA', categoryId: SAVINGS }] }
-    expect(normalizeSettings(saved).rules).toEqual([{ id: 'account-livretA', account: 'livretA', categoryId: SAVINGS, plannedId: 'livret' }])
-  })
-
   it('rien à changer : le même objet', () => {
     expect(normalizeSettings(stored)).toBe(stored)
   })
@@ -181,8 +176,8 @@ describe('règles des comptes d’épargne et de placement', () => {
   const courant: Account = { id: 'bourso', bank: 'boursobank', type: 'current', name: 'BoursoBank' }
 
   it('chaque livret ou placement reçoit une règle visible, une fois', () => {
-    const base = { ...TEST_SETTINGS, rules: [{ id: 'u', categoryId: 'shopping', contains: 'X' }] }
-    const next = withAccountRules(base, [livret, pea, courant])!
+    const base = { ...TEST_SETTINGS, accounts: [livret, pea, courant], rules: [{ id: 'u', categoryId: 'shopping', contains: 'X' }] }
+    const next = withAccountRules(base)!
     // Elles rattachent aussi à l'objectif d'épargne du compte.
     expect(next.rules.slice(0, 2)).toEqual([
       { id: 'account-ldds', account: 'ldds', categoryId: SAVINGS, plannedId: 'livret' },
@@ -191,13 +186,14 @@ describe('règles des comptes d’épargne et de placement', () => {
     expect(next.rules).toHaveLength(3)
     expect(next.accountRules).toEqual(['ldds', 'pea'])
     // Supprimée ensuite, elle ne revient pas.
-    expect(withAccountRules({ ...base, ...next, rules: base.rules }, [livret, pea, courant])).toBeNull()
+    expect(withAccountRules({ ...base, ...next, rules: base.rules })).toBeNull()
   })
 
   it('classe les opérations du compte, sauf règle plus précise', () => {
-    const next = withAccountRules(TEST_SETTINGS, [livret])!
+    const settings = { ...TEST_SETTINGS, accounts: [livret] }
+    const next = withAccountRules(settings)!
     const interest: Settings = {
-      ...TEST_SETTINGS,
+      ...settings,
       rules: [{ id: 'int', categoryId: 'interest', contains: 'INTERETS', account: 'ldds' }, ...next.rules],
     }
     expect(resolveCategory(tx({ account: 'ldds', amount: -50000 }), interest).categoryId).toBe(SAVINGS)
@@ -205,7 +201,7 @@ describe('règles des comptes d’épargne et de placement', () => {
   })
 
   it('une règle sur ce seul compte déjà créée à la main en tient lieu', () => {
-    const mine = { ...TEST_SETTINGS, rules: [{ id: 'm', account: 'ldds', categoryId: 'giftsIn' }] }
-    expect(withAccountRules(mine, [livret])).toEqual({ rules: mine.rules, accountRules: ['ldds'] })
+    const mine = { ...TEST_SETTINGS, accounts: [livret], rules: [{ id: 'm', account: 'ldds', categoryId: 'giftsIn' }] }
+    expect(withAccountRules(mine)).toEqual({ rules: mine.rules, accountRules: ['ldds'] })
   })
 })

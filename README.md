@@ -38,13 +38,14 @@ Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisé
 Les flux entre comptes (`src/domain/reconcile.ts`) se recalculent à chaque lecture : une règle de
 rapprochement modifiée s'applique à tout l'historique sans réimport.
 
-Les comptes sont des réglages (`src/domain/accounts.ts`, Réglages → Données) : un relevé décrit
-les siens (banque, numéro, type deviné). L'import retrouve les comptes connus par leur numéro ;
-pour un compte qu'il ne retrouve pas à coup sûr, il demande s'il s'agit d'un compte existant ou
-d'un compte nouveau, avec son nom et son type (compte courant, épargne, placement), qui se
-modifient ensuite dans les réglages.
-Les comptes des premiers imports gardent leurs identifiants (`bourso`, `livretA`, `tr`, `pea`,
-`ce`).
+Les comptes se déclarent (`src/domain/accounts.ts`, Réglages → Données) : banque, type (compte
+courant, épargne, placement) et nom. Un relevé s'importe depuis son compte, un fichier à la fois,
+et l'import fait confiance à ce choix après trois vérifications (`statementFor`) : le relevé vient
+de la banque du compte ; il porte le numéro du compte quand celui-ci en a un, appris du premier
+relevé qui en donne (Trade Republic n'en donne jamais) ; un export de plusieurs comptes se réduit
+à celui du compte, par son numéro ou par son type (Trade Republic : compte espèces ou PEA), et
+sinon est refusé. Tous les comptes sont alimentés par les relevés CSV ; le connecteur bancaire
+viendra pour ceux qu'il couvre.
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
 La banque reliée par Enable Banking (DSP2, lecture seule) n'en est qu'à sa première étape :
@@ -168,7 +169,7 @@ exact (débit ou crédit), compte, code marchand. Il lui faut au moins un libell
 ou un compte : un montant seul ne désigne rien. Quand plusieurs règles correspondent,
 la plus précise (le plus de conditions) l'emporte ; à égalité, la plus récente. Une règle classe
 dans une catégorie et peut rattacher à une dépense prévue. Une base vierge n'en a aucune.
-Chaque compte d'épargne ou de placement (découvert à l'import, ou dont le type change) reçoit
+Chaque compte d'épargne ou de placement (déclaré, ou dont le type change) reçoit
 une fois une règle « compte → Épargne » (livret) ou « compte → Investissement » (placement), en
 tête des règles : une règle comme les autres, qui se modifie ou se supprime et ne revient pas. Les
 règles s'affichent rangées par catégorie, puis par genre (« Libellé », « Libellé et montant »,

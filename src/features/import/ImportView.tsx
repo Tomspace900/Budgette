@@ -1,78 +1,19 @@
-import { CircleAlert, Download, FileUp, Save, Upload } from 'lucide-react'
+import { Download, Save, Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
-import { accountOf, BANK_NAME } from '@/domain/accounts'
+import { AccountsSection, type ImportStatement } from '@/features/settings/AccountsSection'
 import { exportTransactionsCsv, restoreBackup, saveBackup } from '@/lib/dataActions'
 import { confirm } from '@/store/confirm'
-import { type ImportFailure, type ImportRecord, useLedger } from '@/store/ledger'
-import { useSettings } from '@/store/settings'
+import { useLedger } from '@/store/ledger'
 import { toast } from '@/store/toast'
 
-interface ImportViewProps {
-  failures: ImportFailure[]
-  onFiles: (files: File[]) => void
-}
-
-export function ImportView({ failures, onFiles }: ImportViewProps) {
-  const input = useRef<HTMLInputElement>(null)
-
+/** Premier lancement, sans aucune opération : déclarer ses comptes et y importer, ou restaurer. */
+export function ImportView({ onImport }: { onImport: ImportStatement }) {
   return (
-    <div className="space-y-6">
-      <button
-        type="button"
-        onClick={() => input.current?.click()}
-        className="flex w-full flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-6 py-12 text-center transition-colors hover:border-ring hover:bg-accent"
-      >
-        <FileUp className="size-6 text-muted-foreground" aria-hidden />
-        <span className="text-sm font-medium">Déposez vos exports CSV ici</span>
-      </button>
-      <input
-        ref={input}
-        type="file"
-        accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
-        multiple
-        hidden
-        onChange={(e) => {
-          onFiles([...(e.target.files ?? [])])
-          e.target.value = ''
-        }}
-      />
-
-      {failures.map((f) => (
-        <div
-          key={f.fileName}
-          role="alert"
-          className="flex gap-3 rounded-xl border border-loss/30 bg-loss/5 p-4 text-sm"
-        >
-          <CircleAlert className="mt-0.5 size-4 shrink-0 text-loss" aria-hidden />
-          <div className="min-w-0">
-            <p className="truncate font-medium">{f.fileName}</p>
-            <p className="mt-1 text-muted-foreground">{f.error}</p>
-          </div>
-        </div>
-      ))}
-
-      <ImportHistory />
+    <div className="space-y-8">
+      <AccountsSection onImport={onImport} />
+      <BackupSection />
     </div>
-  )
-}
-
-/** Relevés importés, du plus récent au plus ancien. */
-export function ImportHistory() {
-  const imports = useLedger((s) => s.imports)
-  const count = useLedger((s) => s.transactions.length)
-  if (imports.length === 0) return null
-  return (
-    <section className="space-y-3">
-      <h2 className="text-sm font-medium">
-        Imports <span className="num text-muted-foreground">· {count} opérations</span>
-      </h2>
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-        {imports.map((record) => (
-          <ImportRow key={record.id} record={record} />
-        ))}
-      </ul>
-    </section>
   )
 }
 
@@ -123,52 +64,4 @@ export function BackupSection() {
       />
     </section>
   )
-}
-
-function ImportRow({ record }: { record: ImportRecord }) {
-  const accounts = useSettings((s) => s.accounts)
-  const check = record.balanceCheck
-  return (
-    <li className="space-y-1.5 px-4 py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-sm font-medium">
-          {BANK_NAME[record.bank]}
-          <span className="font-normal text-muted-foreground">
-            {' · '}
-            {record.accounts.map((a) => accountOf(a, accounts).name).join(', ')}
-          </span>
-        </p>
-        <p className="num shrink-0 text-xs text-muted-foreground">
-          {shortDate(record.from)} → {shortDate(record.to)}
-        </p>
-      </div>
-      <p className="truncate text-xs text-muted-foreground">{record.fileName}</p>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-        <span>
-          <span className="num">{record.added}</span> ajoutée{record.added > 1 ? 's' : ''}
-        </span>
-        {record.duplicates > 0 && (
-          <span className="text-muted-foreground">
-            <span className="num">{record.duplicates}</span> déjà connue
-            {record.duplicates > 1 ? 's' : ''}
-          </span>
-        )}
-        {/* Le solde du relevé ne sert qu'à détecter une lecture fautive : on ne parle que des écarts. */}
-        {check && check.mismatches.length > 0 && (
-          <span
-            className="flex items-center gap-1 text-warn"
-            title="Le solde indiqué par le relevé ne suit pas la somme des montants lus : une opération a pu être mal lue."
-          >
-            <CircleAlert className="size-3.5" aria-hidden /> Montants et solde du relevé ne
-            concordent pas le {check.mismatches.map(shortDate).join(', ')}
-          </span>
-        )}
-      </p>
-    </li>
-  )
-}
-
-function shortDate(date: string): string {
-  const [, m, d] = date.split('-')
-  return `${d}/${m}`
 }

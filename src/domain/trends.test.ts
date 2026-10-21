@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type Settings } from './settings'
 import { categoryAverages, monthlySpending, savingsHistory } from './trends'
 import type { Transaction } from './types'
-import { TEST_SETTINGS } from './testSettings'
+import { TEST_ACCOUNTS, TEST_SETTINGS } from './testSettings'
 
 const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   id,
@@ -77,6 +77,8 @@ describe('tendances', () => {
         tx('p2', { account: 'pea', kind: 'trade', date: '2026-03-10', amount: -130000 }),
       ],
       { livretA: { amount: 500000, asOf: '2026-03-31' } },
+      0,
+      TEST_ACCOUNTS,
     )
     expect(history).toEqual([
       { month: '2026-01', livret: 600000, pea: 30100 },
@@ -87,7 +89,7 @@ describe('tendances', () => {
   })
 
   it('sans solde connu, le Livret A reste vide plutôt que faux', () => {
-    const history = savingsHistory([tx('p1', { account: 'pea', kind: 'trade', date: '2026-01-10', amount: -30000 })], {})
+    const history = savingsHistory([tx('p1', { account: 'pea', kind: 'trade', date: '2026-01-10', amount: -30000 })], {}, 0, TEST_ACCOUNTS)
     expect(history).toEqual([{ month: '2026-01', livret: null, pea: 30000 }])
   })
 
@@ -96,6 +98,7 @@ describe('tendances', () => {
       [tx('p1', { account: 'pea', kind: 'trade', date: '2026-01-10', amount: -30000 })],
       {},
       500000,
+      TEST_ACCOUNTS,
     )
     expect(history).toEqual([{ month: '2026-01', livret: null, pea: 530000 }])
   })

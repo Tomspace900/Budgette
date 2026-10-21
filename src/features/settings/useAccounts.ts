@@ -1,11 +1,9 @@
-import { useMemo } from 'react'
-import { type Account, knownAccounts } from '@/domain/accounts'
-import { useLedger } from '@/store/ledger'
+import type { Account } from '@/domain/accounts'
 import { useSettings } from '@/store/settings'
 
-/** Comptes connus, réglages et opérations confondus. */
+const NONE: Account[] = []
+
+/** Comptes déclarés. */
 export function useAccounts(): Account[] {
-  const stored = useSettings((s) => s.accounts)
-  const transactions = useLedger((s) => s.transactions)
-  return useMemo(() => knownAccounts(stored, transactions), [stored, transactions])
+  return useSettings((s) => s.accounts) ?? NONE
 }

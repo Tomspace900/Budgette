@@ -2,7 +2,6 @@ import { TriangleAlert } from 'lucide-react'
 import { useMemo } from 'react'
 import { Amount } from '@/components/Amount'
 import { MoneyInput } from '@/components/MoneyInput'
-import { knownAccounts } from '@/domain/accounts'
 import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
 import { goalOf, goalsOf, goalTarget, targetsFor } from '@/domain/settings'
@@ -42,13 +41,13 @@ export function SavingsView({ month }: { month: string }) {
   // Solde connu des livrets, par objectif : la somme des derniers soldes de leurs comptes.
   const balances = useMemo(() => {
     const byGoal = new Map<string, number>()
-    for (const a of knownAccounts(settings.accounts, transactions)) {
+    for (const a of settings.accounts ?? []) {
       const goal = goalOf(a.id, settings)
       if (a.type !== 'savings' || !goal || !closingBalances[a.id]) continue
       byGoal.set(goal.id, (byGoal.get(goal.id) ?? 0) + closingBalances[a.id].amount)
     }
     return byGoal
-  }, [settings, transactions, closingBalances])
+  }, [settings, closingBalances])
   const livretBalance = balances.size > 0 ? [...balances.values()].reduce((s, x) => s + x, 0) : null
   // Investi par objectif de placement, quand il y en a plusieurs.
   const investedByGoal = useMemo(() => {

@@ -1,91 +1,148 @@
-import { ChevronDown, CircleAlert, FileUp } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ChevronDown, CircleAlert, FileUp, Trash2 } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { AccountIcon } from '@/components/AccountIcon'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME, knownAccounts } from '@/domain/accounts'
+import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME } from '@/domain/accounts'
 import { goalOf, goalsOf } from '@/domain/settings'
-import type { Transaction } from '@/domain/types'
+import type { AccountId, Bank, Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { type ImportRecord, useLedger } from '@/store/ledger'
-import { useSettings } from '@/store/settings'
-import { Section } from './parts'
+import { removeWithUndo, useSettings } from '@/store/settings'
+import { useAccounts } from './useAccounts'
+import { AddRow, Section } from './parts'
 
 const TYPES = (Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map((type) => ({
   value: type,
   label: ACCOUNT_TYPE_LABEL[type],
 }))
+const BANKS = (Object.keys(BANK_NAME) as Bank[]).map((bank) => ({ value: bank, label: BANK_NAME[bank] }))
 
 /** Relevés montrés sous un compte avant « Voir les autres ». */
 const FOLDED = 2
 
+const clean = (text: string) => text.trim().replace(/\s+/g, ' ')
+
+/** Import d'un relevé CSV dans un compte choisi. */
+export type ImportStatement = (accountId: AccountId, file: File) => void
+
 /**
- * Comptes découverts par les imports, chacun avec son nom, son type (qui décide de l'épargne et
- * des placements), ses opérations et les relevés qui l'alimentent.
+ * Comptes déclarés : banque, type (qui décide de l'épargne et des placements) et nom. Un relevé
+ * s'importe depuis son compte ; le numéro vient du premier relevé qui en donne un. Chacun montre
+ * ses opérations et les relevés qui l'alimentent.
  */
-export function AccountsSection({ onImport }: { onImport: () => void }) {
-  const stored = useSettings((s) => s.accounts)
+export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
+  const accounts = useAccounts()
   const transactions = useLedger((s) => s.transactions)
   const imports = useLedger((s) => s.imports)
-  const accounts = useMemo(() => knownAccounts(stored, transactions), [stored, transactions])
+  const [declaring, setDeclaring] = useState(false)
   const byAccount = useMemo(() => {
     const map = new Map<string, Transaction[]>()
     for (const t of transactions) map.set(t.account, [...(map.get(t.account) ?? []), t])
     return map
   }, [transactions])
-  // Les relevés les plus récents d'abord ; un relevé de plusieurs comptes apparaît sous chacun.
+  // Les relevés les plus récents d'abord.
   const recent = useMemo(() => [...imports].sort((a, b) => b.to.localeCompare(a.to) || b.importedAt.localeCompare(a.importedAt)), [imports])
-  const orphans = recent.filter((r) => !r.accounts.some((id) => accounts.some((a) => a.id === id)))
 
-  const importButton = (
-    <Button variant="secondary" size="sm" onClick={onImport}>
-      <FileUp /> Importer des relevés
-    </Button>
-  )
-  if (accounts.length === 0) return <div>{importButton}</div>
   return (
-    <Section title="Comptes" action={importButton}>
+    <Section title="Comptes">
       {accounts.map((account) => (
         <AccountRow
-          key={`${account.id}:${account.name}`}
+          key={account.id}
           account={account}
           transactions={byAccount.get(account.id) ?? []}
           imports={recent.filter((r) => r.accounts.includes(account.id))}
+          onImport={onImport}
         />
       ))}
-      {orphans.length > 0 && (
-        <div className="px-3 py-3">
-          <p className="text-xs text-muted-foreground">Relevés sans compte connu</p>
-          <ul className="mt-1.5 space-y-1.5">
-            {orphans.map((record) => (
-              <ImportLine key={record.id} record={record} />
-            ))}
-          </ul>
-        </div>
+      {declaring || accounts.length === 0 ? (
+        <DeclareAccount onDone={accounts.length > 0 ? () => setDeclaring(false) : undefined} />
+      ) : (
+        <AddRow label="Déclarer un compte" onClick={() => setDeclaring(true)} />
       )}
     </Section>
+  )
+}
+
+/** Formulaire de déclaration d'un compte. `onDone` : ferme le formulaire (absent pour le premier compte). */
+function DeclareAccount({ onDone }: { onDone?: () => void }) {
+  const addAccount = useSettings((s) => s.addAccount)
+  const [bank, setBank] = useState<Bank>('boursobank')
+  const [type, setType] = useState<AccountType>('current')
+  const [name, setName] = useState('')
+
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2 px-3 py-3 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (clean(name) === '') return
+        addAccount({ bank, type, name: clean(name) })
+        setName('')
+        onDone?.()
+      }}
+    >
+      <Picker label="Banque" value={bank} onChange={(b) => setBank(b as Bank)} options={BANKS} className="h-9 w-44 shrink-0" />
+      <Picker
+        label="Type du compte"
+        value={type}
+        onChange={(t) => setType(t as AccountType)}
+        options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank }} /> }))}
+        className="h-9 w-44 shrink-0"
+      />
+      <input
+        aria-label="Nom du compte"
+        placeholder="Nom"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        className={cn(inputClass, 'h-9 min-w-0 flex-1 basis-40')}
+      />
+      <div className="flex gap-2">
+        {onDone && (
+          <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+            Annuler
+          </Button>
+        )}
+        <Button type="submit" size="sm" disabled={clean(name) === ''}>
+          Déclarer
+        </Button>
+      </div>
+    </form>
   )
 }
 
 const monthYear = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
-function AccountRow({ account, transactions, imports }: { account: Account; transactions: Transaction[]; imports: ImportRecord[] }) {
-  const updateAccount = useSettings((s) => s.updateAccount)
+function AccountRow({
+  account,
+  transactions,
+  imports,
+  onImport,
+}: {
+  account: Account
+  transactions: Transaction[]
+  imports: ImportRecord[]
+  onImport: ImportStatement
+}) {
   const settings = useSettings()
+  const { updateAccount, removeAccount } = settings
   // L'objectif ne se choisit que s'il y en a plusieurs du type du compte.
   const goals = account.type === 'current' ? [] : goalsOf(settings).filter((g) => g.type === account.type)
   const goal = goalOf(account.id, settings)
   const [name, setName] = useState(account.name)
   const [expanded, setExpanded] = useState(false)
-  const commit = () => {
-    const next = name.trim().replace(/\s+/g, ' ')
+  const picker = useRef<HTMLInputElement>(null)
+  const commitName = () => {
+    const next = clean(name)
     if (next === '') setName(account.name)
-    else if (next !== account.name) updateAccount(account, { name: next })
+    else if (next !== account.name) updateAccount(account.id, { name: next })
   }
   const dates = transactions.map((t) => t.date).sort()
   const shown = expanded ? imports : imports.slice(0, FOLDED)
+  // Retirer un compte qui porte des opérations ou des relevés les laisserait sans compte.
+  const removable = transactions.length === 0 && imports.length === 0
 
   return (
     // Une colonne pour l'icône du compte, une pour le contenu : tout s'aligne sur le nom.
@@ -96,7 +153,7 @@ function AccountRow({ account, transactions, imports }: { account: Account; tran
           aria-label={`Nom du compte ${account.name}`}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          onBlur={commit}
+          onBlur={commitName}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
           }}
@@ -105,28 +162,58 @@ function AccountRow({ account, transactions, imports }: { account: Account; tran
         <Picker
           label={`Type du compte ${account.name}`}
           value={account.type}
-          onChange={(type) => updateAccount(account, { type: type as AccountType })}
+          onChange={(type) => updateAccount(account.id, { type: type as AccountType })}
           options={TYPES}
           className="h-9 w-40 shrink-0"
         />
       </div>
 
-      <p className="col-start-2 text-xs text-muted-foreground">
-        {BANK_NAME[account.bank]}
-        {account.number && (
-          <>
-            {' · '}
-            <span className="num">…{account.number.slice(-4)}</span>
-          </>
-        )}
-        {dates.length > 0 && (
-          <>
-            {' · '}
-            <span className="num">{dates.length}</span> opération{dates.length > 1 ? 's' : ''}, {monthYear(dates[0])} →{' '}
-            {monthYear(dates.at(-1)!)}
-          </>
-        )}
-      </p>
+      <div className="col-start-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {BANK_NAME[account.bank]}
+          {account.number && (
+            <>
+              {' · n° '}
+              <span className="num">{account.number}</span>
+            </>
+          )}
+          {' · relevés CSV'}
+          {dates.length > 0 && (
+            <>
+              {' · '}
+              <span className="num">{dates.length}</span> opération{dates.length > 1 ? 's' : ''}, {monthYear(dates[0])} →{' '}
+              {monthYear(dates.at(-1)!)}
+            </>
+          )}
+        </p>
+        <div className="flex gap-1">
+          {removable && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Retirer le compte ${account.name}`}
+              onClick={() => removeWithUndo(`« ${account.name} » retiré`, () => removeAccount(account.id))}
+            >
+              <Trash2 />
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => picker.current?.click()}>
+            <FileUp /> Importer un relevé
+          </Button>
+        </div>
+        <input
+          ref={picker}
+          type="file"
+          // Android annonce parfois un CSV sous un autre type : sans eux, le fichier est grisé.
+          accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (file) onImport(account.id, file)
+          }}
+        />
+      </div>
 
       {goals.length > 1 && goal && (
         <div className="col-start-2 flex items-center gap-2">
@@ -135,7 +222,7 @@ function AccountRow({ account, transactions, imports }: { account: Account; tran
             label={`Objectif du compte ${account.name}`}
             size="sm"
             value={goal.id}
-            onChange={(id) => updateAccount(account, { goal: id })}
+            onChange={(id) => updateAccount(account.id, { goal: id })}
             options={goals.map((g) => ({ value: g.id, label: g.name }))}
           />
         </div>
