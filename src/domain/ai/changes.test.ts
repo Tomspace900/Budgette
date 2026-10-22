@@ -8,7 +8,7 @@ const rows: ChangeRow[] = [
   { id: 'salaire', date: '2026-09-01', label: 'ACME', amount: 250000, categoryId: 'salary' },
   { id: 'spotify', date: '2026-09-03', label: 'SPOTIFY', amount: -1199, categoryId: 'misc' },
 ]
-const catalog: Catalog = catalogOf(TEST_SETTINGS)
+const catalog: Catalog = catalogOf(TEST_SETTINGS, '2026-09')
 const validate = (args: Record<string, unknown>) => validateChanges({ titre: 'Essai', ...args }, rows, catalog, '2026-09')
 
 describe('modifications proposées par le copilote', () => {

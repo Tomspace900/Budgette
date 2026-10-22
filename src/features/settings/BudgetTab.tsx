@@ -10,20 +10,22 @@ import { todayIso } from '@/domain/pace'
 import {
   budgetPeriods,
   cushionTarget,
-  EMPTY_TARGETS,
   type Envelope,
   envelopeOf,
   envelopesOf,
   envelopesTarget,
   envelopeTarget,
   type ExpectedIncome,
-  goalsOf,
+  goalsIn,
   goalTarget,
-  incomesOf,
+  incomesIn,
   incomeTarget,
+  isInSomeBudget,
+  type LineKind,
   monthlyShare,
   natureOf,
   type PlannedExpense,
+  plannedIn,
   referenceIncomeOf,
   type SavingsGoal,
   type Targets,
@@ -64,9 +66,10 @@ export function BudgetTab() {
   const [shownFrom, setShownFrom] = useState<string>()
   const [budgetsOpen, setBudgetsOpen] = useState(false)
   const period = periods.find((p) => p.from === shownFrom) ?? periodAt(periods, current)
-  // Premier mois du budget affiché ; sans budget, un montant saisi en commence un ce mois-ci.
+  // Premier mois du budget affiché ; sans budget, un montant saisi en commence un ce mois-ci, avec
+  // les lignes (à zéro) des cibles d'avant.
   const month = period?.from ?? current
-  const targets = period?.targets ?? EMPTY_TARGETS
+  const targets = period?.targets ?? targetsFor(settings, month)
 
   const [edit, setEdit] = useState<Edit | null>(null)
   const [open, setOpen] = useState(false)
@@ -77,12 +80,14 @@ export function BudgetTab() {
     setOpen(true)
   }
 
-  const incomes = incomesOf(settings)
+  // Les lignes du budget affiché seulement ; les enveloppes valent pour tous les budgets.
+  const incomes = incomesIn(settings, targets)
+  const plannedList = plannedIn(settings, targets)
   const envelopes = envelopesOf(settings)
-  const goals = goalsOf(settings)
+  const goals = goalsIn(settings, targets)
   const reference = referenceIncomeOf(settings)
   const incomeTotal = incomes.reduce((s, i) => s + incomeTarget(i.id, targets), 0)
-  const plannedTotal = settings.planned.reduce((s, p) => s + monthlyShare(p, targets), 0)
+  const plannedTotal = plannedList.reduce((s, p) => s + monthlyShare(p, targets), 0)
   const envelopeTotal = envelopesTarget(settings, targets)
   const goalTotal = goals.reduce((s, g) => s + goalTarget(g.id, targets), 0)
   const cushion = cushionTarget(settings, targets)
@@ -130,7 +135,7 @@ export function BudgetTab() {
       </Section>
 
       <Section title="Dépenses prévues" action={<Total cents={-plannedTotal} />}>
-        {settings.planned.map((planned) => {
+        {plannedList.map((planned) => {
           const rules = rulesOf(planned.id)
           const yearly = planned.period === 'yearly'
           const period = yearly ? (
@@ -310,7 +315,7 @@ function BudgetEffect({ targets }: { targets: Targets }) {
   const years = settings.projection.years
   const { projection } = useProjection()
   const cushion = cushionTarget(settings, targets)
-  const invested = goalsOf(settings)
+  const invested = goalsIn(settings, targets)
     .filter((g) => g.type === 'investment')
     .reduce((s, g) => s + goalTarget(g.id, targets), 0)
   return (
@@ -339,7 +344,17 @@ function Delta({ label, value, sign }: { label: string; value: number; sign?: bo
   )
 }
 
-function FormActions({ editing, valid, onRemove }: { editing: boolean; valid: boolean; onRemove?: () => void }) {
+function FormActions({
+  editing,
+  valid,
+  onRemove,
+  removeLabel = 'Supprimer',
+}: {
+  editing: boolean
+  valid: boolean
+  onRemove?: () => void
+  removeLabel?: string
+}) {
   return (
     <div className="flex flex-wrap items-center gap-2 pt-2">
       <Button type="submit" disabled={!valid}>
@@ -347,10 +362,49 @@ function FormActions({ editing, valid, onRemove }: { editing: boolean; valid: bo
       </Button>
       {onRemove && (
         <Button type="button" variant="ghost" className="ml-auto text-loss" onClick={onRemove}>
-          <Trash2 /> Supprimer
+          <Trash2 /> {removeLabel}
         </Button>
       )}
     </div>
+  )
+}
+
+/**
+ * Retrait d'une ligne du budget affiché : elle quitte ce budget seulement si un autre la porte
+ * encore, sinon elle est supprimée avec ce qui la vise (`removeLine`).
+ */
+function LineActions({
+  kind,
+  line,
+  feminine,
+  month,
+  valid,
+  onDone,
+}: {
+  kind: LineKind
+  line: { id: string; name: string } | null
+  feminine?: boolean
+  month: string
+  valid: boolean
+  onDone: () => void
+}) {
+  const settings = useSettings()
+  if (!line) return <FormActions editing={false} valid={valid} />
+  // Le budget d'où viennent les cibles affichées : sans budget, celui d'avant, à zéro.
+  const from = settings.targetHistory.findLast((h) => h.from <= month)?.from ?? month
+  const others = { targetHistory: settings.targetHistory.filter((h) => h.from !== from) }
+  const elsewhere = isInSomeBudget(others, kind, line.id)
+  const done = `${elsewhere ? 'retiré' : 'supprimé'}${feminine ? 'e' : ''}${elsewhere ? ' de ce budget' : ''}`
+  return (
+    <FormActions
+      editing
+      valid={valid}
+      removeLabel={elsewhere ? 'Retirer de ce budget' : 'Supprimer'}
+      onRemove={() => {
+        removeWithUndo(`« ${line.name} » ${done}`, () => settings.removeLine(kind, line.id, from))
+        onDone()
+      }}
+    />
   )
 }
 
@@ -412,7 +466,8 @@ function IncomeForm({
     const state = useSettings.getState()
     const id = income?.id ?? state.addIncome(name.trim())
     if (income) state.renameIncome(id, name.trim())
-    if (amount !== stored) state.setTargets(month, (t) => ({ ...t, incomes: { ...t.incomes, [id]: amount } }))
+    // Une ligne créée rejoint le budget affiché, et lui seul, même à zéro.
+    if (!income || amount !== stored) state.setTargets(month, (t) => ({ ...t, incomes: { ...t.incomes, [id]: amount } }))
     if (reference) state.setReferenceIncome(id)
     onDone()
   }
@@ -448,18 +503,7 @@ function IncomeForm({
           ))}
         </div>
       </Field>
-      <FormActions
-        editing={!!income}
-        valid={valid}
-        onRemove={
-          income
-            ? () => {
-                removeWithUndo(`« ${income.name} » supprimé`, () => settings.removeIncome(income.id))
-                onDone()
-              }
-            : undefined
-        }
-      />
+      <LineActions kind="incomes" line={income} month={month} valid={valid} onDone={onDone} />
     </form>
   )
 }
@@ -548,7 +592,7 @@ function PlannedForm({
     if (planned) state.updatePlanned(id, { name: name.trim() })
     state.setPlannedPeriod(id, period)
     const stored = targetsFor(useSettings.getState(), month).planned[id] ?? 0
-    if (amount !== stored) state.setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: amount } }))
+    if (!planned || amount !== stored) state.setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: amount } }))
     onDone()
   }
   return (
@@ -581,18 +625,7 @@ function PlannedForm({
         </div>
       </Field>
       <AmountField value={amount} onChange={setAmount} yearly={yearly} inputRef={amountRef} />
-      <FormActions
-        editing={!!planned}
-        valid={valid}
-        onRemove={
-          planned
-            ? () => {
-                removeWithUndo(`« ${planned.name} » supprimée`, () => settings.removePlanned(planned.id))
-                onDone()
-              }
-            : undefined
-        }
-      />
+      <LineActions kind="planned" line={planned} feminine month={month} valid={valid} onDone={onDone} />
     </form>
   )
 }
@@ -619,7 +652,9 @@ function GoalForm({
     if (!valid) return
     if (goal) settings.updateGoal(goal.id, { name: name.trim() })
     const id = goal?.id ?? settings.addGoal(name.trim(), type)
-    if (amount !== stored) useSettings.getState().setTargets(month, (t) => ({ ...t, goals: { ...t.goals, [id]: amount } }))
+    if (!goal || amount !== stored) {
+      useSettings.getState().setTargets(month, (t) => ({ ...t, goals: { ...t.goals, [id]: amount } }))
+    }
     onDone()
   }
   return (
@@ -656,18 +691,7 @@ function GoalForm({
         </>
       )}
       <AmountField value={amount} onChange={setAmount} inputRef={amountRef} />
-      <FormActions
-        editing={!!goal}
-        valid={valid}
-        onRemove={
-          goal
-            ? () => {
-                removeWithUndo(`« ${goal.name} » supprimé`, () => settings.removeGoal(goal.id))
-                onDone()
-              }
-            : undefined
-        }
-      />
+      <LineActions kind="goals" line={goal} month={month} valid={valid} onDone={onDone} />
     </form>
   )
 }

@@ -19,6 +19,7 @@ import {
   POSTE_NATURE,
   resolveCategory,
   type Settings,
+  targetsFor,
 } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { haptic } from '@/lib/haptics'
@@ -316,6 +317,7 @@ export function Classifier({
               value={plannedOf(s)}
               onChange={(value) => edit(s.transactionId, { plannedId: value })}
               settings={settings}
+              targets={targetsFor(settings, t.budgetMonth)}
             />
           </div>
         )}

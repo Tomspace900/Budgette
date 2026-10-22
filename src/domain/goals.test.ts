@@ -5,6 +5,7 @@ import {
   cushionTarget,
   DEFAULT_GOALS,
   DEFAULT_SETTINGS,
+  EMPTY_TARGETS,
   goalOf,
   goalTarget,
   type Settings,
@@ -29,7 +30,7 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
   ...over,
 })
 
-const targets: Targets = { salary: 300000, envelope: 50000, envelopeGroceries: 30000, dca: 20000, livretProvision: 10000, planned: {} }
+const targets: Targets = { ...EMPTY_TARGETS, incomes: { salary: 300000 }, envelopes: { essential: 30000, pleasure: 20000 }, goals: { dca: 20000, livret: 10000 }, planned: {} }
 // Comme un utilisateur : les règles des comptes livret et PEA, et une règle pour les intérêts.
 const accounts = TEST_ACCOUNTS.filter((a) => a.type !== 'current')
 const accountRules = withAccountRules({ ...DEFAULT_SETTINGS, accounts })!
@@ -75,6 +76,7 @@ describe('objectifs d’épargne', () => {
       ...base,
       accounts: [...TEST_ACCOUNTS, ldds],
       savingsGoals: [...DEFAULT_GOALS, { id: 'precaution', name: 'Précaution', type: 'savings' }],
+      targetHistory: base.targetHistory.map((h) => ({ ...h, targets: { ...h.targets, goals: { ...h.targets.goals, precaution: 0 } } })),
     }
     // La règle créée pour le LDDS le rattache à son objectif.
     const settings: Settings = { ...withGoal, ...withAccountRules(withGoal) }

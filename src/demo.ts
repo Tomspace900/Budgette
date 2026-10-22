@@ -6,7 +6,7 @@ import { withNaming } from '@/domain/labels'
 import { parseBankCsv } from '@/domain/parsers'
 import { reconcile } from '@/domain/reconcile'
 import { withSalaries } from '@/domain/salary'
-import { DEFAULT_SETTINGS } from '@/domain/settings'
+import { DEFAULT_SETTINGS, EMPTY_TARGETS } from '@/domain/settings'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/settings'
@@ -50,11 +50,10 @@ export function loadDemo(): void {
       {
         from: '2026-01',
         targets: {
-          salary: 250_000,
-          envelope: 40_000,
-          envelopeGroceries: 25_000,
-          dca: 30_000,
-          livretProvision: 25_000,
+          ...EMPTY_TARGETS,
+          incomes: { salary: 250_000 },
+          envelopes: { essential: 25_000, pleasure: 15_000 },
+          goals: { dca: 30_000, livret: 25_000 },
           planned: { rent: 80_000, telecom: 3_000, gas: 6_000 },
         },
       },

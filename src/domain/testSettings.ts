@@ -17,17 +17,24 @@ export const TEST_ACCOUNTS: Account[] = [
  * Réglages des tests : une base vierge, plus des dépenses prévues et des règles comme un
  * utilisateur en crée. Jamais utilisés par l'application.
  */
+const PLANNED = [
+  { id: 'rent', name: 'Loyer' },
+  { id: 'loan', name: 'Crédit' },
+  { id: 'gas', name: 'Énergie' },
+  { id: 'telecom', name: 'Box et mobile' },
+  { id: 'insurance', name: 'Assurances' },
+  { id: 'commute', name: 'Abonnement transport' },
+]
+
 export const TEST_SETTINGS: Settings = {
   ...DEFAULT_SETTINGS,
   accounts: TEST_ACCOUNTS,
-  planned: [
-    { id: 'rent', name: 'Loyer' },
-    { id: 'loan', name: 'Crédit' },
-    { id: 'gas', name: 'Énergie' },
-    { id: 'telecom', name: 'Box et mobile' },
-    { id: 'insurance', name: 'Assurances' },
-    { id: 'commute', name: 'Abonnement transport' },
-  ],
+  planned: PLANNED,
+  // Les dépenses prévues font partie du budget de la base vierge, à zéro.
+  targetHistory: DEFAULT_SETTINGS.targetHistory.map((h) => ({
+    ...h,
+    targets: { ...h.targets, planned: Object.fromEntries(PLANNED.map((p) => [p.id, 0])) },
+  })),
   rules: [
     { id: 't-salary', categoryId: SALARY, plannedId: 'salary', contains: 'ACME' },
     ...planned('gas', 'housing', ['EDF', 'ENGIE', 'TOTALENERGIES']),

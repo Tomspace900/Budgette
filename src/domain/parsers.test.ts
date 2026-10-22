@@ -253,7 +253,7 @@ describe('rapprochement et budget', () => {
       targetHistory: [
         {
           from: '2026-01',
-          targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, planned: { rent: 80000, telecom: 3000 } },
+          targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 }, envelopes: { essential: 25000, pleasure: 15000 }, goals: { dca: 30000, livret: 25000 }, planned: { rent: 80000, telecom: 3000 } },
         },
       ],
     }
@@ -293,7 +293,7 @@ describe('rapprochement et budget', () => {
     // Le suivi commence au premier budget, en février.
     const settings: Settings = {
       ...TEST_SETTINGS,
-      targetHistory: [...TEST_SETTINGS.targetHistory, { from: '2026-02', targets: { ...EMPTY_TARGETS, salary: 250000 } }],
+      targetHistory: [...TEST_SETTINGS.targetHistory, { from: '2026-02', targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 } } }],
     }
     expect(computeMonth(all, '2026-02', settings, new Set()).cushion.cumulative).toBe(0)
     // Mars en cours n'y entre pas : son budget quotidien pas encore dépensé n'est pas un gain.
