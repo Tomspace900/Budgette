@@ -3,12 +3,13 @@ import {
   envelopeOf,
   envelopesOf,
   envelopeTarget,
-  goalsOf,
+  goalsIn,
   goalTarget,
-  incomesOf,
+  incomesIn,
   incomeTarget,
   monthlyShare,
   natureOf,
+  plannedIn,
   resolveCategory,
   type Settings,
   targetsFor,
@@ -172,13 +173,14 @@ export const YEARLY_SMOOTHING = 12
 
 /**
  * Nombre de mois du lissage d'une dépense : choisi sur l'opération, sinon douze pour un paiement
- * de dépense prévue annuelle ; undefined pour une dépense comptée d'un bloc.
+ * de dépense prévue annuelle du budget de son mois ; undefined pour une dépense comptée d'un bloc.
  */
 export function smoothingOf(t: Transaction, settings: Settings): number | undefined {
   const { categoryId, plannedId } = resolveCategory(t, settings)
   if (natureOf(categoryId, settings) !== 'expense') return undefined
   if (settings.smoothing[t.id] !== undefined) return settings.smoothing[t.id]
-  const planned = plannedId ? settings.planned.find((p) => p.id === plannedId) : undefined
+  // Seulement pour une ligne du budget du mois du paiement : ailleurs, il reste dans son enveloppe.
+  const planned = plannedId ? plannedIn(settings, targetsFor(settings, t.budgetMonth)).find((p) => p.id === plannedId) : undefined
   return planned?.period === 'yearly' ? YEARLY_SMOOTHING : undefined
 }
 
@@ -236,9 +238,12 @@ export function computeBase(
   const targets = targetsFor(settings, month)
   const inMonth = budgetTransactions(transactions, month, settings, exceptionalIds)
 
+  // Seules les lignes du budget du mois comptent : une opération rattachée à une autre retombe
+  // dans son enveloppe (ou parmi les autres revenus), comme une opération sans ligne.
   const envelopes = envelopesOf(settings)
-  const incomes = incomesOf(settings)
-  const byPlanned = new Map<string, Transaction[]>(settings.planned.map((p) => [p.id, []]))
+  const incomes = incomesIn(settings, targets)
+  const plannedExpenses = plannedIn(settings, targets)
+  const byPlanned = new Map<string, Transaction[]>(plannedExpenses.map((p) => [p.id, []]))
   const byEnvelope = new Map<string, Transaction[]>(envelopes.map((e) => [e.id, []]))
   const byIncome = new Map<string, Transaction[]>(incomes.map((i) => [i.id, []]))
   const byCategory = new Map<string, Transaction[]>(settings.categories.map((c) => [c.id, []]))
@@ -272,7 +277,7 @@ export function computeBase(
   // d'un livret ou d'un placement le fait d'office) : ce qui est entré sur les livrets, ou ce qui
   // a été investi (achats nets, frais compris). Un déplacement d'un objectif à l'autre se lit en
   // moins sur l'un, en plus sur l'autre.
-  const goalLines = goalsOf(settings).map((goal): LineResult => {
+  const goalLines = goalsIn(settings, targets).map((goal): LineResult => {
     const list = inMonth.filter((t) => {
       const { categoryId, plannedId } = resolveCategory(t, settings)
       return plannedId === goal.id && natureOf(categoryId, settings) === 'savings'
@@ -293,7 +298,7 @@ export function computeBase(
     const list = byIncome.get(i.id)!
     return { id: i.id, name: i.name, group: 'income', target: incomeTarget(i.id, targets), actual: sum(list), transactions: list }
   })
-  const plannedLines = settings.planned.map((p): LineResult => {
+  const plannedLines = plannedExpenses.map((p): LineResult => {
     const line = expense(p.id, p.name, monthlyShare(p, targets), byPlanned.get(p.id)!)
     if (p.period !== 'yearly') return line
     return { ...line, yearly: { annual: targets.planned[p.id] ?? 0 } }

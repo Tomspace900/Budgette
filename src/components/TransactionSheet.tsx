@@ -24,6 +24,7 @@ import {
   ruleCondition,
   ruleKind,
   ruleMatches,
+  targetsFor,
 } from '@/domain/settings'
 import { DESCRIPTION_MAX, LABEL_MAX, shownLabel } from '@/domain/labels'
 import type { Transaction } from '@/domain/types'
@@ -196,6 +197,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
               value={shownPoste}
               onChange={relink}
               settings={settings}
+              targets={targetsFor(settings, t.budgetMonth)}
               extra={plannedManual ? [backToRules] : []}
             />
           </Field>

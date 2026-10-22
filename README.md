@@ -136,6 +136,18 @@ s'ajustent), le supprime (ses mois reviennent au budget d'avant ; pas le budget 
 ajoute un à partir d'un mois, aux montants du budget qu'il coupe (sinon du suivant), jusqu'au
 budget suivant. Une cible modifiée vaut pour tout le budget affiché. Avant le premier budget, aucune cible : c'est le
 budget à zéro d'une base vierge.
+
+Chaque budget a ses propres **dépenses prévues, revenus prévus et objectifs d'épargne** : une
+ligne en fait partie si le budget lui donne une cible, même nulle. Une ligne créée rejoint le
+budget affiché, et lui seul ; un budget ajouté reprend les lignes de celui qu'il copie. Dans un
+mois dont le budget n'a pas la ligne, ce qu'une règle ou un choix y rattache compte comme sans
+ligne : une dépense va dans l'enveloppe de sa catégorie (une annuelle n'y est pas lissée), un
+revenu parmi les autres revenus, l'épargne n'alimente aucun objectif. « Retirer de ce budget »
+l'enlève du budget affiché seulement ; quand plus aucun budget ne la porte (dernier retrait, ou
+budget supprimé qui était seul à l'avoir), elle est supprimée : ses règles en sont détachées et
+ses rattachements manuels effacés. Les **enveloppes**, elles, valent pour tous les budgets : seul
+leur montant change d'un budget à l'autre, et une enveloppe sans montant y est à zéro. Le nom et
+la périodicité d'une ligne sont communs à tous ses budgets.
 Une opération rejoint une ligne de deux façons seulement :
 
 | Ligne | Combien | Une opération y va par |

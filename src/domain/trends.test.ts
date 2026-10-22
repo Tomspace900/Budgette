@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Settings } from './settings'
+import { EMPTY_TARGETS, type Settings } from './settings'
 import { categoryAverages, monthlySpending, savingsHistory } from './trends'
 import type { Transaction } from './types'
 import { TEST_ACCOUNTS, TEST_SETTINGS } from './testSettings'
@@ -25,7 +25,7 @@ const settings: Settings = {
   targetHistory: [
     {
       from: '2026-01',
-      targets: { salary: 250000, envelope: 40000, envelopeGroceries: 25000, dca: 30000, livretProvision: 25000, planned: { rent: 80000 } },
+      targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 }, envelopes: { essential: 25000, pleasure: 15000 }, goals: { dca: 30000, livret: 25000 }, planned: { rent: 80000 } },
     },
   ],
 }

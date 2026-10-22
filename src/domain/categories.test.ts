@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Account } from './accounts'
 import {
   DEFAULT_SETTINGS,
+  EMPTY_TARGETS,
   INTERNAL,
   INVESTMENT,
   isRequiredCategory,
@@ -162,6 +163,36 @@ describe('réglages enregistrés', () => {
     expect(byId(SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
     expect(byId('giftsIn')).toEqual({ id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' })
     // Une seconde fois, rien ne change.
+    expect(normalizeSettings(next)).toBe(next)
+  })
+
+  it('avant les listes : chaque cible rejoint la sienne, une ligne sans cible rejoint chaque budget', () => {
+    const saved: SavedSettings = {
+      ...stored,
+      planned: [
+        { id: 'rent', name: 'Loyer' },
+        { id: 'gym', name: 'Sport' },
+      ],
+      targetHistory: [
+        {
+          from: '2026-01',
+          targets: { salary: 250000, envelope: 50000, envelopeGroceries: 30000, dca: 20000, livretProvision: 10000, planned: { rent: 80000 } },
+        },
+        { from: '2026-06', targets: { ...EMPTY_TARGETS, planned: { rent: 85000 } } },
+      ],
+    }
+    const next = normalizeSettings(saved)
+    expect(next.targetHistory.map((h) => h.targets)).toEqual([
+      {
+        ...EMPTY_TARGETS,
+        incomes: { salary: 250000 },
+        envelopes: { essential: 30000, pleasure: 20000 },
+        goals: { dca: 20000, livret: 10000 },
+        planned: { rent: 80000, gym: 0 },
+      },
+      // Un budget aux listes déjà là les garde : seule la ligne qu'aucun budget ne portait s'ajoute.
+      { ...EMPTY_TARGETS, planned: { rent: 85000, gym: 0 } },
+    ])
     expect(normalizeSettings(next)).toBe(next)
   })
 

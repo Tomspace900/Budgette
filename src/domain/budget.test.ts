@@ -39,7 +39,7 @@ const settings: Settings = {
   targetHistory: [
     {
       from: '2026-01',
-      targets: { salary: 250000, envelope: 50000, envelopeGroceries: 30000, dca: 20000, livretProvision: 10000, planned: {} },
+      targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 }, envelopes: { essential: 30000, pleasure: 20000 }, goals: { dca: 20000, livret: 10000 }, planned: {} },
     },
   ],
 }
@@ -154,7 +154,7 @@ describe('dépenses prévues annuelles', () => {
     targetHistory: [
       {
         from: '2026-01',
-        targets: { salary: 250000, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, planned: { insurance: 36000 } },
+        targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 }, envelopes: {}, goals: { dca: 0, livret: 0 }, planned: { insurance: 36000 } },
       },
     ],
   }
@@ -281,7 +281,7 @@ describe('enveloppes', () => {
     categories: [...settings.categories, { id: 'fuel', name: 'Carburant', part: 'car' }],
     assignments: { courses: 'daily', essence: 'fuel', resto: 'outings' },
     targetHistory: [
-      { from: '2026-01', targets: { ...settings.targetHistory[0].targets, envelopes: { car: 8000, pleasure: 20000 } } },
+      { from: '2026-01', targets: { ...settings.targetHistory[0].targets, envelopes: { essential: 30000, car: 8000, pleasure: 20000 } } },
     ],
   }
 
@@ -304,7 +304,7 @@ describe('revenus prévus', () => {
     incomes: [...DEFAULT_SETTINGS.incomes!, { id: 'caf', name: 'CAF' }],
     assignments: { alloc: 'benefits' },
     plannedLinks: { alloc: 'caf' },
-    targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, incomes: { caf: 20000 } } }],
+    targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, incomes: { salary: 250000, caf: 20000 } } }],
   }
 
   it('chacun a sa ligne et sa cible ; la marge cible les compte tous', () => {
@@ -318,9 +318,38 @@ describe('revenus prévus', () => {
   })
 })
 
+describe('lignes propres à chaque budget', () => {
+  const spring = { ...settings.targetHistory[0].targets, planned: { gym: 3000 } }
+  const summer = { ...settings.targetHistory[0].targets, planned: {} }
+  const split: Settings = {
+    ...settings,
+    planned: [{ id: 'gym', name: 'Salle de sport' }],
+    rules: [...settings.rules, { id: 'gym', categoryId: 'leisure', plannedId: 'gym', contains: 'FITNESS' }],
+    targetHistory: [
+      { from: '2026-01', targets: spring },
+      { from: '2026-06', targets: summer },
+    ],
+  }
+  const gym = (month: string) =>
+    tx(`gym-${month}`, { rawLabel: 'FITNESS', amount: -3000, date: `${month}-10`, bookedOn: `${month}-10`, budgetMonth: month })
+
+  it('une ligne ne compte que dans les budgets qui lui donnent une cible', () => {
+    const march = computeMonth([gym('2026-03')], '2026-03', split, new Set())
+    expect(march.lines.find((l) => l.id === 'gym')).toMatchObject({ actual: 3000, target: 3000 })
+    expect(march.envelope.spent).toBe(0)
+  })
+
+  it('ailleurs, ses opérations retombent dans leur enveloppe', () => {
+    const july = computeMonth([gym('2026-07')], '2026-07', split, new Set())
+    expect(july.lines.some((l) => l.id === 'gym')).toBe(false)
+    expect(july.envelope.spent).toBe(3000)
+    expect(july.cushion.target).toBe(computeMonth([], '2026-03', split, new Set()).cushion.target + 3000)
+  })
+})
+
 describe('budgets datés', () => {
   const filled = settings.targetHistory[0].targets
-  const october = { ...filled, salary: 260000 }
+  const october = { ...filled, incomes: { salary: 260000 } }
   const history: Settings['targetHistory'] = [
     DEFAULT_SETTINGS.targetHistory[0],
     { from: '2026-09', targets: filled },

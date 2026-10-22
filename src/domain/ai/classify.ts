@@ -2,14 +2,16 @@ import { KIND_LABEL } from '../accounts'
 import {
   type CategoryNature,
   FALLBACK,
-  goalsOf,
-  incomesOf,
+  goalsIn,
+  incomesIn,
   merchantKey,
   natureOf,
+  plannedIn,
   plannedPoste,
   POSTE_NATURE,
   resolveCategory,
   ruleCondition,
+  targetsFor,
   type Settings,
 } from '../settings'
 import { DESCRIPTION_MAX, LABEL_MAX } from '../labels'
@@ -148,13 +150,21 @@ const choosable = (settings: Settings) =>
 
 const NATURE_HINT: Partial<Record<CategoryNature, string>> = { income: ' (revenu)', savings: ' (épargne, placement)' }
 
-/** Lignes du budget auxquelles une opération peut être rattachée. */
-function budgetLines(settings: Settings) {
+/** Lignes du budget d'un mois, auxquelles ses opérations peuvent être rattachées. */
+function budgetLines(settings: Settings, month: string) {
+  const targets = targetsFor(settings, month)
   return [
-    ...settings.planned.map((p) => ({ id: p.id, name: p.name, hint: 'dépense prévue' })),
-    ...incomesOf(settings).map((i) => ({ id: i.id, name: i.name, hint: 'revenu prévu' })),
-    ...goalsOf(settings).map((g) => ({ id: g.id, name: g.name, hint: "objectif d'épargne" })),
+    ...plannedIn(settings, targets).map((p) => ({ id: p.id, name: p.name, hint: 'dépense prévue' })),
+    ...incomesIn(settings, targets).map((i) => ({ id: i.id, name: i.name, hint: 'revenu prévu' })),
+    ...goalsIn(settings, targets).map((g) => ({ id: g.id, name: g.name, hint: "objectif d'épargne" })),
   ]
+}
+
+/** Lignes des budgets des mois des opérations, chacune une fois. */
+function candidateLines(candidates: Transaction[], settings: Settings) {
+  const months = [...new Set(candidates.map((t) => t.budgetMonth))]
+  const lines = months.flatMap((month) => budgetLines(settings, month))
+  return lines.filter((line, i) => lines.findIndex((l) => l.id === line.id) === i)
 }
 
 /** Règles de l'utilisateur montrées en exemple. */
@@ -208,7 +218,7 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
       const line = plannedPoste(r.plannedId, settings) ? `, ligne ${r.plannedId}` : ''
       return `${ruleCondition(r)}${amount} → ${r.categoryId}${line}`
     })
-  const lines = budgetLines(settings)
+  const lines = candidateLines(candidates, settings)
   return [
     `Catégories : ${choosable(settings)
       .map((c) => `${c.id} = ${c.name}${NATURE_HINT[natureOf(c.id, settings)] ?? ''}`)
@@ -280,7 +290,8 @@ export function parseClassification(
     }
     // Une catégorie créée est une dépense.
     const nature = target.categoryId === null ? 'expense' : natureOf(target.categoryId, settings)
-    const poste = plannedPoste(item.line, settings)
+    // Seulement une ligne du budget du mois de l'opération.
+    const poste = budgetLines(settings, t.budgetMonth).some((l) => l.id === item.line) ? plannedPoste(item.line, settings) : undefined
     const plannedId = poste && POSTE_NATURE[poste.kind] === nature ? poste.id : undefined
     // La place dans le budget ne vaut que pour une dépense.
     const months = Math.round(Number(item.mois_lissage))

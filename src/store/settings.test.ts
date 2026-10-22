@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mutation = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 
-import { DEFAULT_SETTINGS } from '@/domain/settings'
+import { DEFAULT_SETTINGS, targetsFor } from '@/domain/settings'
 import { ensureAccountRules, receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
 
 const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
@@ -177,6 +177,44 @@ describe('règles des comptes', () => {
     expect(saves().at(-1).accountRules).toEqual(['livretA'])
     ensureAccountRules()
     expect(useSettings.getState().rules.filter((r) => r.account === 'livretA')).toHaveLength(1)
+    await vi.runAllTimersAsync()
+  })
+})
+
+describe('lignes de chaque budget', () => {
+  it('une ligne retirée d’un budget reste dans les autres ; retirée du dernier, elle est supprimée', async () => {
+    receiveRemoteSettings(defaults)
+    const state = useSettings.getState()
+    const gym = state.addPlanned('Sport')
+    state.addRule({ contains: 'FITNESS', categoryId: 'leisure', plannedId: gym })
+    state.setTargets('2026-01', (t) => ({ ...t, planned: { ...t.planned, [gym]: 3000 } }))
+    useSettings.getState().addBudget('2026-06')
+
+    useSettings.getState().removeLine('planned', gym, '2026-06')
+    let after = useSettings.getState()
+    expect(after.planned.some((p) => p.id === gym)).toBe(true)
+    expect(targetsFor(after, '2026-06').planned).not.toHaveProperty(gym)
+    expect(targetsFor(after, '2026-01').planned[gym]).toBe(3000)
+
+    useSettings.getState().removeLine('planned', gym, '2026-01')
+    after = useSettings.getState()
+    expect(after.planned.some((p) => p.id === gym)).toBe(false)
+    expect(after.rules.find((r) => r.contains === 'FITNESS')).not.toHaveProperty('plannedId')
+    expect(mutation).toHaveBeenCalledWith(expect.anything(), { field: 'planned', id: gym })
+    await vi.runAllTimersAsync()
+  })
+
+  it('un budget supprimé emporte les lignes qu’il était seul à porter', async () => {
+    receiveRemoteSettings(defaults)
+    useSettings.getState().setTargets('2026-01', (t) => ({ ...t, incomes: { ...t.incomes, salary: 250000 } }))
+    useSettings.getState().addBudget('2026-06')
+    const gym = useSettings.getState().addPlanned('Sport')
+    useSettings.getState().setTargets('2026-06', (t) => ({ ...t, planned: { ...t.planned, [gym]: 3000 } }))
+
+    useSettings.getState().removeBudget('2026-06')
+    const after = useSettings.getState()
+    expect(after.planned.some((p) => p.id === gym)).toBe(false)
+    expect(after.incomes?.map((i) => i.id)).toEqual(['salary'])
     await vi.runAllTimersAsync()
   })
 })

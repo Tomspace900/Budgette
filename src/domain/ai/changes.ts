@@ -1,5 +1,5 @@
 import { DESCRIPTION_MAX, LABEL_MAX } from '../labels'
-import { type CategoryNature, goalsOf, incomesOf, natureOf, NOT_PLANNED, type Settings } from '../settings'
+import { type CategoryNature, goalsIn, incomesIn, natureOf, NOT_PLANNED, plannedIn, type Settings, targetsFor } from '../settings'
 import { txRef } from './refs'
 import type { SelectionRow } from './selection'
 
@@ -9,13 +9,15 @@ export interface Catalog {
   lines: { id: string; name: string; nature: CategoryNature }[]
 }
 
-export function catalogOf(settings: Settings): Catalog {
+/** Les catégories, et les lignes du budget du mois affiché. */
+export function catalogOf(settings: Settings, month: string): Catalog {
+  const targets = targetsFor(settings, month)
   return {
     categories: settings.categories.map((c) => ({ id: c.id, name: c.name, nature: natureOf(c.id, settings) })),
     lines: [
-      ...settings.planned.map((p) => ({ id: p.id, name: p.name, nature: 'expense' as const })),
-      ...incomesOf(settings).map((i) => ({ id: i.id, name: i.name, nature: 'income' as const })),
-      ...goalsOf(settings).map((g) => ({ id: g.id, name: g.name, nature: 'savings' as const })),
+      ...plannedIn(settings, targets).map((p) => ({ id: p.id, name: p.name, nature: 'expense' as const })),
+      ...incomesIn(settings, targets).map((i) => ({ id: i.id, name: i.name, nature: 'income' as const })),
+      ...goalsIn(settings, targets).map((g) => ({ id: g.id, name: g.name, nature: 'savings' as const })),
     ],
   }
 }

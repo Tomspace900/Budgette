@@ -169,25 +169,28 @@ export interface Rule {
   merchant?: string
 }
 
-/** Cibles mensuelles en centimes. */
+/**
+ * Cibles mensuelles d'un budget, en centimes. Une dépense prévue, un revenu prévu ou un objectif
+ * fait partie du budget s'il y a une cible, même nulle (`plannedIn`, `incomesIn`, `goalsIn`) ; les
+ * enveloppes valent pour tous les budgets, une enveloppe sans cible y est à zéro.
+ */
 export interface Targets {
-  /** Cible du salaire d'avant les revenus prévus ; lue par `incomeTarget`. */
+  /**
+   * Cibles d'avant les listes (salaire, budget quotidien et sa part « Essentiel », investissement,
+   * épargne) : plus utilisées, toujours à zéro, gardées pour le format enregistré.
+   */
   salary: number
-  /** Budget quotidien d'avant les enveloppes ; lu par `envelopeTarget`. */
   envelope: number
-  /** Part « Essentiel » d'avant les enveloppes ; lue par `envelopeTarget`. */
   envelopeGroceries: number
-  /** Cible de chaque revenu prévu. */
-  incomes?: Record<string, number>
-  /** Cible de chaque enveloppe. */
-  envelopes?: Record<string, number>
-  /** Cible de l'objectif « Investissement » d'avant les objectifs ; lue par `goalTarget`. */
   dca: number
-  /** Cible de l'objectif « Épargne » d'avant les objectifs ; lue par `goalTarget`. */
   livretProvision: number
-  /** Cible de chaque objectif d'épargne. */
-  goals?: Record<string, number>
-  /** Cible de chaque dépense prévue. */
+  /** Cible de chaque revenu prévu du budget. */
+  incomes: Record<string, number>
+  /** Cible de chaque enveloppe. */
+  envelopes: Record<string, number>
+  /** Cible de chaque objectif d'épargne du budget. */
+  goals: Record<string, number>
+  /** Cible de chaque dépense prévue du budget. */
   planned: Record<string, number>
 }
 
@@ -279,25 +282,50 @@ export function goalOf(accountId: AccountId, settings: Pick<Settings, 'savingsGo
   return goals.find((g) => g.id === account.goal) ?? goals[0]
 }
 
-/** Cible mensuelle d'un objectif ; les deux premiers reprennent les cibles d'avant les objectifs. */
+/** Cible mensuelle d'un objectif ; hors du budget, zéro. */
 export function goalTarget(goalId: string, targets: Targets): number {
-  return targets.goals?.[goalId] ?? (goalId === 'dca' ? targets.dca : goalId === 'livret' ? targets.livretProvision : 0)
+  return targets.goals[goalId] ?? 0
 }
 
-/** Cible mensuelle d'une enveloppe ; Essentiel et Plaisir reprennent les cibles d'avant les enveloppes. */
+/** Cible mensuelle d'une enveloppe. */
 export function envelopeTarget(envelopeId: string, targets: Targets): number {
-  const legacy =
-    envelopeId === 'essential'
-      ? targets.envelopeGroceries
-      : envelopeId === 'pleasure'
-        ? targets.envelope - targets.envelopeGroceries
-        : 0
-  return targets.envelopes?.[envelopeId] ?? legacy
+  return targets.envelopes[envelopeId] ?? 0
 }
 
-/** Cible mensuelle d'un revenu prévu ; le salaire reprend la cible d'avant les revenus prévus. */
+/** Cible mensuelle d'un revenu prévu ; hors du budget, zéro. */
 export function incomeTarget(incomeId: string, targets: Targets): number {
-  return targets.incomes?.[incomeId] ?? (incomeId === 'salary' ? targets.salary : 0)
+  return targets.incomes[incomeId] ?? 0
+}
+
+const has = (record: Record<string, number>, id: string) => Object.hasOwn(record, id)
+
+/** Dépenses prévues d'un budget : celles qui y ont une cible, même nulle. */
+export function plannedIn(settings: Pick<Settings, 'planned'>, targets: Targets): PlannedExpense[] {
+  return settings.planned.filter((p) => has(targets.planned, p.id))
+}
+
+/** Revenus prévus d'un budget : ceux qui y ont une cible, même nulle. */
+export function incomesIn(settings: Pick<Settings, 'incomes'>, targets: Targets): ExpectedIncome[] {
+  return incomesOf(settings).filter((i) => has(targets.incomes, i.id))
+}
+
+/** Objectifs d'épargne d'un budget : ceux qui y ont une cible, même nulle. */
+export function goalsIn(settings: Pick<Settings, 'savingsGoals'>, targets: Targets): SavingsGoal[] {
+  return goalsOf(settings).filter((g) => has(targets.goals, g.id))
+}
+
+/** Liste des cibles d'une ligne du budget (dépense prévue, revenu prévu ou objectif). */
+export type LineKind = 'planned' | 'incomes' | 'goals'
+
+/** La ligne a une cible dans au moins un budget. */
+export function isInSomeBudget(settings: Pick<Settings, 'targetHistory'>, kind: LineKind, id: string): boolean {
+  return settings.targetHistory.some((h) => has(h.targets[kind], id))
+}
+
+/** Cibles sans une ligne : elle sort du budget. */
+export function withoutLine(targets: Targets, kind: LineKind, id: string): Targets {
+  const { [id]: _, ...rest } = targets[kind]
+  return { ...targets, [kind]: rest }
 }
 
 /** Réglages enregistrés d'un bloc ; les choix faits sur les opérations ont leur propre table. */
@@ -409,6 +437,9 @@ export const DEFAULT_SETTINGS: Settings = {
         envelopeGroceries: 0,
         dca: 0,
         livretProvision: 0,
+        incomes: { salary: 0 },
+        envelopes: {},
+        goals: { dca: 0, livret: 0 },
         planned: {},
       },
     },
@@ -420,7 +451,17 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 /** Cibles d'un mois sans budget : toutes à zéro. */
-export const EMPTY_TARGETS: Targets = { salary: 0, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, planned: {} }
+export const EMPTY_TARGETS: Targets = {
+  salary: 0,
+  envelope: 0,
+  envelopeGroceries: 0,
+  dca: 0,
+  livretProvision: 0,
+  incomes: {},
+  envelopes: {},
+  goals: {},
+  planned: {},
+}
 
 /**
  * Cibles en vigueur pour un mois : celles du budget daté au plus tard de ce mois ; avant le premier
@@ -516,9 +557,9 @@ export function cushionTarget(
   settings: Pick<Settings, 'planned' | 'savingsGoals' | 'envelopes' | 'incomes'>,
   targets: Targets,
 ): number {
-  const incomes = incomesOf(settings).reduce((s, i) => s + incomeTarget(i.id, targets), 0)
-  const planned = settings.planned.reduce((s, p) => s + monthlyShare(p, targets), 0)
-  const goals = goalsOf(settings).reduce((s, g) => s + goalTarget(g.id, targets), 0)
+  const incomes = incomesIn(settings, targets).reduce((s, i) => s + incomeTarget(i.id, targets), 0)
+  const planned = plannedIn(settings, targets).reduce((s, p) => s + monthlyShare(p, targets), 0)
+  const goals = goalsIn(settings, targets).reduce((s, g) => s + goalTarget(g.id, targets), 0)
   return incomes - planned - envelopesTarget(settings, targets) - goals
 }
 
@@ -734,9 +775,83 @@ export const SETTINGS_VERSION = 4
 /** Nature enregistrée : `salary` est l'ancienne nature du salaire, devenu un revenu comme un autre. */
 type SavedNature = CategoryNature | 'salary'
 
+/** Cibles enregistrées : d'avant les listes, elles n'en ont pas forcément. */
+type SavedTargets = Omit<Targets, 'incomes' | 'envelopes' | 'goals'> & Partial<Pick<Targets, 'incomes' | 'envelopes' | 'goals'>>
+
 /** Réglages tels qu'enregistrés, éventuellement dans un format plus ancien. */
-export type SavedSettings = Omit<StoredSettings, 'categories'> & {
+export type SavedSettings = Omit<StoredSettings, 'categories' | 'targetHistory'> & {
   categories: (Omit<Category, 'nature'> & { nature?: SavedNature })[]
+  targetHistory: { from: string; targets: SavedTargets }[]
+}
+
+/**
+ * Cibles enregistrées au format courant, chaque montant dans sa liste. Un budget sans liste de
+ * revenus prévus ou d'objectifs les comptait tous : il les reçoit tous. Les cibles d'avant les
+ * listes rejoignent la leur (salaire, Essentiel et Plaisir, investissement et épargne), puis
+ * passent à zéro. Renvoie l'objet reçu quand rien ne change.
+ */
+function explicitTargets(
+  saved: SavedTargets,
+  lines: { incomes: string[]; envelopes: string[]; goals: string[] },
+): Targets {
+  const legacy = {
+    incomes: { salary: saved.salary },
+    envelopes: { essential: saved.envelopeGroceries, pleasure: saved.envelope - saved.envelopeGroceries },
+    goals: { dca: saved.dca, livret: saved.livretProvision },
+  }
+  const explicit = (kind: keyof typeof legacy, all: boolean) => {
+    const own = saved[kind]
+    const kept = Object.entries(legacy[kind]).filter(
+      ([id, amount]) => amount !== 0 && lines[kind].includes(id) && !(own && has(own, id)),
+    )
+    if (own && kept.length === 0) return own
+    const base = own ?? (all ? Object.fromEntries(lines[kind].map((id) => [id, 0])) : {})
+    return { ...base, ...Object.fromEntries(kept) }
+  }
+  const incomes = explicit('incomes', true)
+  const envelopes = explicit('envelopes', false)
+  const goals = explicit('goals', true)
+  const legacyZero = Object.values(legacy).every((list) => Object.values(list).every((amount) => amount === 0))
+  if (incomes === saved.incomes && envelopes === saved.envelopes && goals === saved.goals && legacyZero) {
+    return saved as Targets
+  }
+  return { ...saved, salary: 0, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, incomes, envelopes, goals }
+}
+
+/**
+ * Historique des cibles au format courant (`explicitTargets`). Une ligne qu'aucun budget ne porte
+ * était comptée partout à zéro : elle rejoint chaque budget, à zéro.
+ */
+function explicitHistory(saved: SavedSettings): Settings['targetHistory'] {
+  const lines = {
+    incomes: incomesOf(saved).map((i) => i.id),
+    envelopes: envelopesOf(saved).map((e) => e.id),
+    goals: goalsOf(saved).map((g) => g.id),
+  }
+  const history = saved.targetHistory.map((h) => {
+    const targets = explicitTargets(h.targets, lines)
+    return targets === h.targets ? (h as Settings['targetHistory'][number]) : { ...h, targets }
+  })
+  const orphans = (kind: LineKind, ids: string[]) => ids.filter((id) => !history.some((h) => has(h.targets[kind], id)))
+  const missing = {
+    planned: orphans('planned', saved.planned.map((p) => p.id)),
+    incomes: orphans('incomes', lines.incomes),
+    goals: orphans('goals', lines.goals),
+  }
+  if (Object.values(missing).every((ids) => ids.length === 0)) {
+    const changed = history.some((h, i) => h !== saved.targetHistory[i])
+    return changed ? history : (saved.targetHistory as Settings['targetHistory'])
+  }
+  const zeros = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, 0]))
+  return history.map((h) => ({
+    ...h,
+    targets: {
+      ...h.targets,
+      planned: { ...zeros(missing.planned), ...h.targets.planned },
+      incomes: { ...zeros(missing.incomes), ...h.targets.incomes },
+      goals: { ...zeros(missing.goals), ...h.targets.goals },
+    },
+  }))
 }
 
 /** Nature des catégories enregistrées avant que les catégories en aient une. */
@@ -759,8 +874,8 @@ const LEGACY_ESSENTIAL = new Set(['daily', 'housing', 'transport', 'health', 'ki
  * d'avant les natures (l'ancienne nature « salaire » devient un revenu), enveloppe explicite
  * pour chaque catégorie de dépense (celle d'avant, sinon Essentiel ou Plaisir comme avant), et
  * plus aucun rattachement de catégorie à un poste prévu : seules les règles et les choix manuels
- * rattachent une opération à une dépense ou un revenu prévu.
- * Renvoie l'objet reçu quand rien ne change.
+ * rattachent une opération à une dépense ou un revenu prévu ; cibles au format courant
+ * (`explicitHistory`). Renvoie l'objet reçu quand rien ne change.
  */
 export function normalizeSettings(saved: SavedSettings): StoredSettings {
   const envelopes = envelopesOf(saved)
@@ -789,9 +904,16 @@ export function normalizeSettings(saved: SavedSettings): StoredSettings {
   const missing = missingRequiredCategories(categories)
   const rules = saved.rules.filter((rule) => !isRetiredRule(rule))
   const referenceIncome = referenceIncomeOf(saved)
+  const targetHistory = explicitHistory(saved)
   const explicit =
     saved.envelopes?.length && saved.incomes !== undefined && saved.referenceIncome === referenceIncome
-  if (!changed && missing.length === 0 && rules.length === saved.rules.length && explicit) {
+  if (
+    !changed &&
+    missing.length === 0 &&
+    rules.length === saved.rules.length &&
+    explicit &&
+    targetHistory === saved.targetHistory
+  ) {
     return saved as StoredSettings
   }
   return {
@@ -800,6 +922,7 @@ export function normalizeSettings(saved: SavedSettings): StoredSettings {
     rules,
     envelopes,
     incomes,
+    targetHistory,
     ...(referenceIncome !== undefined ? { referenceIncome } : {}),
   }
 }

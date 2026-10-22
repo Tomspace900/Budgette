@@ -108,7 +108,7 @@ export function buildChatContext(
   today: string,
 ): ChatContext {
   const { data, rows } = budgetData(transactions, month, settings, exceptionalIds, today)
-  return { system: `${ROLE}\n\n${CAPABILITIES}\n\n${data}\n\n${RULES}`, rows, catalog: catalogOf(settings) }
+  return { system: `${ROLE}\n\n${CAPABILITIES}\n\n${data}\n\n${RULES}`, rows, catalog: catalogOf(settings, month) }
 }
 
 /** Bloc <donnees> du copilote : fonctionnement du budget, état du mois et opérations numérotées des derniers mois. */
@@ -163,7 +163,7 @@ Dépenses par catégorie : ${totals || 'aucune'}
 ${inMonth.map(row).join('\n')}`
   })
 
-  const catalog = catalogOf(settings)
+  const catalog = catalogOf(settings, month)
   const rules = settings.rules.map((r) => {
     const amount = r.amount !== undefined ? ` (${euros(r.amount)})` : ''
     const line = plannedPoste(r.plannedId, settings)

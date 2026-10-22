@@ -6,7 +6,16 @@ import { type ChangeSet, NEW_LINE, type OperationChange, type RuleChange } from 
 import { indexByRef } from '@/domain/ai/refs'
 import { shownLabel } from '@/domain/labels'
 import { formatEur } from '@/domain/money'
-import { budgetStart, NOT_PLANNED, plannedPoste, resolveCategory, ruleCondition, type Settings } from '@/domain/settings'
+import {
+  budgetStart,
+  NOT_PLANNED,
+  plannedIn,
+  plannedPoste,
+  resolveCategory,
+  ruleCondition,
+  type Settings,
+  targetsFor,
+} from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
@@ -20,27 +29,31 @@ const FOLDED = 5
 const formatDay = (date: string) =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 
-/** Ligne visée par un changement : existante, ou créée par la proposition (désignée par son nom). */
-const lineOf = (id: string | undefined, settings: Settings) =>
-  id?.startsWith(NEW_LINE) ? settings.planned.find((p) => p.name === id.slice(NEW_LINE.length))?.id : id
+/** Dépense prévue du budget du mois de la demande, par son nom : une ligne créée l'y est. */
+const plannedNamed = (name: string, settings: Settings, month: string) =>
+  plannedIn(settings, targetsFor(settings, month)).find((p) => p.name === name)
 
-const sameRule = (a: RuleChange, settings: Settings) =>
+/** Ligne visée par un changement : existante, ou créée par la proposition (désignée par son nom). */
+const lineOf = (id: string | undefined, settings: Settings, month: string) =>
+  id?.startsWith(NEW_LINE) ? plannedNamed(id.slice(NEW_LINE.length), settings, month)?.id : id
+
+const sameRule = (a: RuleChange, settings: Settings, month: string) =>
   settings.rules.some(
     (r) =>
       r.contains === a.contains &&
       r.merchant === a.merchant &&
       r.amount === a.amount &&
       r.categoryId === a.categoryId &&
-      r.plannedId === lineOf(a.plannedId, settings),
+      r.plannedId === lineOf(a.plannedId, settings, month),
   )
 
 /** Le changement est déjà en place : rien à appliquer pour cette opération. */
-function applied(o: OperationChange, t: Transaction, settings: Settings, exceptionalIds: string[]): boolean {
+function applied(o: OperationChange, t: Transaction, settings: Settings, exceptionalIds: string[], month: string): boolean {
   const resolution = resolveCategory(t, settings)
   return (
     (o.categoryId === undefined || resolution.categoryId === o.categoryId) &&
     (o.plannedId === undefined ||
-      (o.plannedId === NOT_PLANNED ? !resolution.plannedId : resolution.plannedId === lineOf(o.plannedId, settings))) &&
+      (o.plannedId === NOT_PLANNED ? !resolution.plannedId : resolution.plannedId === lineOf(o.plannedId, settings, month))) &&
     (o.smoothing === undefined || (settings.smoothing[t.id] ?? null) === o.smoothing) &&
     (o.exceptional === undefined || exceptionalIds.includes(t.id) === o.exceptional) &&
     (o.label === undefined || (t.customLabel ?? null) === o.label) &&
@@ -63,9 +76,9 @@ export function Changes({ changes }: { changes: ChangeSet }) {
     return t ? [{ o, t }] : []
   })
   const done =
-    operations.every(({ o, t }) => applied(o, t, settings, exceptionalIds)) &&
-    changes.rules.every((r) => sameRule(r, settings)) &&
-    changes.lines.every((l) => settings.planned.some((p) => p.name === l.name))
+    operations.every(({ o, t }) => applied(o, t, settings, exceptionalIds, changes.month)) &&
+    changes.rules.every((r) => sameRule(r, settings, changes.month)) &&
+    changes.lines.every((l) => plannedNamed(l.name, settings, changes.month))
   const count = operations.length + changes.rules.length + changes.lines.length
   if (count === 0) return <p className="text-xs text-muted-foreground">Modifications introuvables.</p>
 
@@ -102,16 +115,16 @@ export function Changes({ changes }: { changes: ChangeSet }) {
     // Les lignes d'abord : changements et règles peuvent les viser par leur nom.
     const lineIds = new Map<string, string>()
     for (const line of changes.lines) {
-      if (state().planned.some((p) => p.name === line.name)) continue
+      if (plannedNamed(line.name, state(), changes.month)) continue
       const id = state().addPlanned(line.name)
       if (line.yearly) state().setPlannedPeriod(id, 'yearly')
-      // Sa cible va au budget du mois affiché pendant la demande, sur toute sa période.
+      // Elle rejoint le budget du mois affiché pendant la demande, et lui seul.
       state().setTargets(budgetStart(state(), changes.month), (t) => ({ ...t, planned: { ...t.planned, [id]: line.amount } }))
       lineIds.set(line.name, id)
     }
-    const line = (id: string | undefined) => (id?.startsWith(NEW_LINE) ? (lineIds.get(id.slice(NEW_LINE.length)) ?? lineOf(id, state())) : id)
+    const line = (id: string | undefined) => (id?.startsWith(NEW_LINE) ? (lineIds.get(id.slice(NEW_LINE.length)) ?? lineOf(id, state(), changes.month)) : id)
     for (const rule of changes.rules) {
-      if (sameRule(rule, state())) continue
+      if (sameRule(rule, state(), changes.month)) continue
       const { plannedId: target, ...condition } = rule
       const plannedId = line(target)
       state().addRule({ ...condition, ...(plannedId ? { plannedId } : {}) })
