@@ -15,6 +15,8 @@ interface SwipeTabsProps<T extends string> {
    * en vue. Sinon les onglets se partagent la largeur.
    */
   scrollable?: boolean
+  /** Bouton à droite de la rangée, hors du défilement : toujours en vue. */
+  end?: ReactNode
   /** Espacement entre la rangée et le contenu. */
   className?: string
   /** Le contenu de l'onglet actif : c'est lui qui glisse, la rangée d'onglets reste en place. */
@@ -22,7 +24,7 @@ interface SwipeTabsProps<T extends string> {
 }
 
 /**
- * Onglets dans un écran (Réglages, mois de l'Aperçu). Une pastille glisse d'un onglet à l'autre ;
+ * Onglets dans un écran (Réglages, mois de l'Aperçu, budgets). Une pastille glisse d'un onglet à l'autre ;
  * sur téléphone, un balayage sur le contenu change d'onglet, la pastille suivant le doigt. Au
  * premier ou au dernier onglet, le geste revient aux onglets de l'application.
  */
@@ -32,6 +34,7 @@ export function SwipeTabs<T extends string>({
   value,
   onChange,
   scrollable = false,
+  end,
   className = 'space-y-4',
   children,
 }: SwipeTabsProps<T>) {
@@ -116,36 +119,39 @@ export function SwipeTabs<T extends string>({
 
   return (
     <div ref={root} className={className}>
-      <div
-        ref={list}
-        role="tablist"
-        aria-label={label}
-        className={cn(
-          'relative flex gap-1 rounded-xl border bg-card p-1',
-          scrollable && 'overflow-x-auto [scrollbar-width:none]',
-        )}
-      >
-        <span
-          ref={pill}
-          aria-hidden
-          className="swipe-pill pointer-events-none absolute top-1 left-0 h-8 rounded-lg bg-secondary transition-[transform,width] duration-300 ease-[cubic-bezier(0.32,1.2,0.52,1)] motion-reduce:transition-none"
-        />
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={t.id === value}
-            onClick={() => onChange(t.id)}
-            className={cn(
-              'relative h-8 rounded-lg px-2 text-[13px] whitespace-nowrap transition-colors duration-300 active:scale-[0.98] sm:text-sm',
-              scrollable ? 'flex-none px-3' : 'flex-auto sm:flex-1',
-              t.id === value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex items-center gap-2">
+        <div
+          ref={list}
+          role="tablist"
+          aria-label={label}
+          className={cn(
+            'relative flex min-w-0 flex-1 gap-1 rounded-xl border bg-card p-1',
+            scrollable && 'overflow-x-auto [scrollbar-width:none]',
+          )}
+        >
+          <span
+            ref={pill}
+            aria-hidden
+            className="swipe-pill pointer-events-none absolute top-1 left-0 h-8 rounded-lg bg-secondary transition-[transform,width] duration-300 ease-[cubic-bezier(0.32,1.2,0.52,1)] motion-reduce:transition-none"
+          />
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.id === value}
+              onClick={() => onChange(t.id)}
+              className={cn(
+                'relative h-8 rounded-lg px-2 text-[13px] whitespace-nowrap transition-colors duration-300 active:scale-[0.98] sm:text-sm',
+                scrollable ? 'flex-none px-3' : 'flex-auto sm:flex-1',
+                t.id === value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {end}
       </div>
       <div ref={panel}>{children}</div>
     </div>

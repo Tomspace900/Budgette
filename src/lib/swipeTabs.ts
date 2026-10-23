@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom'
  * Pendant le geste, `--swipe` (de -1 à 1, positif vers la droite) est posé sur `root` pour que
  * la barre d'onglets suive aussi, et `data-swiping` y coupe ses transitions.
  *
- * Des onglets imbriqués (ceux des Réglages) gardent le geste quand ils ont un voisin dans ce
+ * Des onglets imbriqués (ceux des Réglages, et les budgets dans les Réglages) gardent le geste quand ils ont un voisin dans ce
  * sens ; à leur premier ou dernier onglet, ils le laissent aux onglets principaux.
  */
 
@@ -158,16 +158,18 @@ export function useSwipeTabs(options: Options): void {
           gesture = null
           return
         }
-        // Les onglets imbriqués, servis en premier, prennent le geste s'ils ont où aller.
+        // Les onglets imbriqués, servis en premier (les plus profonds d'abord), prennent le geste
+        // s'ils ont où aller.
+        if (claimed.has(e)) {
+          gesture = null
+          return
+        }
         if (latest.current.nested) {
           if (!latest.current.canGo(dx > 0 ? -1 : 1)) {
             gesture = null
             return
           }
           claimed.add(e)
-        } else if (claimed.has(e)) {
-          gesture = null
-          return
         }
         area.setPointerCapture(e.pointerId)
         const r = root()
