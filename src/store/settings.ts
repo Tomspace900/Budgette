@@ -7,7 +7,6 @@ import {
   envelopesOf,
   goalsOf,
   incomesOf,
-  isInSomeBudget,
   type LineKind,
   referenceIncomeOf,
   type SavingsGoal,
@@ -87,16 +86,20 @@ interface SettingsState extends Settings {
   /** Fait commencer en `to` le budget qui commençait en `from`. */
   moveBudget: (from: string, to: string) => void
   /**
-   * Supprime le budget qui commence en `from` : ses mois reviennent au budget d'avant. Une ligne
-   * qu'il était seul à porter est supprimée (`removeLine`).
+   * Supprime le budget qui commence en `from` : ses mois reviennent au budget d'avant. Ses lignes
+   * restent, même si plus aucun budget ne les porte.
    */
   removeBudget: (from: string) => void
   /**
    * Retire une dépense prévue, un revenu prévu ou un objectif du budget qui commence en `from`.
-   * Une ligne qu'aucun budget ne porte plus est supprimée, avec ce qui la vise : ses règles en sont
-   * détachées, ses rattachements manuels effacés.
+   * La ligne reste, prête à être reprise dans un budget, même si plus aucun ne la porte.
    */
   removeLine: (kind: LineKind, id: string, from: string) => void
+  /**
+   * Supprime une ligne de tous les budgets, avec ce qui la vise : ses règles en sont détachées,
+   * ses rattachements manuels effacés.
+   */
+  deleteLine: (kind: LineKind, id: string) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -113,20 +116,6 @@ const detached = (state: Pick<Settings, 'rules' | 'plannedLinks'>, id: string) =
   }),
   plannedLinks: without(state.plannedLinks, id),
 })
-/** Dépenses prévues, revenus prévus et objectifs, chacun avec sa liste de cibles. */
-const lineIds = (state: Settings): [LineKind, string][] => [
-  ...state.planned.map((p) => ['planned', p.id] as [LineKind, string]),
-  ...incomesOf(state).map((i) => ['incomes', i.id] as [LineKind, string]),
-  ...goalsOf(state).map((g) => ['goals', g.id] as [LineKind, string]),
-]
-/** Supprime une ligne qu'aucun budget ne porte plus. */
-function removeIfUnused(kind: LineKind, id: string): void {
-  const state = useSettings.getState()
-  if (isInSomeBudget(state, kind, id)) return
-  if (kind === 'planned') state.removePlanned(id)
-  else if (kind === 'incomes') state.removeIncome(id)
-  else state.removeGoal(id)
-}
 const withChoice = (choices: Record<string, string>, txId: string, id: string | null) => {
   const { [txId]: _, ...rest } = choices
   return id === null ? rest : { ...rest, [txId]: id }
@@ -301,16 +290,19 @@ export const useSettings = create<SettingsState>()((set, get) => ({
       addBudget: (from, copy) =>
         set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from, copy) })),
       moveBudget: (from, to) => set(({ targetHistory }) => ({ targetHistory: withMovedBudget(targetHistory, from, to) })),
-      removeBudget: (from) => {
-        const lines = lineIds(get())
-        set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) }))
-        for (const [kind, id] of lines) removeIfUnused(kind, id)
-      },
-      removeLine: (kind, id, from) => {
+      removeBudget: (from) => set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) })),
+      removeLine: (kind, id, from) =>
         set(({ targetHistory }) => ({
           targetHistory: targetHistory.map((h) => (h.from === from ? { ...h, targets: withoutLine(h.targets, kind, id) } : h)),
+        })),
+      deleteLine: (kind, id) => {
+        set(({ targetHistory }) => ({
+          targetHistory: targetHistory.map((h) => ({ ...h, targets: withoutLine(h.targets, kind, id) })),
         }))
-        removeIfUnused(kind, id)
+        const state = get()
+        if (kind === 'planned') state.removePlanned(id)
+        else if (kind === 'incomes') state.removeIncome(id)
+        else state.removeGoal(id)
       },
 
 }))

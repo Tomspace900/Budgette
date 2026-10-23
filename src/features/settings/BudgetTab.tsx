@@ -1,8 +1,9 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { EyeOff, Plus, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
+import { Picker } from '@/components/Picker'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { Button } from '@/components/ui/button'
 import { formatPeriod } from '@/domain/budgetMonth'
@@ -18,10 +19,12 @@ import {
   envelopeTarget,
   type ExpectedIncome,
   goalsIn,
+  goalsOf,
   goalTarget,
   incomesIn,
+  incomesOf,
   incomeTarget,
-  isInSomeBudget,
+  lastTarget,
   type LineKind,
   monthlyShare,
   natureOf,
@@ -29,6 +32,7 @@ import {
   plannedIn,
   referenceIncomeOf,
   type SavingsGoal,
+  type Settings,
   type Targets,
   targetsFor,
   periodAt,
@@ -46,6 +50,11 @@ type Edit =
   | { kind: 'planned'; item: PlannedExpense | null }
   | { kind: 'envelope'; item: Envelope | null }
   | { kind: 'goal'; item: SavingsGoal | null }
+
+/** Liste des cibles de chaque sorte de ligne. */
+const LINE_KIND = { income: 'incomes', planned: 'planned', goal: 'goals' } as const
+/** Valeur « nouvelle ligne » de la liste des lignes à reprendre. */
+const NEW = 'new'
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
 /** Quelques noms, puis le nombre des autres. */
@@ -101,6 +110,17 @@ export function BudgetTab() {
   const categoriesOf = (keep: (id: string) => boolean) =>
     settings.categories.filter((c) => keep(c.id)).map((c) => c.name)
   const isExpense = (id: string) => natureOf(id, settings) === 'expense'
+
+  // Volet d'une ligne absente du budget affiché : une nouvelle, ou une existante reprise.
+  const adding = !!edit && edit.kind !== 'envelope' && (!edit.item || !Object.hasOwn(targets[LINE_KIND[edit.kind]], edit.item.id))
+  const outside =
+    !edit || edit.kind === 'envelope'
+      ? []
+      : {
+          income: incomesOf(settings).filter((i) => !incomes.includes(i)),
+          planned: settings.planned.filter((p) => !plannedList.includes(p)),
+          goal: goalsOf(settings).filter((g) => !goals.includes(g)),
+        }[edit.kind]
 
   return (
     <>
@@ -249,9 +269,23 @@ export function BudgetTab() {
       <Panel
         open={open}
         onClose={() => setOpen(false)}
-        title={panelTitle(edit)}
+        title={panelTitle(edit, adding)}
         initialFocus={edit?.item ? amountRef : undefined}
       >
+        {adding && outside.length > 0 && (
+          <div className="px-4 pt-4">
+            <Picker
+              label="Ligne à ajouter"
+              value={edit?.item?.id ?? NEW}
+              onChange={(id) => edit && setEdit({ ...edit, item: outside.find((l) => l.id === id) ?? null } as Edit)}
+              options={[
+                { value: NEW, label: panelTitle(edit, true) },
+                ...outside.map((l) => ({ value: l.id, label: l.name })),
+              ]}
+              className="w-full"
+            />
+          </div>
+        )}
         {edit?.kind === 'income' && (
           <IncomeForm
             key={edit.item?.id ?? 'new'}
@@ -293,9 +327,10 @@ export function BudgetTab() {
   )
 }
 
-function panelTitle(edit: Edit | null): string {
+/** Titre du volet : le nom de la ligne, ou « Nouvelle … » pour en ajouter une au budget. */
+function panelTitle(edit: Edit | null, adding: boolean): string {
   if (!edit) return ''
-  if (edit.item) return edit.item.name
+  if (edit.item && !adding) return edit.item.name
   return {
     income: 'Nouveau revenu prévu',
     planned: 'Nouvelle dépense prévue',
@@ -372,13 +407,24 @@ function FormActions({
   editing,
   valid,
   onRemove,
-  removeLabel = 'Supprimer',
+  children,
 }: {
   editing: boolean
   valid: boolean
   onRemove?: () => void
-  removeLabel?: string
+  /** Actions de retrait, sous le bouton d'enregistrement, à la place de « Supprimer ». */
+  children?: React.ReactNode
 }) {
+  if (children) {
+    return (
+      <div className="space-y-2 pt-2">
+        <Button type="submit" className="w-full" disabled={!valid}>
+          {editing ? 'Enregistrer' : 'Ajouter'}
+        </Button>
+        <div className="flex flex-wrap justify-between gap-1">{children}</div>
+      </div>
+    )
+  }
   return (
     <div className="flex flex-wrap items-center gap-2 pt-2">
       <Button type="submit" disabled={!valid}>
@@ -386,7 +432,7 @@ function FormActions({
       </Button>
       {onRemove && (
         <Button type="button" variant="ghost" className="ml-auto text-loss" onClick={onRemove}>
-          <Trash2 /> {removeLabel}
+          <Trash2 /> Supprimer
         </Button>
       )}
     </div>
@@ -394,8 +440,8 @@ function FormActions({
 }
 
 /**
- * Retrait d'une ligne du budget affiché : elle quitte ce budget seulement si un autre la porte
- * encore, sinon elle est supprimée avec ce qui la vise (`removeLine`).
+ * Une ligne du budget affiché se retire de ce budget seulement : elle reste, prête à être reprise.
+ * « Supprimer partout » l'enlève de tous les budgets, avec ce qui la vise (`deleteLine`).
  */
 function LineActions({
   kind,
@@ -406,6 +452,7 @@ function LineActions({
   onDone,
 }: {
   kind: LineKind
+  /** `null` pour une ligne pas encore dans ce budget. */
   line: { id: string; name: string } | null
   feminine?: boolean
   month: string
@@ -414,22 +461,48 @@ function LineActions({
 }) {
   const settings = useSettings()
   if (!line) return <FormActions editing={false} valid={valid} />
-  // Le budget d'où viennent les cibles affichées : sans budget, celui d'avant, à zéro.
+  // Le budget d'où viennent les cibles affichées.
   const from = settings.targetHistory.findLast((h) => h.from <= month)?.from ?? month
-  const others = { targetHistory: settings.targetHistory.filter((h) => h.from !== from) }
-  const elsewhere = isInSomeBudget(others, kind, line.id)
-  const done = `${elsewhere ? 'retiré' : 'supprimé'}${feminine ? 'e' : ''}${elsewhere ? ' de ce budget' : ''}`
+  const e = feminine ? 'e' : ''
   return (
-    <FormActions
-      editing
-      valid={valid}
-      removeLabel={elsewhere ? 'Retirer de ce budget' : 'Supprimer'}
-      onRemove={() => {
-        removeWithUndo(`« ${line.name} » ${done}`, () => settings.removeLine(kind, line.id, from))
-        onDone()
-      }}
-    />
+    <FormActions editing valid={valid}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="text-muted-foreground"
+        onClick={() => {
+          removeWithUndo(`« ${line.name} » retiré${e} de ce budget`, () => settings.removeLine(kind, line.id, from))
+          onDone()
+        }}
+      >
+        <EyeOff /> Retirer de ce budget
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="text-loss"
+        onClick={() => {
+          removeWithUndo(`« ${line.name} » supprimé${e} partout`, () => settings.deleteLine(kind, line.id))
+          onDone()
+        }}
+      >
+        <Trash2 /> Supprimer partout
+      </Button>
+    </FormActions>
   )
+}
+
+/**
+ * Une ligne dans le volet : déjà dans le budget du mois, à son montant ; reprise d'un autre budget,
+ * au montant du plus récent qui la porte ; nouvelle, à zéro.
+ */
+function lineState(settings: Settings, kind: LineKind, id: string | undefined, month: string) {
+  const targets = targetsFor(settings, month)[kind]
+  const inBudget = id !== undefined && Object.hasOwn(targets, id)
+  const stored = id === undefined ? 0 : inBudget ? targets[id] : lastTarget(settings, kind, id)
+  return { inBudget, stored }
 }
 
 function NameField({ value, onChange, label, placeholder }: { value: string; onChange: (v: string) => void; label: string; placeholder: string }) {
@@ -480,7 +553,7 @@ function IncomeForm({
   onDone: () => void
 }) {
   const settings = useSettings()
-  const stored = income ? incomeTarget(income.id, targetsFor(settings, month)) : 0
+  const { inBudget, stored } = lineState(settings, 'incomes', income?.id, month)
   const [name, setName] = useState(income?.name ?? '')
   const [amount, setAmount] = useState(stored)
   const [reference, setReference] = useState(!!income && referenceIncomeOf(settings) === income.id)
@@ -490,8 +563,8 @@ function IncomeForm({
     const state = useSettings.getState()
     const id = income?.id ?? state.addIncome(name.trim())
     if (income) state.renameIncome(id, name.trim())
-    // Une ligne créée rejoint le budget affiché, et lui seul, même à zéro.
-    if (!income || amount !== stored) state.setTargets(month, (t) => ({ ...t, incomes: { ...t.incomes, [id]: amount } }))
+    // Une ligne créée ou reprise rejoint le budget affiché, et lui seul, même à zéro.
+    if (!inBudget || amount !== stored) state.setTargets(month, (t) => ({ ...t, incomes: { ...t.incomes, [id]: amount } }))
     if (reference) state.setReferenceIncome(id)
     onDone()
   }
@@ -527,7 +600,7 @@ function IncomeForm({
           ))}
         </div>
       </Field>
-      <LineActions kind="incomes" line={income} month={month} valid={valid} onDone={onDone} />
+      <LineActions kind="incomes" line={inBudget ? income : null} month={month} valid={valid} onDone={onDone} />
     </form>
   )
 }
@@ -597,10 +670,10 @@ function PlannedForm({
   onDone: () => void
 }) {
   const settings = useSettings()
-  const targets = targetsFor(settings, month)
+  const { inBudget, stored } = lineState(settings, 'planned', planned?.id, month)
   const [name, setName] = useState(planned?.name ?? '')
   const [period, setPeriod] = useState(planned?.period ?? 'monthly')
-  const [amount, setAmount] = useState(planned ? (targets.planned[planned.id] ?? 0) : 0)
+  const [amount, setAmount] = useState(stored)
   const yearly = period === 'yearly'
   // Changer de périodicité convertit le montant (×12 ou ÷12), comme les cibles à l'enregistrement.
   const choosePeriod = (next: 'monthly' | 'yearly') => {
@@ -615,8 +688,8 @@ function PlannedForm({
     const id = planned?.id ?? state.addPlanned(name.trim())
     if (planned) state.updatePlanned(id, { name: name.trim() })
     state.setPlannedPeriod(id, period)
-    const stored = targetsFor(useSettings.getState(), month).planned[id] ?? 0
-    if (!planned || amount !== stored) state.setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: amount } }))
+    const current = targetsFor(useSettings.getState(), month).planned[id] ?? 0
+    if (!inBudget || amount !== current) state.setTargets(month, (t) => ({ ...t, planned: { ...t.planned, [id]: amount } }))
     onDone()
   }
   return (
@@ -649,7 +722,7 @@ function PlannedForm({
         </div>
       </Field>
       <AmountField value={amount} onChange={setAmount} yearly={yearly} inputRef={amountRef} />
-      <LineActions kind="planned" line={planned} feminine month={month} valid={valid} onDone={onDone} />
+      <LineActions kind="planned" line={inBudget ? planned : null} feminine month={month} valid={valid} onDone={onDone} />
     </form>
   )
 }
@@ -667,7 +740,7 @@ function GoalForm({
   onDone: () => void
 }) {
   const settings = useSettings()
-  const stored = goal ? goalTarget(goal.id, targetsFor(settings, month)) : 0
+  const { inBudget, stored } = lineState(settings, 'goals', goal?.id, month)
   const [name, setName] = useState(goal?.name ?? '')
   const [type, setType] = useState<SavingsGoal['type']>(goal?.type ?? 'savings')
   const [amount, setAmount] = useState(stored)
@@ -676,7 +749,7 @@ function GoalForm({
     if (!valid) return
     if (goal) settings.updateGoal(goal.id, { name: name.trim() })
     const id = goal?.id ?? settings.addGoal(name.trim(), type)
-    if (!goal || amount !== stored) {
+    if (!inBudget || amount !== stored) {
       useSettings.getState().setTargets(month, (t) => ({ ...t, goals: { ...t.goals, [id]: amount } }))
     }
     onDone()
@@ -715,7 +788,7 @@ function GoalForm({
         </>
       )}
       <AmountField value={amount} onChange={setAmount} inputRef={amountRef} />
-      <LineActions kind="goals" line={goal} month={month} valid={valid} onDone={onDone} />
+      <LineActions kind="goals" line={inBudget ? goal : null} month={month} valid={valid} onDone={onDone} />
     </form>
   )
 }
