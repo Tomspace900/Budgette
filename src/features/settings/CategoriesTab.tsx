@@ -17,11 +17,15 @@ import {
   CATEGORY_GROUPS,
   type Category,
   type CategoryNature,
+  budgetStart,
+  envelopeAt,
   envelopeOf,
-  envelopesOf,
+  envelopesIn,
   isRequiredCategory,
   natureOf,
+  targetsFor,
 } from '@/domain/settings'
+import { todayIso } from '@/domain/pace'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { AddRow, Field, ListRow, PosteIcon, Section } from './parts'
@@ -35,12 +39,13 @@ export function CategoriesTab() {
     setEdit({ category, nature })
     setOpen(true)
   }
-  const envelopeName = (id: string) => envelopesOf(settings).find((e) => e.id === id)?.name
+  // L'enveloppe d'une catégorie est celle du budget en cours.
+  const current = todayIso().slice(0, 7)
   const row = (c: Category) => {
     const count = rules.filter((r) => r.categoryId === c.id).length
     // Une dépense dit son enveloppe ; le reste passe par les règles.
     const nature = natureOf(c.id, settings)
-    const envelope = nature === 'expense' ? envelopeName(envelopeOf(c.id, settings)) : undefined
+    const envelope = nature === 'expense' ? envelopeAt(c.id, settings, current)?.name : undefined
     const place = envelope ? ` · ${envelope}` : ''
     return (
       <ListRow
@@ -87,8 +92,12 @@ function CategoryForm({ category, nature: start, onDone }: { category: Category 
   const [icon, setIcon] = useState<IconName>(initial.icon)
   const current = category ? natureOf(category.id, settings) : start
   const [nature, setNature] = useState<ChosenNature>(chosen(current))
-  // Une catégorie créée rejoint l'enveloppe de « Divers » tant qu'on n'en choisit pas une autre.
-  const [envelope, setEnvelope] = useState(envelopeOf(category?.id ?? '', settings))
+  // Enveloppe dans le budget en cours ; une catégorie créée rejoint celle de « Divers » tant qu'on
+  // n'en choisit pas une autre.
+  const month = todayIso().slice(0, 7)
+  const targets = targetsFor(settings, month)
+  const shownEnvelope = envelopeOf(category?.id ?? '', settings, targets)
+  const [envelope, setEnvelope] = useState(shownEnvelope)
   // Les catégories que le code désigne (Divers, Autres revenus, Virement interne) gardent leur nature.
   const fixedNature = !!category && isRequiredCategory(category.id)
   const valid = name.trim() !== ''
@@ -102,9 +111,11 @@ function CategoryForm({ category, nature: start, onDone }: { category: Category 
       color,
       icon,
       ...(fixedNature ? {} : { nature }),
-      part: isExpense ? envelope : undefined,
       plannedId: undefined,
     })
+    if (isExpense && envelope !== undefined && envelope !== shownEnvelope) {
+      useSettings.getState().setTargets(budgetStart(settings, month), (t) => ({ ...t, parts: { ...t.parts, [id]: envelope } }))
+    }
     onDone()
   }
   const Preview = ICON_COMPONENTS[icon]
@@ -146,14 +157,14 @@ function CategoryForm({ category, nature: start, onDone }: { category: Category 
           </div>
         </Field>
       )}
-      {isExpense && (
+      {isExpense && envelope !== undefined && (
         <Field label="Enveloppe">
           <Picker
             label="Enveloppe de la catégorie"
             value={envelope}
             onChange={setEnvelope}
             className="h-10 w-full"
-            options={envelopesOf(settings).map((e) => ({ value: e.id, label: e.name, icon: <PosteIcon kind="envelope" /> }))}
+            options={envelopesIn(settings, targets).map((e) => ({ value: e.id, label: e.name, icon: <PosteIcon kind="envelope" /> }))}
           />
         </Field>
       )}

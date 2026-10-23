@@ -3,7 +3,6 @@ import type { Account } from '@/domain/accounts'
 import {
   type Category,
   DEFAULT_SETTINGS,
-  envelopeOf,
   envelopesOf,
   goalsOf,
   incomesOf,
@@ -23,6 +22,7 @@ import {
   withMovedBudget,
   withNewBudget,
   withoutBudget,
+  withoutEnvelope,
   withoutLine,
 } from '@/domain/settings'
 import { mutate, reportSyncError } from '@/lib/convex'
@@ -44,13 +44,16 @@ interface SettingsState extends Settings {
   removeRule: (id: string) => void
   /** Renvoie l'identifiant de la catégorie créée. */
   addCategory: (name: string) => string
-  updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'nature' | 'part' | 'plannedId'>>) => void
+  updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'nature' | 'plannedId'>>) => void
   removeCategory: (id: string) => void
   /** Renvoie l'identifiant de l'enveloppe créée. */
   addEnvelope: (name: string) => string
   renameEnvelope: (id: string, name: string) => void
-  /** Ses catégories rejoignent la première autre enveloppe ; la dernière enveloppe reste. */
-  removeEnvelope: (id: string) => void
+  /**
+   * Retire une enveloppe du budget qui commence en `from` ; ses catégories y vont dans `to`.
+   * L'enveloppe reste, prête à être reprise dans un budget.
+   */
+  removeEnvelope: (id: string, from: string, to: string) => void
   /** Renvoie l'identifiant du revenu prévu créé. */
   addIncome: (name: string) => string
   renameIncome: (id: string, name: string) => void
@@ -131,12 +134,12 @@ export const useSettings = create<SettingsState>()((set) => ({
       addCategory: (name) => {
         const id = uid()
         // « Divers », catégorie de repli, reste en fin de liste ; une catégorie créée rejoint son
-        // enveloppe tant qu'on ne lui en choisit pas une autre.
+        // enveloppe dans chaque budget tant qu'on ne lui en choisit pas une autre (`envelopeOf`).
         set((state) => ({
           categories: state.categories.toSpliced(
             state.categories.findIndex((c) => c.id === FALLBACK),
             0,
-            { id, name, part: envelopeOf(FALLBACK, state) },
+            { id, name },
           ),
         }))
         return id
@@ -148,13 +151,17 @@ export const useSettings = create<SettingsState>()((set) => ({
       removeCategory: (id) => {
         if (isRequiredCategory(id)) return
         mutate(api.annotations.clearChoices, { field: 'category', id }).catch(reportSyncError)
-        set(({ categories, rules, assignments }) => ({
+        set(({ categories, rules, assignments, targetHistory }) => ({
           categories: categories.filter((c) => c.id !== id),
           // Une règle qui rattache aussi à une dépense prévue garde ce rôle, en « Divers ».
           rules: rules.flatMap((r) =>
             r.categoryId !== id ? [r] : r.plannedId ? [{ ...r, categoryId: FALLBACK }] : [],
           ),
           assignments: without(assignments, id),
+          targetHistory: targetHistory.map((h) => {
+            const { [id]: _, ...parts } = h.targets.parts
+            return { ...h, targets: { ...h.targets, parts } }
+          }),
         }))
       },
 
@@ -165,15 +172,10 @@ export const useSettings = create<SettingsState>()((set) => ({
       },
       renameEnvelope: (id, name) =>
         set((state) => ({ envelopes: envelopesOf(state).map((e) => (e.id === id ? { ...e, name } : e)) })),
-      removeEnvelope: (id) =>
-        set((state) => {
-          const envelopes = envelopesOf(state).filter((e) => e.id !== id)
-          if (envelopes.length === 0) return {}
-          return {
-            envelopes,
-            categories: state.categories.map((c) => (c.part === id ? { ...c, part: envelopes[0].id } : c)),
-          }
-        }),
+      removeEnvelope: (id, from, to) =>
+        set(({ targetHistory }) => ({
+          targetHistory: targetHistory.map((h) => (h.from === from ? { ...h, targets: withoutEnvelope(h.targets, id, to) } : h)),
+        })),
       addIncome: (name) => {
         const id = uid()
         set((state) => ({ incomes: [...incomesOf(state), { id, name }] }))

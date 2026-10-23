@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mutation = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 
-import { DEFAULT_SETTINGS, lastTarget, targetsFor } from '@/domain/settings'
+import { DEFAULT_SETTINGS, envelopeOf, lastTarget, targetsFor } from '@/domain/settings'
 import { ensureAccountRules, receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
 
 const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
@@ -224,24 +224,26 @@ describe('lignes de chaque budget', () => {
 })
 
 describe('enveloppes et revenus prévus', () => {
-  it('une enveloppe supprimée confie ses catégories à la première restante ; la dernière reste', async () => {
+  it('une enveloppe retirée d’un budget y confie ses catégories à une autre ; elle reste pour les autres budgets', async () => {
     receiveRemoteSettings(defaults)
-    const { addEnvelope, updateCategory, removeEnvelope } = useSettings.getState()
-    const car = addEnvelope('Voiture')
-    updateCategory('transport', { part: car })
-    removeEnvelope(car)
-    expect(useSettings.getState().categories.find((c) => c.id === 'transport')?.part).toBe('essential')
-    removeEnvelope('essential')
-    removeEnvelope('pleasure')
-    expect(useSettings.getState().envelopes).toEqual([{ id: 'pleasure', name: 'Plaisir' }])
-    expect(useSettings.getState().categories.filter((c) => c.part === 'essential')).toEqual([])
+    const state = useSettings.getState()
+    const car = state.addEnvelope('Voiture')
+    state.setTargets('2026-01', (t) => ({ ...t, salary: 0, incomes: { salary: 250000 }, envelopes: { ...t.envelopes, [car]: 8000 }, parts: { ...t.parts, transport: car } }))
+    useSettings.getState().addBudget('2026-06')
+    useSettings.getState().removeEnvelope(car, '2026-06', 'pleasure')
+    const after = useSettings.getState()
+    expect(targetsFor(after, '2026-06').envelopes).not.toHaveProperty(car)
+    expect(targetsFor(after, '2026-06').parts.transport).toBe('pleasure')
+    expect(targetsFor(after, '2026-01').parts.transport).toBe(car)
+    expect(after.envelopes?.some((e) => e.id === car)).toBe(true)
     await vi.runAllTimersAsync()
   })
 
   it('une catégorie créée rejoint l’enveloppe de Divers', async () => {
     receiveRemoteSettings(defaults)
     const id = useSettings.getState().addCategory('Sport')
-    expect(useSettings.getState().categories.find((c) => c.id === id)?.part).toBe('pleasure')
+    const after = useSettings.getState()
+    expect(envelopeOf(id, after, targetsFor(after, '2026-01'))).toBe('pleasure')
     await vi.runAllTimersAsync()
   })
 

@@ -14,6 +14,7 @@ import {
   cushionTarget,
   type Envelope,
   envelopeOf,
+  envelopesIn,
   envelopesOf,
   envelopesTarget,
   envelopeTarget,
@@ -51,8 +52,6 @@ type Edit =
   | { kind: 'envelope'; item: Envelope | null }
   | { kind: 'goal'; item: SavingsGoal | null }
 
-/** Liste des cibles de chaque sorte de ligne. */
-const LINE_KIND = { income: 'incomes', planned: 'planned', goal: 'goals' } as const
 /** Valeur « nouvelle ligne » de la liste des lignes à reprendre. */
 const NEW = 'new'
 
@@ -89,15 +88,19 @@ export function BudgetTab() {
   const [open, setOpen] = useState(false)
   // Un poste existant s'ouvre sur son montant ; un nouveau, sur son nom.
   const amountRef = useRef<HTMLInputElement>(null)
+  // Volet d'une ligne absente du budget affiché : une nouvelle, ou une existante reprise. Fixé à
+  // l'ouverture : une ligne retirée ne change pas le volet pendant qu'il se ferme.
+  const [adding, setAdding] = useState(false)
   const openEdit = (value: Edit) => {
     setEdit(value)
+    setAdding(!value.item)
     setOpen(true)
   }
 
-  // Les lignes du budget affiché seulement ; les enveloppes valent pour tous les budgets.
+  // Les lignes et les enveloppes du budget affiché seulement.
   const incomes = incomesIn(settings, targets)
   const plannedList = plannedIn(settings, targets)
-  const envelopes = envelopesOf(settings)
+  const envelopes = envelopesIn(settings, targets)
   const goals = goalsIn(settings, targets)
   const reference = referenceIncomeOf(settings)
   const incomeTotal = incomes.reduce((s, i) => s + incomeTarget(i.id, targets), 0)
@@ -111,16 +114,14 @@ export function BudgetTab() {
     settings.categories.filter((c) => keep(c.id)).map((c) => c.name)
   const isExpense = (id: string) => natureOf(id, settings) === 'expense'
 
-  // Volet d'une ligne absente du budget affiché : une nouvelle, ou une existante reprise.
-  const adding = !!edit && edit.kind !== 'envelope' && (!edit.item || !Object.hasOwn(targets[LINE_KIND[edit.kind]], edit.item.id))
-  const outside =
-    !edit || edit.kind === 'envelope'
-      ? []
-      : {
-          income: incomesOf(settings).filter((i) => !incomes.includes(i)),
-          planned: settings.planned.filter((p) => !plannedList.includes(p)),
-          goal: goalsOf(settings).filter((g) => !goals.includes(g)),
-        }[edit.kind]
+  const outside = !edit
+    ? []
+    : {
+        income: incomesOf(settings).filter((i) => !incomes.includes(i)),
+        planned: settings.planned.filter((p) => !plannedList.includes(p)),
+        envelope: envelopesOf(settings).filter((e) => !envelopes.includes(e)),
+        goal: goalsOf(settings).filter((g) => !goals.includes(g)),
+      }[edit.kind]
 
   return (
     <>
@@ -195,7 +196,7 @@ export function BudgetTab() {
 
           <Section title="Enveloppes" action={<Total cents={-envelopeTotal} />}>
             {envelopes.map((envelope) => {
-              const fed = categoriesOf((id) => isExpense(id) && envelopeOf(id, settings) === envelope.id)
+              const fed = categoriesOf((id) => isExpense(id) && envelopeOf(id, settings, targets) === envelope.id)
               return (
                 <PosteRow
                   key={envelope.id}
@@ -574,7 +575,11 @@ function IncomeForm({
   )
 }
 
-/** Une enveloppe : son nom ; chaque catégorie de dépense choisit la sienne. */
+/**
+ * Une enveloppe du budget : son nom et son montant ; chaque catégorie de dépense choisit la sienne
+ * (onglet Catégories). Retirée du budget, ses catégories y vont dans une autre de ses enveloppes ;
+ * la dernière reste.
+ */
 function EnvelopeForm({
   envelope,
   month,
@@ -587,19 +592,24 @@ function EnvelopeForm({
   onDone: () => void
 }) {
   const settings = useSettings()
-  const stored = envelope ? envelopeTarget(envelope.id, targetsFor(settings, month)) : 0
+  const { inBudget, stored } = lineState(settings, 'envelopes', envelope?.id, month)
   const [name, setName] = useState(envelope?.name ?? '')
   const [amount, setAmount] = useState(stored)
-  const last = envelopesOf(settings).length <= 1
+  const others = envelopesIn(settings, targetsFor(settings, month)).filter((e) => e.id !== envelope?.id)
+  const [to, setTo] = useState(others[0]?.id)
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
     const state = useSettings.getState()
     const id = envelope?.id ?? state.addEnvelope(name.trim())
     if (envelope) state.renameEnvelope(id, name.trim())
-    if (amount !== stored) state.setTargets(month, (t) => ({ ...t, envelopes: { ...t.envelopes, [id]: amount } }))
+    // Une enveloppe créée ou reprise rejoint le budget affiché, et lui seul, même à zéro.
+    if (!inBudget || amount !== stored) state.setTargets(month, (t) => ({ ...t, envelopes: { ...t.envelopes, [id]: amount } }))
     onDone()
   }
+  // Le budget d'où viennent les cibles affichées.
+  const from = settings.targetHistory.findLast((h) => h.from <= month)?.from ?? month
+  const removable = envelope && inBudget && to !== undefined
   return (
     <form
       className="space-y-4 p-4"
@@ -610,13 +620,27 @@ function EnvelopeForm({
     >
       <NameField value={name} onChange={setName} label="Nom de l'enveloppe" placeholder="Essentiel, plaisir, voiture…" />
       <AmountField value={amount} onChange={setAmount} inputRef={amountRef} />
+      {removable && (
+        <Field label="Ses catégories, si elle est retirée">
+          <Picker
+            label="Enveloppe qui reçoit ses catégories"
+            value={to}
+            onChange={setTo}
+            options={others.map((e) => ({ value: e.id, label: e.name, icon: <PosteIcon kind="envelope" /> }))}
+            className="h-10 w-full"
+          />
+        </Field>
+      )}
       <FormActions
-        editing={!!envelope}
+        editing={inBudget}
         valid={valid}
+        removeLabel="Retirer de ce budget"
         onRemove={
-          envelope && !last
+          removable
             ? () => {
-                removeWithUndo(`« ${envelope.name} » supprimée`, () => settings.removeEnvelope(envelope.id))
+                removeWithUndo(`« ${envelope.name} » retirée de ce budget`, () =>
+                  settings.removeEnvelope(envelope.id, from, to),
+                )
                 onDone()
               }
             : undefined

@@ -51,6 +51,9 @@ const targetFields = {
   goals: v.optional(v.record(v.string(), v.number())),
   incomes: v.optional(v.record(v.string(), v.number())),
   envelopes: v.optional(v.record(v.string(), v.number())),
+  // Enveloppe de chaque catégorie de dépense dans le budget. Facultatif le temps que les réglages
+  // d'avant les enveloppes par budget (`part` des catégories) soient réenregistrés.
+  parts: v.optional(v.record(v.string(), v.string())),
 }
 const ruleFields = {
   id: v.string(),
@@ -78,7 +81,7 @@ export const settingsFields = {
         // « salary » : ancienne nature du salaire, lue comme un revenu (`normalizeSettings`).
         v.union(v.literal('expense'), v.literal('income'), v.literal('salary'), v.literal('savings'), v.literal('internal')),
       ),
-      // Identifiant de l'enveloppe (autrefois « essential » ou « pleasure », devenues des enveloppes).
+      // Enveloppe d'avant les enveloppes par budget, reprise dans chaque budget (`normalizeSettings`).
       part: v.optional(v.string()),
       plannedId: v.optional(v.string()),
     }),

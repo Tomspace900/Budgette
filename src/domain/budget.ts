@@ -1,7 +1,7 @@
 import {
   cushionTarget,
   envelopeOf,
-  envelopesOf,
+  envelopesIn,
   envelopeTarget,
   goalsIn,
   goalTarget,
@@ -240,7 +240,7 @@ export function computeBase(
 
   // Seules les lignes du budget du mois comptent : une opération rattachée à une autre retombe
   // dans son enveloppe (ou parmi les autres revenus), comme une opération sans ligne.
-  const envelopes = envelopesOf(settings)
+  const envelopes = envelopesIn(settings, targets)
   const incomes = incomesIn(settings, targets)
   const plannedExpenses = plannedIn(settings, targets)
   const byPlanned = new Map<string, Transaction[]>(plannedExpenses.map((p) => [p.id, []]))
@@ -268,7 +268,7 @@ export function computeBase(
     else if (plannedId && byPlanned.has(plannedId)) byPlanned.get(plannedId)!.push(t)
     else {
       daily.push(t)
-      byEnvelope.get(envelopeOf(categoryId, settings))!.push(t)
+      byEnvelope.get(envelopeOf(categoryId, settings, targets) ?? '')?.push(t)
     }
   }
   const shares = inMonth.filter((t) => t.share !== undefined)

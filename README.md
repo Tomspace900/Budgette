@@ -139,8 +139,8 @@ ligne ni montant. Une cible modifiée vaut pour tout le budget affiché. Avant l
 aucune cible : les cibles à zéro d'une base vierge ne sont pas un budget ; un budget vierge ajouté
 après le premier en est un.
 
-Chaque budget a ses propres **dépenses prévues, revenus prévus et objectifs d'épargne** : une
-ligne en fait partie si le budget lui donne une cible, même nulle. Une ligne créée rejoint le
+Chaque budget a ses propres **dépenses prévues, revenus prévus, enveloppes et objectifs
+d'épargne** : une ligne en fait partie si le budget lui donne une cible, même nulle. Une ligne créée rejoint le
 budget affiché, et lui seul ; un budget ajouté reprend les lignes de celui qu'il copie. Dans un
 mois dont le budget n'a pas la ligne, ce qu'une règle ou un choix y rattache compte comme sans
 ligne : une dépense va dans l'enveloppe de sa catégorie (une annuelle n'y est pas lissée), un
@@ -148,9 +148,15 @@ revenu parmi les autres revenus, l'épargne n'alimente aucun objectif. « Retire
 l'enlève du budget affiché seulement ; même quand plus aucun budget ne la porte (dernier retrait,
 ou budget supprimé qui était seul à l'avoir), elle reste, et « Nouvelle … » propose de la reprendre
 dans le budget affiché, au montant du budget le plus récent qui la porte (sinon à zéro). Une
-ligne ne se supprime pas : elle garde ses règles et ses rattachements. Les **enveloppes**, elles, valent pour tous les budgets : seul
-leur montant change d'un budget à l'autre, et une enveloppe sans montant y est à zéro. Le nom et
-la périodicité d'une ligne sont communs à tous ses budgets.
+ligne ne se supprime pas : elle garde ses règles et ses rattachements. Le nom et la périodicité
+d'une ligne sont communs à tous ses budgets.
+
+Chaque budget rattache aussi chaque **catégorie de dépense à une de ses enveloppes** ; il le
+reprend avec ses lignes du budget qu'il copie. Une catégorie sans enveloppe dans le budget va dans
+celle de « Divers », sinon dans la première du budget. L'onglet Catégories montre et change le
+rattachement du budget en cours. Retirer une enveloppe d'un budget y confie ses catégories à une
+autre de ses enveloppes, au choix ; la dernière enveloppe d'un budget ne se retire pas. Un budget
+vierge garde les enveloppes du budget qu'il coupe, à zéro, avec leurs catégories.
 Une opération rejoint une ligne de deux façons seulement :
 
 | Ligne | Combien | Une opération y va par |
@@ -158,7 +164,7 @@ Une opération rejoint une ligne de deux façons seulement :
 | Revenu prévu (Salaire…) | autant qu'on veut | une règle ou un choix manuel (« rattacher à ») ; sinon c'est un autre revenu |
 | Dépense prévue (Loyer…) | autant qu'on veut, mensuelle ou annuelle | une règle ou un choix manuel |
 | Objectif d'épargne | autant qu'on veut | une règle ou un choix manuel ; la règle créée pour un livret ou un placement y rattache d'office |
-| Enveloppe (Essentiel, Plaisir…) | une au moins | sa catégorie : chaque catégorie de dépense dit à quelle enveloppe elle participe |
+| Enveloppe (Essentiel, Plaisir…) | une au moins par budget | sa catégorie : chaque budget dit à quelle enveloppe participe chaque catégorie de dépense |
 
 Une règle classe dans une catégorie et rattache, au besoin, à une ligne de même nature : une
 dépense à une dépense prévue (sinon à l'enveloppe de sa catégorie), un revenu à un revenu prévu,
@@ -169,13 +175,12 @@ Un seul revenu prévu est le **revenu de référence** : celui qui décide du mo
 (voir ci-dessus). Une base vierge a le revenu prévu Salaire, de référence, et deux enveloppes :
 **Essentiel** (logement, courses, transports, santé, enfants, impôts, banque et assurances) et
 **Plaisir** (les autres, « Divers » compris). Une catégorie créée rejoint l'enveloppe de
-« Divers » tant qu'on ne lui en choisit pas une autre. Supprimer une enveloppe confie ses
-catégories à la première restante ; supprimer une ligne prévue laisse ses règles classer dans
-leur catégorie, sans rattachement.
+« Divers » tant qu'on ne lui en choisit pas une autre.
 
 Les réglages enregistrés avant les lignes sont repris sans perte : Essentiel et Plaisir
-deviennent des enveloppes (cibles reprises des anciens montants), chaque catégorie de dépense
-reçoit son enveloppe explicitement (celle choisie, sinon celle d'avant), l'ancienne nature
+deviennent des enveloppes (cibles reprises des anciens montants), chaque budget reçoit toutes les
+enveloppes (à zéro celles sans montant) et l'enveloppe de chaque catégorie de dépense (celle
+choisie sur la catégorie, sinon celle d'avant), l'ancienne nature
 « Salaire » devient un revenu, une catégorie ne rattache plus à aucune ligne prévue, et la règle
 d'un livret ou d'un placement reçoit l'objectif de son compte.
 

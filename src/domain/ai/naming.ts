@@ -1,6 +1,6 @@
 import { KIND_LABEL } from '../accounts'
 import { smoothingOf } from '../budget'
-import { envelopeOf, envelopesOf, natureOf, plannedPoste, resolveCategory, type Settings } from '../settings'
+import { envelopeAt, natureOf, plannedPoste, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 import { NAMING_RULES, readNaming } from './classify'
 
@@ -53,7 +53,7 @@ function placement(t: Transaction, settings: Settings, exceptionalIds: ReadonlyS
   if (nature === 'income') return poste?.kind === 'income' ? `revenu prévu ${poste.name}` : 'autre revenu'
   if (nature === 'savings') return poste?.kind === 'goal' ? `objectif d'épargne ${poste.name}` : 'épargne'
   if (exceptionalIds.has(t.id)) return 'exceptionnelle, hors budget'
-  const envelope = envelopesOf(settings).find((e) => e.id === envelopeOf(categoryId, settings))
+  const envelope = envelopeAt(categoryId, settings, t.budgetMonth)
   const where = poste?.kind === 'planned' ? `dépense prévue ${poste.name}` : `enveloppe ${envelope?.name ?? ''}`.trim()
   const months = smoothingOf(t, settings)
   return months ? `${where}, lissée sur ${months} mois` : where
