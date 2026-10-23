@@ -6,6 +6,7 @@ import {
   envelopesOf,
   goalsOf,
   incomesOf,
+  referenceIncomeOf,
   type LineKind,
   type SavingsGoal,
   FALLBACK,
@@ -49,11 +50,6 @@ interface SettingsState extends Settings {
   /** Renvoie l'identifiant de l'enveloppe créée. */
   addEnvelope: (name: string) => string
   renameEnvelope: (id: string, name: string) => void
-  /**
-   * Retire une enveloppe du budget qui commence en `from` ; ses catégories y vont dans `to`.
-   * L'enveloppe reste, prête à être reprise dans un budget.
-   */
-  removeEnvelope: (id: string, from: string, to: string) => void
   /** Renvoie l'identifiant du revenu prévu créé. */
   addIncome: (name: string) => string
   renameIncome: (id: string, name: string) => void
@@ -83,13 +79,14 @@ interface SettingsState extends Settings {
   /** Fait commencer en `to` le budget qui commençait en `from`. */
   moveBudget: (from: string, to: string) => void
   /**
-   * Supprime le budget qui commence en `from` : ses mois reviennent au budget d'avant. Ses lignes
-   * restent, même si plus aucun budget ne les porte.
+   * Supprime le budget qui commence en `from` : ses mois reviennent au budget d'avant. Une ligne
+   * qu'il était seul à porter est supprimée (`prune`).
    */
   removeBudget: (from: string) => void
   /**
-   * Retire une dépense prévue, un revenu prévu ou un objectif du budget qui commence en `from`.
-   * La ligne reste, prête à être reprise dans un budget, même si plus aucun ne la porte.
+   * Retire une dépense prévue, un revenu prévu, une enveloppe (ses catégories vont dans l'enveloppe
+   * par défaut) ou un objectif du budget qui commence en `from`. Une ligne qu'aucun budget ne porte
+   * plus est supprimée (`prune`).
    */
   removeLine: (kind: LineKind, id: string, from: string) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
@@ -99,6 +96,58 @@ interface SettingsState extends Settings {
 const uid = () => crypto.randomUUID().slice(0, 8)
 const without = (choices: Record<string, string>, targetId: string) =>
   Object.fromEntries(Object.entries(choices).filter(([, id]) => id !== targetId))
+/** Une ligne prévue supprimée : ses règles continuent de classer dans leur catégorie, sans elle. */
+const detached = (state: Pick<Settings, 'rules' | 'plannedLinks'>, ids: Set<string>) => ({
+  rules: state.rules.map((r) => {
+    if (r.plannedId === undefined || !ids.has(r.plannedId)) return r
+    const { plannedId: _, ...rest } = r
+    return rest
+  }),
+  plannedLinks: Object.fromEntries(Object.entries(state.plannedLinks).filter(([, id]) => !ids.has(id))),
+})
+
+/**
+ * Supprime sans rien dire les lignes et les enveloppes qu'aucun budget ne porte plus, avec ce qui
+ * les vise : règles détachées, rattachements manuels effacés, comptes sans objectif ; s'il était
+ * la référence, le premier revenu restant le devient.
+ */
+function prune(): void {
+  const state = useSettings.getState()
+  const used = (kind: LineKind) => new Set(state.targetHistory.flatMap((h) => Object.keys(h.targets[kind])))
+  const keep = <T extends { id: string }>(list: T[], kind: LineKind) => {
+    const ids = used(kind)
+    return list.filter((l) => ids.has(l.id))
+  }
+  const planned = keep(state.planned, 'planned')
+  const incomes = keep(incomesOf(state), 'incomes')
+  const goals = keep(goalsOf(state), 'goals')
+  const kept = keep(envelopesOf(state), 'envelopes')
+  // Il reste toujours une enveloppe.
+  const envelopes = kept.length ? kept : envelopesOf(state)
+  const gone = new Set(
+    [
+      ...state.planned.filter((p) => !planned.includes(p)),
+      ...incomesOf(state).filter((i) => !incomes.includes(i)),
+      ...goalsOf(state).filter((g) => !goals.includes(g)),
+    ].map((l) => l.id),
+  )
+  if (gone.size === 0 && envelopes.length === envelopesOf(state).length) return
+  for (const id of gone) mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
+  useSettings.setState({
+    planned,
+    incomes,
+    savingsGoals: goals,
+    envelopes,
+    referenceIncome: referenceIncomeOf({ incomes, referenceIncome: state.referenceIncome }),
+    ...detached(state, gone),
+    accounts: state.accounts?.map((a) => {
+      if (a.goal === undefined || !gone.has(a.goal)) return a
+      const { goal: _, ...rest } = a
+      return rest
+    }),
+  })
+}
+
 const withChoice = (choices: Record<string, string>, txId: string, id: string | null) => {
   const { [txId]: _, ...rest } = choices
   return id === null ? rest : { ...rest, [txId]: id }
@@ -172,10 +221,6 @@ export const useSettings = create<SettingsState>()((set) => ({
       },
       renameEnvelope: (id, name) =>
         set((state) => ({ envelopes: envelopesOf(state).map((e) => (e.id === id ? { ...e, name } : e)) })),
-      removeEnvelope: (id, from, to) =>
-        set(({ targetHistory }) => ({
-          targetHistory: targetHistory.map((h) => (h.from === from ? { ...h, targets: withoutEnvelope(h.targets, id, to) } : h)),
-        })),
       addIncome: (name) => {
         const id = uid()
         set((state) => ({ incomes: [...incomesOf(state), { id, name }] }))
@@ -244,11 +289,17 @@ export const useSettings = create<SettingsState>()((set) => ({
       addBudget: (from, copy) =>
         set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from, copy) })),
       moveBudget: (from, to) => set(({ targetHistory }) => ({ targetHistory: withMovedBudget(targetHistory, from, to) })),
-      removeBudget: (from) => set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) })),
-      removeLine: (kind, id, from) =>
+      removeBudget: (from) => {
+        set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) }))
+        prune()
+      },
+      removeLine: (kind, id, from) => {
+        const remove = (t: Targets) => (kind === 'envelopes' ? withoutEnvelope(t, id) : withoutLine(t, kind, id))
         set(({ targetHistory }) => ({
-          targetHistory: targetHistory.map((h) => (h.from === from ? { ...h, targets: withoutLine(h.targets, kind, id) } : h)),
-        })),
+          targetHistory: targetHistory.map((h) => (h.from === from ? { ...h, targets: remove(h.targets) } : h)),
+        }))
+        prune()
+      },
 
 }))
 

@@ -54,6 +54,8 @@ const targetFields = {
   // Enveloppe de chaque catégorie de dépense dans le budget. Facultatif le temps que les réglages
   // d'avant les enveloppes par budget (`part` des catégories) soient réenregistrés.
   parts: v.optional(v.record(v.string(), v.string())),
+  // Enveloppe par défaut du budget. Facultatif pour la même raison.
+  defaultEnvelope: v.optional(v.string()),
 }
 const ruleFields = {
   id: v.string(),

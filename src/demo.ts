@@ -56,6 +56,7 @@ export function loadDemo(): void {
           goals: { dca: 30_000, livret: 25_000 },
           planned: { rent: 80_000, telecom: 3_000, gas: 6_000 },
           parts: DEFAULT_SETTINGS.targetHistory[0].targets.parts,
+          defaultEnvelope: 'pleasure',
         },
       },
     ],
