@@ -130,12 +130,14 @@ comme celles qu'on crée.
 Le budget (Réglages → Budget) est fait de **lignes** : chacune un nom, une périodicité pour une
 dépense prévue, et une cible mensuelle. Les cibles forment des **budgets** qui se suivent sans
 trou ni chevauchement, chacun de son premier mois jusqu'au mois d'avant le suivant (le dernier,
-sans fin). L'onglet ouvre le budget en cours ; le volet « Budgets » les liste du plus récent au plus
-ancien, en ouvre un autre, change son mois de départ (budget en cours compris ; ses voisins
-s'ajustent), le supprime (ses mois reviennent au budget d'avant ; pas le budget en cours) ou en
-ajoute un à partir d'un mois, aux montants du budget qu'il coupe (sinon du suivant), jusqu'au
-budget suivant. Une cible modifiée vaut pour tout le budget affiché. Avant le premier budget, aucune cible : c'est le
-budget à zéro d'une base vierge.
+sans fin). L'onglet les montre en rangée, du plus ancien au plus récent, et ouvre le budget en
+cours. Sous le budget affiché, son mois de départ se change (budget en cours compris ; ses voisins
+s'ajustent) et il se supprime (ses mois reviennent au budget d'avant ; pas le budget en cours).
+« + » en ajoute un à partir d'un mois, jusqu'au budget suivant : il reprend les montants et les
+lignes d'un budget choisi (par défaut celui qu'il coupe, sinon le suivant), ou part vierge, sans
+ligne ni montant. Une cible modifiée vaut pour tout le budget affiché. Avant le premier budget,
+aucune cible : les cibles à zéro d'une base vierge ne sont pas un budget ; un budget vierge ajouté
+après le premier en est un.
 
 Chaque budget a ses propres **dépenses prévues, revenus prévus et objectifs d'épargne** : une
 ligne en fait partie si le budget lui donne une cible, même nulle. Une ligne créée rejoint le

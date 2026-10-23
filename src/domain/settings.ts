@@ -487,13 +487,17 @@ export interface BudgetPeriod {
   targets: Targets
 }
 
-/** Budgets qui fixent au moins un montant, du plus ancien au plus récent. */
+/**
+ * Budgets, du plus ancien au plus récent, à partir du premier qui fixe un montant : les cibles à
+ * zéro d'avant (une base vierge) n'en sont pas. Un budget vierge ajouté après en est un.
+ */
 export function budgetPeriods(settings: Pick<Settings, 'targetHistory'>): BudgetPeriod[] {
   const history = settings.targetHistory
-  return history.flatMap((h, i) => {
-    if (isEmptyTargets(h.targets)) return []
-    const next = history[i + 1]
-    return [{ from: h.from, ...(next ? { to: shiftMonth(next.from, -1) } : {}), targets: h.targets }]
+  const first = history.findIndex((h) => !isEmptyTargets(h.targets))
+  if (first < 0) return []
+  return history.slice(first).map((h, i, list) => {
+    const next = list[i + 1]
+    return { from: h.from, ...(next ? { to: shiftMonth(next.from, -1) } : {}), targets: h.targets }
   })
 }
 
@@ -526,11 +530,21 @@ export function budgetToCopy(settings: Pick<Settings, 'targetHistory'>, month: s
   return periodAt(periods, month) ?? periods.find((p) => p.from > month)
 }
 
-/** Nouveau budget à partir d'un mois, aux montants de `budgetToCopy` ; il dure jusqu'au budget suivant. */
-export function withNewBudget(history: History, from: string): History {
-  const source = budgetToCopy({ targetHistory: history }, from)
-  if (!source || history.some((h) => h.from === from)) return history
-  return [...history, { from, targets: source.targets }].sort((a, b) => a.from.localeCompare(b.from))
+/**
+ * Nouveau budget à partir d'un mois ; il dure jusqu'au budget suivant. Il reprend les montants du
+ * budget qui commence en `copy` (par défaut `budgetToCopy`), ou part vierge avec `copy` à `null`,
+ * seulement après le premier budget : avant, il n'en serait pas un.
+ */
+export function withNewBudget(history: History, from: string, copy?: string | null): History {
+  const settings = { targetHistory: history }
+  const periods = budgetPeriods(settings)
+  if (!periods.length || history.some((h) => h.from === from)) return history
+  let targets: Targets | undefined
+  if (copy === null) targets = from > periods[0].from ? EMPTY_TARGETS : undefined
+  else if (copy === undefined) targets = budgetToCopy(settings, from)?.targets
+  else targets = periods.find((p) => p.from === copy)?.targets
+  if (!targets) return history
+  return [...history, { from, targets }].sort((a, b) => a.from.localeCompare(b.from))
 }
 
 /** Budget qui commence désormais en `to` : ses voisins s'ajustent, sans trou. */

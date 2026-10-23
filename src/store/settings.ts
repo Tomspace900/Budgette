@@ -82,8 +82,8 @@ interface SettingsState extends Settings {
   /** Ses comptes rejoignent le premier objectif de leur type ; ses cibles restent dans l'historique. */
   removeGoal: (id: string) => void
   setLivretFloor: (amount: number) => void
-  /** Ajoute un budget à partir de `from`, aux montants de celui qu'il coupe (`withNewBudget`). */
-  addBudget: (from: string) => void
+  /** Ajoute un budget à partir de `from`, repris d'un autre ou vierge (`withNewBudget`). */
+  addBudget: (from: string, copy?: string | null) => void
   /** Fait commencer en `to` le budget qui commençait en `from`. */
   moveBudget: (from: string, to: string) => void
   /**
@@ -298,7 +298,8 @@ export const useSettings = create<SettingsState>()((set, get) => ({
         }))
       },
       setLivretFloor: (livretFloor) => set({ livretFloor }),
-      addBudget: (from) => set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from) })),
+      addBudget: (from, copy) =>
+        set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from, copy) })),
       moveBudget: (from, to) => set(({ targetHistory }) => ({ targetHistory: withMovedBudget(targetHistory, from, to) })),
       removeBudget: (from) => {
         const lines = lineIds(get())

@@ -396,6 +396,18 @@ describe('budgets datés', () => {
     expect(withNewBudget(history, '2026-09')).toBe(history)
   })
 
+  it('un nouveau budget reprend celui qu’on choisit, ou part vierge après le premier budget', () => {
+    expect(withNewBudget(history, '2026-12', '2026-09').find((h) => h.from === '2026-12')?.targets).toBe(filled)
+    const blank = withNewBudget(history, '2026-12', null)
+    expect(blank.find((h) => h.from === '2026-12')?.targets).toBe(EMPTY_TARGETS)
+    // Vierge, il reste un budget : ses mois n'ont plus les montants d'avant.
+    expect(shape(blank).at(-1)).toEqual({ from: '2026-12', to: undefined })
+    expect(periodAt(budgetPeriods({ targetHistory: blank }), '2027-01')?.targets).toBe(EMPTY_TARGETS)
+    // Avant le premier budget, un budget vierge n'en serait pas un.
+    expect(withNewBudget(history, '2026-08', null)).toBe(history)
+    expect(withNewBudget(history, '2026-12', '2025-01')).toBe(history)
+  })
+
   it('un budget déplacé garde ses montants ; ses voisins s’ajustent', () => {
     expect(shape(withMovedBudget(history, '2026-10', '2026-12'))).toEqual([{ from: '2026-09', to: '2026-11' }, { from: '2026-12', to: undefined }])
     const earlier = withMovedBudget(history, '2026-09', '2026-06')

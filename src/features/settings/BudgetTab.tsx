@@ -37,7 +37,7 @@ import { useProjection } from '@/features/savings/useProjection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
-import { BudgetsPanel } from './BudgetsPanel'
+import { BudgetPeriodSection, NewBudgetPanel } from './BudgetsPanel'
 import { AddRow, Field, ListRow, PosteIcon, Section } from './parts'
 
 /** Volet ouvert : un poste existant, ou `null` pour en créer un. */
@@ -62,8 +62,8 @@ export function BudgetTab() {
   const current = todayIso().slice(0, 7)
   const dataMonths = monthsOf(transactions)
   const periods = budgetPeriods(settings)
-  // Le budget en cours, sauf un autre choisi dans la rangée ou le volet des budgets ; l'onglet
-  // rouvert revient au budget en cours.
+  // Le budget en cours, sauf un autre choisi dans la rangée ou tout juste ajouté ; l'onglet rouvert
+  // revient au budget en cours.
   const [shownFrom, setShownFrom] = useState<string>()
   const [budgetsOpen, setBudgetsOpen] = useState(false)
   const period = periods.find((p) => p.from === shownFrom) ?? periodAt(periods, current)
@@ -115,7 +115,7 @@ export function BudgetTab() {
           periods.length > 0 && (
             <button
               type="button"
-              aria-label="Gérer les budgets"
+              aria-label="Nouveau budget"
               onClick={() => setBudgetsOpen(true)}
               className="grid size-[42px] flex-none place-items-center rounded-xl border bg-card text-muted-foreground transition-colors hover:text-foreground active:scale-[0.97]"
             >
@@ -220,16 +220,30 @@ export function BudgetTab() {
             </dl>
             <BudgetEffect targets={targets} />
           </section>
+
+          {period && (
+            <BudgetPeriodSection
+              key={period.from}
+              period={period}
+              running={period === periodAt(periods, current)}
+              current={current}
+              dataMonths={dataMonths}
+              onMoved={setShownFrom}
+              onRemoved={() => setShownFrom(undefined)}
+            />
+          )}
         </div>
       </SwipeTabs>
 
-      <BudgetsPanel
+      <NewBudgetPanel
         open={budgetsOpen}
         onClose={() => setBudgetsOpen(false)}
         current={current}
         dataMonths={dataMonths}
-        shown={period?.from}
-        onShow={setShownFrom}
+        onAdded={(from) => {
+          setShownFrom(from)
+          setBudgetsOpen(false)
+        }}
       />
 
       <Panel

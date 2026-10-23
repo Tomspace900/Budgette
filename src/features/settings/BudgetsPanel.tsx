@@ -1,214 +1,169 @@
-import { CalendarDays, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Amount } from '@/components/Amount'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { formatMonth, formatPeriod, formatShortMonth, shiftMonth } from '@/domain/budgetMonth'
-import { type BudgetPeriod, budgetPeriods, budgetToCopy, cushionTarget, periodAt } from '@/domain/settings'
+import { formatPeriod, formatShortMonth, shiftMonth } from '@/domain/budgetMonth'
+import { type BudgetPeriod, budgetPeriods, budgetToCopy, type Settings } from '@/domain/settings'
 import { changeWithUndo, useSettings } from '@/store/settings'
-import { AddRow } from './parts'
+import { Field, Section } from './parts'
+
+/** Valeur du choix « budget vierge » dans la liste des budgets à reprendre. */
+const BLANK = 'blank'
 
 /**
- * Les budgets, du plus récent au plus ancien. Un appui en ouvre un dans l'onglet ; son mois de
- * départ se change sur place, et la liste se réordonne. « Nouveau budget » en place un à partir
- * d'un mois, aux montants de celui qu'il coupe.
+ * Mois où un budget peut commencer : ceux des relevés et les douze prochains, sauf ceux où un
+ * budget commence déjà ; pour un budget existant, son mois de départ en plus.
  */
-export function BudgetsPanel({
+function freeMonths(settings: Settings, current: string, dataMonths: string[], own?: string): string[] {
+  const ahead = Array.from({ length: 13 }, (_, i) => shiftMonth(current, i))
+  const starts = new Set(settings.targetHistory.map((h) => h.from))
+  return [...new Set([...dataMonths, ...ahead])]
+    .filter((m) => !starts.has(m))
+    .concat(own ?? [])
+    .sort()
+    .reverse()
+}
+
+/**
+ * Nouveau budget : son premier mois, et le budget dont il reprend montants et lignes (par défaut
+ * celui qu'il coupe), ou vierge.
+ */
+export function NewBudgetPanel({
   open,
   onClose,
   current,
   dataMonths,
-  shown,
-  onShow,
+  onAdded,
 }: {
   open: boolean
   onClose: () => void
   /** Mois en cours. */
   current: string
   dataMonths: string[]
-  /** Premier mois du budget affiché dans l'onglet. */
-  shown: string | undefined
-  onShow: (from: string) => void
+  onAdded: (from: string) => void
 }) {
-  const settings = useSettings()
-  const periods = budgetPeriods(settings)
-  const running = periodAt(periods, current)?.from
-  const [adding, setAdding] = useState(false)
-  // Budget ajouté pendant que le volet est ouvert, signalé dans la liste.
-  const [added, setAdded] = useState<string>()
-  const close = () => {
-    onClose()
-    setAdding(false)
-    setAdded(undefined)
-  }
-  // Mois proposés : ceux des relevés et les douze prochains, sauf ceux où un budget commence déjà ;
-  // pour un budget, son mois de départ en plus.
-  const ahead = Array.from({ length: 13 }, (_, i) => shiftMonth(current, i))
-  const starts = new Set(settings.targetHistory.map((h) => h.from))
-  const freeMonths = (own?: string) =>
-    [...new Set([...dataMonths, ...ahead])]
-      .filter((m) => !starts.has(m))
-      .concat(own ?? [])
-      .sort()
-      .reverse()
-
   return (
-    <Panel open={open} onClose={close} title="Budgets">
-      <div className="space-y-2 p-4">
-        <div className="divide-y overflow-hidden rounded-xl border bg-card">
-          {adding ? (
-            <NewBudget
-              months={freeMonths()}
-              current={current}
-              onAdd={(from) => {
-                useSettings.getState().addBudget(from)
-                setAdded(from)
-                setAdding(false)
-              }}
-              onCancel={() => setAdding(false)}
-            />
-          ) : (
-            periods.length > 0 && <AddRow label="Nouveau budget" onClick={() => setAdding(true)} />
-          )}
-          {[...periods].reverse().map((period) => (
-            <BudgetRow
-              key={period.from}
-              period={period}
-              running={period.from === running}
-              added={period.from === added}
-              shown={period.from === shown}
-              months={freeMonths(period.from)}
-              onOpen={() => {
-                onShow(period.from)
-                close()
-              }}
-              onMove={(to) => {
-                useSettings.getState().moveBudget(period.from, to)
-                if (period.from === shown) onShow(to)
-                if (period.from === added) setAdded(to)
-              }}
-              onRemove={() => {
-                const label = formatPeriod(period.from, period.to)
-                changeWithUndo(`« ${label} » supprimé`, () => useSettings.getState().removeBudget(period.from))
-                // Le toast pour annuler passe sous le volet.
-                close()
-              }}
-            />
-          ))}
-        </div>
-        <p className="px-1 text-xs text-muted-foreground">
-          {periods.length > 0 ? `Aucun budget avant ${formatMonth(periods[0].from).toLowerCase()}` : 'Aucun budget'}
-        </p>
-      </div>
+    <Panel open={open} onClose={onClose} title="Nouveau budget">
+      {/* Remonté à chaque ouverture : le formulaire repart des choix par défaut. */}
+      {open && <NewBudgetForm current={current} dataMonths={dataMonths} onAdded={onAdded} />}
     </Panel>
   )
 }
 
-function BudgetRow({
-  period,
-  running,
-  added,
-  shown,
-  months,
-  onOpen,
-  onMove,
-  onRemove,
+function NewBudgetForm({
+  current,
+  dataMonths,
+  onAdded,
 }: {
-  period: BudgetPeriod
-  running: boolean
-  added: boolean
-  shown: boolean
-  months: string[]
-  onOpen: () => void
-  onMove: (to: string) => void
-  onRemove: () => void
+  current: string
+  dataMonths: string[]
+  onAdded: (from: string) => void
 }) {
   const settings = useSettings()
-  const label = formatPeriod(period.from, period.to)
+  const periods = budgetPeriods(settings)
+  const months = freeMonths(settings, current, dataMonths)
+  const [from, setFrom] = useState(months.includes(current) ? current : (months.find((m) => m > current) ?? months[0]))
+  // Choix fait à la main ; sinon, le budget coupé par le mois choisi.
+  const [picked, setPicked] = useState<string>()
+  // Vierge seulement après le premier budget : avant, il n'en serait pas un.
+  const blankAllowed = from !== undefined && periods.length > 0 && from > periods[0].from
+  const fallback = from === undefined ? undefined : budgetToCopy(settings, from)?.from
+  const copy = picked === BLANK && !blankAllowed ? fallback : (picked ?? fallback)
+  const options = [
+    ...[...periods].reverse().map((p) => ({ value: p.from, label: formatPeriod(p.from, p.to, true) })),
+    ...(blankAllowed ? [{ value: BLANK, label: 'Budget vierge' }] : []),
+  ]
+
   return (
-    <div className="flex min-h-12 items-center gap-2 pr-2">
-      <button
+    <div className="space-y-4 p-4">
+      <Field label="Premier mois">
+        <Picker
+          label="Premier mois du nouveau budget"
+          value={from ?? ''}
+          onChange={setFrom}
+          options={months.map((m) => ({ value: m, label: formatShortMonth(m) }))}
+          className="w-full"
+        />
+      </Field>
+      <Field label="Reprend">
+        <Picker
+          label="Budget repris"
+          value={copy ?? ''}
+          onChange={setPicked}
+          options={options}
+          className="w-full"
+        />
+      </Field>
+      <Button
         type="button"
-        onClick={onOpen}
-        aria-current={shown || undefined}
-        className="flex min-w-0 flex-1 items-center gap-3 self-stretch py-2 pl-3 text-left text-sm transition-colors hover:bg-accent active:bg-accent"
+        className="w-full"
+        disabled={from === undefined || copy === undefined}
+        onClick={() => {
+          if (from === undefined || copy === undefined) return
+          useSettings.getState().addBudget(from, copy === BLANK ? null : copy)
+          onAdded(from)
+        }}
       >
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary">
-          <CalendarDays className="size-4 text-foreground" aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{formatPeriod(period.from, period.to, true)}</span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {running && 'En cours · '}
-            {added && 'Nouveau · '}
-            Marge prévue <Amount cents={cushionTarget(settings, period.targets)} />
-          </span>
-        </span>
-      </button>
-      <Picker
-        label={`Premier mois de « ${label} »`}
-        size="sm"
-        value={period.from}
-        onChange={onMove}
-        options={months.map((m) => ({ value: m, label: formatShortMonth(m) }))}
-        className="shrink-0"
-      />
-      {!running && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Supprimer « ${label} »`}
-          className="shrink-0 text-muted-foreground hover:text-loss"
-          onClick={onRemove}
-        >
-          <Trash2 />
-        </Button>
-      )}
+        Ajouter
+      </Button>
     </div>
   )
 }
 
-/** Budget en cours de création : son premier mois, et celui dont il reprend les montants. */
-function NewBudget({
-  months,
+/**
+ * Le budget affiché : son mois de départ, qui se change sur place (ses voisins s'ajustent), et sa
+ * suppression, sauf pour le budget en cours.
+ */
+export function BudgetPeriodSection({
+  period,
+  running,
   current,
-  onAdd,
-  onCancel,
+  dataMonths,
+  onMoved,
+  onRemoved,
 }: {
-  months: string[]
+  period: BudgetPeriod
+  running: boolean
   current: string
-  onAdd: (from: string) => void
-  onCancel: () => void
+  dataMonths: string[]
+  onMoved: (to: string) => void
+  onRemoved: () => void
 }) {
   const settings = useSettings()
-  const [from, setFrom] = useState(months.includes(current) ? current : (months.find((m) => m > current) ?? months[0]))
-  const source = from === undefined ? undefined : budgetToCopy(settings, from)
+  const label = formatPeriod(period.from, period.to)
   return (
-    <div className="space-y-3 px-3 py-3 text-sm">
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1">Nouveau budget</span>
+    <Section title="Période">
+      <div className="flex min-h-12 items-center gap-2 px-3 py-2 text-sm">
+        <span className="min-w-0 flex-1">Premier mois</span>
         <Picker
-          label="Premier mois du nouveau budget"
+          label={`Premier mois de « ${label} »`}
           size="sm"
-          value={from ?? ''}
-          onChange={setFrom}
-          options={months.map((m) => ({ value: m, label: formatShortMonth(m) }))}
+          value={period.from}
+          onChange={(to) => {
+            useSettings.getState().moveBudget(period.from, to)
+            onMoved(to)
+          }}
+          options={freeMonths(settings, current, dataMonths, period.from).map((m) => ({
+            value: m,
+            label: formatShortMonth(m),
+          }))}
           className="shrink-0"
         />
       </div>
-      {source && (
-        <p className="text-xs text-muted-foreground">Reprend « {formatPeriod(source.from, source.to)} »</p>
+      {!running && (
+        <button
+          type="button"
+          onClick={() => {
+            changeWithUndo(`« ${label} » supprimé`, () => useSettings.getState().removeBudget(period.from))
+            onRemoved()
+          }}
+          className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm text-loss transition-colors hover:bg-accent active:bg-accent"
+        >
+          <Trash2 className="size-4" aria-hidden />
+          Supprimer ce budget
+        </button>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" disabled={from === undefined} onClick={() => from && onAdd(from)}>
-          Ajouter
-        </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Annuler
-        </Button>
-      </div>
-    </div>
+    </Section>
   )
 }
