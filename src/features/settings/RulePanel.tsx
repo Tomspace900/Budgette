@@ -8,8 +8,7 @@ import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
 import { PostePicker } from '@/components/PostePicker'
 import {
-  envelopeOf,
-  envelopesOf,
+  envelopeAt,
   FALLBACK,
   isValidRule,
   natureOf,
@@ -19,6 +18,7 @@ import {
   type Rule,
   ruleCondition,
 } from '@/domain/settings'
+import { todayIso } from '@/domain/pace'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { Field } from './parts'
@@ -89,7 +89,8 @@ function RuleForm({
   )
   const [plannedId, setPlannedId] = useState(start?.plannedId ?? NOT_PLANNED)
   const nature = natureOf(categoryId, settings)
-  const envelope = envelopesOf(settings).find((e) => e.id === envelopeOf(categoryId, settings))
+  // Une règle vaut pour tous les mois : l'enveloppe montrée est celle du budget en cours.
+  const envelope = envelopeAt(categoryId, settings, todayIso().slice(0, 7))
   // Un poste d'une autre nature que la catégorie ne compte pas : la règle ne le garde pas.
   const poste = plannedPoste(plannedId, settings)
   const keptPoste = poste && POSTE_NATURE[poste.kind] === nature ? poste.id : NOT_PLANNED

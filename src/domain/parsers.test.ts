@@ -3,7 +3,7 @@ import { computeBase, computeMonth } from './budget'
 import { BOURSO, CAISSE_EPARGNE, CAISSE_EPARGNE_FILE_NAME, FIXTURE_ACCOUNTS, LIVRET, TR } from './fixtures'
 import { parseBankCsv } from './parsers'
 import { nameWords, reconcile } from './reconcile'
-import { EMPTY_TARGETS, type Settings, withAccountRules } from './settings'
+import { DEFAULT_SETTINGS, EMPTY_TARGETS, type Settings, withAccountRules } from './settings'
 import { TEST_SETTINGS } from './testSettings'
 
 // Comptes déclarés dont l'identifiant reprend la clé que le relevé donne au compte.
@@ -253,7 +253,7 @@ describe('rapprochement et budget', () => {
       targetHistory: [
         {
           from: '2026-01',
-          targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 }, envelopes: { essential: 25000, pleasure: 15000 }, goals: { dca: 30000, livret: 25000 }, planned: { rent: 80000, telecom: 3000 } },
+          targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 }, envelopes: { essential: 25000, pleasure: 15000 }, goals: { dca: 30000, livret: 25000 }, planned: { rent: 80000, telecom: 3000 }, parts: DEFAULT_SETTINGS.targetHistory[0].targets.parts },
         },
       ],
     }
@@ -293,7 +293,7 @@ describe('rapprochement et budget', () => {
     // Le suivi commence au premier budget, en février.
     const settings: Settings = {
       ...TEST_SETTINGS,
-      targetHistory: [...TEST_SETTINGS.targetHistory, { from: '2026-02', targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 } } }],
+      targetHistory: [...TEST_SETTINGS.targetHistory, { from: '2026-02', targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 }, parts: DEFAULT_SETTINGS.targetHistory[0].targets.parts } }],
     }
     expect(computeMonth(all, '2026-02', settings, new Set()).cushion.cumulative).toBe(0)
     // Mars en cours n'y entre pas : son budget quotidien pas encore dépensé n'est pas un gain.

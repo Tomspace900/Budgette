@@ -19,8 +19,6 @@ export interface Category {
    * catégorie de dépense, une opération positive est un remboursement qui vient en déduction.
    */
   nature?: CategoryNature
-  /** Dépense : son enveloppe (`envelopeOf`). */
-  part?: string
   /**
    * Plus utilisé, gardé pour le format enregistré : une catégorie ne rattache à aucun poste
    * prévu, seules les règles et les choix manuels le font.
@@ -67,16 +65,30 @@ export function referenceIncomeOf(settings: Pick<Settings, 'incomes' | 'referenc
 }
 
 /**
- * Enveloppe d'une catégorie de dépense : la sienne, sinon celle de « Divers », sinon la première
- * (une catégorie créée par Gemini n'en a pas encore).
+ * Enveloppe d'une catégorie de dépense dans un budget : la sienne, sinon celle de « Divers », sinon
+ * la première du budget ; `undefined` pour un budget sans enveloppe.
  */
-export function envelopeOf(categoryId: string, settings: Pick<Settings, 'categories' | 'envelopes'>): string {
-  const envelopes = envelopesOf(settings)
+export function envelopeOf(
+  categoryId: string,
+  settings: Pick<Settings, 'envelopes'>,
+  targets: Pick<Targets, 'envelopes' | 'parts'>,
+): string | undefined {
+  const envelopes = envelopesIn(settings, targets)
   const known = (id: string | undefined) => id !== undefined && envelopes.some((e) => e.id === id)
-  const own = settings.categories.find((c) => c.id === categoryId)?.part
-  if (known(own)) return own!
-  const fallback = settings.categories.find((c) => c.id === FALLBACK)?.part
-  return known(fallback) ? fallback! : envelopes[0].id
+  const own = targets.parts[categoryId]
+  if (known(own)) return own
+  const fallback = targets.parts[FALLBACK]
+  return known(fallback) ? fallback : envelopes[0]?.id
+}
+
+/** Enveloppe d'une catégorie de dépense dans le budget d'un mois. */
+export function envelopeAt(
+  categoryId: string,
+  settings: Pick<Settings, 'envelopes' | 'targetHistory'>,
+  month: string,
+): Envelope | undefined {
+  const id = envelopeOf(categoryId, settings, targetsFor(settings, month))
+  return envelopesOf(settings).find((e) => e.id === id)
 }
 
 /** Nature des opérations qu'un poste rattaché reçoit. */
@@ -192,6 +204,11 @@ export interface Targets {
   goals: Record<string, number>
   /** Cible de chaque dépense prévue du budget. */
   planned: Record<string, number>
+  /**
+   * Enveloppe de chaque catégorie de dépense dans ce budget (`envelopeOf`) ; une catégorie absente
+   * va dans celle de « Divers ».
+   */
+  parts: Record<string, string>
 }
 
 export interface Settings {
@@ -304,6 +321,11 @@ export function plannedIn(settings: Pick<Settings, 'planned'>, targets: Targets)
   return settings.planned.filter((p) => has(targets.planned, p.id))
 }
 
+/** Enveloppes d'un budget : celles qui y ont une cible, même nulle. */
+export function envelopesIn(settings: Pick<Settings, 'envelopes'>, targets: Pick<Targets, 'envelopes'>): Envelope[] {
+  return envelopesOf(settings).filter((e) => has(targets.envelopes, e.id))
+}
+
 /** Revenus prévus d'un budget : ceux qui y ont une cible, même nulle. */
 export function incomesIn(settings: Pick<Settings, 'incomes'>, targets: Targets): ExpectedIncome[] {
   return incomesOf(settings).filter((i) => has(targets.incomes, i.id))
@@ -314,12 +336,19 @@ export function goalsIn(settings: Pick<Settings, 'savingsGoals'>, targets: Targe
   return goalsOf(settings).filter((g) => has(targets.goals, g.id))
 }
 
-/** Liste des cibles d'une ligne du budget (dépense prévue, revenu prévu ou objectif). */
-export type LineKind = 'planned' | 'incomes' | 'goals'
+/** Liste des cibles d'une ligne du budget (dépense prévue, revenu prévu, enveloppe ou objectif). */
+export type LineKind = 'planned' | 'incomes' | 'envelopes' | 'goals'
 
 /** Montant d'une ligne dans le budget le plus récent qui la porte, pour la reprendre ailleurs. */
 export function lastTarget(settings: Pick<Settings, 'targetHistory'>, kind: LineKind, id: string): number {
   return settings.targetHistory.findLast((h) => has(h.targets[kind], id))?.targets[kind][id] ?? 0
+}
+
+/** Cibles sans une enveloppe : elle sort du budget, ses catégories vont dans `to`. */
+export function withoutEnvelope(targets: Targets, id: string, to: string): Targets {
+  const { [id]: _, ...envelopes } = targets.envelopes
+  const parts = Object.fromEntries(Object.entries(targets.parts).map(([c, e]) => [c, e === id ? to : e]))
+  return { ...targets, envelopes, parts }
 }
 
 /** Cibles sans une ligne : elle sort du budget. */
@@ -389,6 +418,24 @@ export function missingRequiredCategories(categories: Category[]): Category[] {
   return DEFAULT_SETTINGS.categories.filter((c) => isRequiredCategory(c.id) && !categories.some((x) => x.id === c.id))
 }
 
+/** Enveloppe de chaque catégorie de dépense dans le budget d'une base vierge. */
+const DEFAULT_PARTS: Record<string, string> = {
+  housing: 'essential',
+  [GROCERIES]: 'essential',
+  outings: 'pleasure',
+  transport: 'essential',
+  health: 'essential',
+  subscriptions: 'pleasure',
+  shopping: 'pleasure',
+  leisure: 'pleasure',
+  travel: 'pleasure',
+  kids: 'essential',
+  taxes: 'essential',
+  finance: 'essential',
+  giftsOut: 'pleasure',
+  [FALLBACK]: 'pleasure',
+}
+
 /**
  * Réglages d'une base vierge, pour tout le monde : des catégories standard, à renommer ou supprimer,
  * et deux objectifs d'épargne ; aucun compte, aucun montant, aucune dépense prévue, aucune règle.
@@ -399,20 +446,20 @@ export const DEFAULT_SETTINGS: Settings = {
   livretFloor: 0,
   tranches: { amount: 0, months: [] },
   categories: [
-    { id: 'housing', name: 'Logement', part: 'essential' },
-    { id: GROCERIES, name: 'Courses et quotidien', part: 'essential' },
-    { id: 'outings', name: 'Restos et sorties', part: 'pleasure' },
-    { id: 'transport', name: 'Transports', part: 'essential' },
-    { id: 'health', name: 'Santé', part: 'essential' },
-    { id: 'subscriptions', name: 'Abonnements et télécoms', part: 'pleasure' },
-    { id: 'shopping', name: 'Shopping', part: 'pleasure' },
-    { id: 'leisure', name: 'Loisirs et culture', part: 'pleasure' },
-    { id: 'travel', name: 'Vacances et voyages', part: 'pleasure' },
-    { id: 'kids', name: 'Enfants', part: 'essential' },
-    { id: 'taxes', name: 'Impôts et taxes', part: 'essential' },
-    { id: 'finance', name: 'Banque et assurances', part: 'essential' },
-    { id: 'giftsOut', name: 'Cadeaux et dons', part: 'pleasure' },
-    { id: FALLBACK, name: 'Divers', part: 'pleasure' },
+    { id: 'housing', name: 'Logement' },
+    { id: GROCERIES, name: 'Courses et quotidien' },
+    { id: 'outings', name: 'Restos et sorties' },
+    { id: 'transport', name: 'Transports' },
+    { id: 'health', name: 'Santé' },
+    { id: 'subscriptions', name: 'Abonnements et télécoms' },
+    { id: 'shopping', name: 'Shopping' },
+    { id: 'leisure', name: 'Loisirs et culture' },
+    { id: 'travel', name: 'Vacances et voyages' },
+    { id: 'kids', name: 'Enfants' },
+    { id: 'taxes', name: 'Impôts et taxes' },
+    { id: 'finance', name: 'Banque et assurances' },
+    { id: 'giftsOut', name: 'Cadeaux et dons' },
+    { id: FALLBACK, name: 'Divers' },
     { id: SALARY, name: 'Salaire', nature: 'income' },
     { id: 'benefits', name: 'Aides et allocations', nature: 'income' },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
@@ -438,9 +485,10 @@ export const DEFAULT_SETTINGS: Settings = {
         dca: 0,
         livretProvision: 0,
         incomes: { salary: 0 },
-        envelopes: {},
+        envelopes: { essential: 0, pleasure: 0 },
         goals: { dca: 0, livret: 0 },
         planned: {},
+        parts: DEFAULT_PARTS,
       },
     },
   ],
@@ -461,6 +509,7 @@ export const EMPTY_TARGETS: Targets = {
   envelopes: {},
   goals: {},
   planned: {},
+  parts: {},
 }
 
 /**
@@ -473,7 +522,8 @@ export function targetsFor(settings: Pick<Settings, 'targetHistory'>, month: str
 
 /** Toutes les cibles à zéro : un budget qui ne fixe rien (celui d'une base vierge). */
 function isEmptyTargets(targets: Targets): boolean {
-  const values = Object.values(targets).flatMap((v) => (typeof v === 'number' ? [v] : Object.values(v ?? {})))
+  const { parts: _, ...amounts } = targets
+  const values = Object.values(amounts).flatMap((v) => (typeof v === 'number' ? [v] : Object.values(v ?? {})))
   return values.every((v) => v === 0)
 }
 
@@ -531,16 +581,26 @@ export function budgetToCopy(settings: Pick<Settings, 'targetHistory'>, month: s
 }
 
 /**
+ * Cibles d'un budget vierge : aucune ligne, sauf les enveloppes du budget qu'il coupe, à zéro, avec
+ * leurs catégories : le budget quotidien a toujours où aller.
+ */
+function blankTargets(source: BudgetPeriod | undefined): Targets {
+  if (!source) return EMPTY_TARGETS
+  const envelopes = Object.fromEntries(Object.keys(source.targets.envelopes).map((id) => [id, 0]))
+  return { ...EMPTY_TARGETS, envelopes, parts: source.targets.parts }
+}
+
+/**
  * Nouveau budget à partir d'un mois ; il dure jusqu'au budget suivant. Il reprend les montants du
- * budget qui commence en `copy` (par défaut `budgetToCopy`), ou part vierge avec `copy` à `null`,
- * seulement après le premier budget : avant, il n'en serait pas un.
+ * budget qui commence en `copy` (par défaut `budgetToCopy`), ou part vierge avec `copy` à `null`
+ * (`blankTargets`), seulement après le premier budget : avant, il n'en serait pas un.
  */
 export function withNewBudget(history: History, from: string, copy?: string | null): History {
   const settings = { targetHistory: history }
   const periods = budgetPeriods(settings)
   if (!periods.length || history.some((h) => h.from === from)) return history
   let targets: Targets | undefined
-  if (copy === null) targets = from > periods[0].from ? EMPTY_TARGETS : undefined
+  if (copy === null) targets = from > periods[0].from ? blankTargets(budgetToCopy(settings, from)) : undefined
   else if (copy === undefined) targets = budgetToCopy(settings, from)?.targets
   else targets = periods.find((p) => p.from === copy)?.targets
   if (!targets) return history
@@ -563,7 +623,7 @@ export function withoutBudget(history: History, from: string): History {
 
 /** Total prévu du budget quotidien : la somme des enveloppes. */
 export function envelopesTarget(settings: Pick<Settings, 'envelopes'>, targets: Targets): number {
-  return envelopesOf(settings).reduce((s, e) => s + envelopeTarget(e.id, targets), 0)
+  return envelopesIn(settings, targets).reduce((s, e) => s + envelopeTarget(e.id, targets), 0)
 }
 
 /** Marge cible : revenus prévus moins tout ce qui est planifié. */
@@ -789,12 +849,17 @@ export const SETTINGS_VERSION = 4
 /** Nature enregistrée : `salary` est l'ancienne nature du salaire, devenu un revenu comme un autre. */
 type SavedNature = CategoryNature | 'salary'
 
-/** Cibles enregistrées : d'avant les listes, elles n'en ont pas forcément. */
-type SavedTargets = Omit<Targets, 'incomes' | 'envelopes' | 'goals'> & Partial<Pick<Targets, 'incomes' | 'envelopes' | 'goals'>>
+/**
+ * Cibles enregistrées : d'avant les listes, elles n'en ont pas forcément ; d'avant les enveloppes
+ * par budget, pas de rattachement des catégories.
+ */
+type SavedTargets = Omit<Targets, 'incomes' | 'envelopes' | 'goals' | 'parts'> &
+  Partial<Pick<Targets, 'incomes' | 'envelopes' | 'goals' | 'parts'>>
 
 /** Réglages tels qu'enregistrés, éventuellement dans un format plus ancien. */
 export type SavedSettings = Omit<StoredSettings, 'categories' | 'targetHistory'> & {
-  categories: (Omit<Category, 'nature'> & { nature?: SavedNature })[]
+  /** `part` : enveloppe de la catégorie, commune à tous les budgets avant les enveloppes par budget. */
+  categories: (Omit<Category, 'nature'> & { nature?: SavedNature; part?: string })[]
   targetHistory: { from: string; targets: SavedTargets }[]
 }
 
@@ -807,7 +872,7 @@ export type SavedSettings = Omit<StoredSettings, 'categories' | 'targetHistory'>
 function explicitTargets(
   saved: SavedTargets,
   lines: { incomes: string[]; envelopes: string[]; goals: string[] },
-): Targets {
+): Omit<Targets, 'parts'> & Pick<SavedTargets, 'parts'> {
   const legacy = {
     incomes: { salary: saved.salary },
     envelopes: { essential: saved.envelopeGroceries, pleasure: saved.envelope - saved.envelopeGroceries },
@@ -827,21 +892,29 @@ function explicitTargets(
   const goals = explicit('goals', true)
   const legacyZero = Object.values(legacy).every((list) => Object.values(list).every((amount) => amount === 0))
   if (incomes === saved.incomes && envelopes === saved.envelopes && goals === saved.goals && legacyZero) {
-    return saved as Targets
+    return saved as Omit<Targets, 'parts'> & Pick<SavedTargets, 'parts'>
   }
   return { ...saved, salary: 0, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, incomes, envelopes, goals }
 }
 
-/** Historique des cibles au format courant (`explicitTargets`). */
-function explicitHistory(saved: SavedSettings): Settings['targetHistory'] {
+/**
+ * Historique des cibles au format courant (`explicitTargets`). Un budget d'avant les enveloppes par
+ * budget les avait toutes, ses catégories rattachées comme dans `legacyParts` : il reçoit toutes
+ * les enveloppes (à zéro celles sans montant) et ce rattachement.
+ */
+function explicitHistory(saved: SavedSettings, legacyParts: Record<string, string>): Settings['targetHistory'] {
   const lines = {
     incomes: incomesOf(saved).map((i) => i.id),
     envelopes: envelopesOf(saved).map((e) => e.id),
     goals: goalsOf(saved).map((g) => g.id),
   }
   const history = saved.targetHistory.map((h) => {
-    const targets = explicitTargets(h.targets, lines)
-    return targets === h.targets ? (h as Settings['targetHistory'][number]) : { ...h, targets }
+    const explicit = explicitTargets(h.targets, lines)
+    if (explicit.parts !== undefined) {
+      return explicit === h.targets ? (h as Settings['targetHistory'][number]) : { ...h, targets: explicit as Targets }
+    }
+    const envelopes = { ...Object.fromEntries(lines.envelopes.map((id) => [id, 0])), ...explicit.envelopes }
+    return { ...h, targets: { ...explicit, envelopes, parts: legacyParts } }
   })
   const changed = history.some((h, i) => h !== saved.targetHistory[i])
   return changed ? history : (saved.targetHistory as Settings['targetHistory'])
@@ -864,10 +937,10 @@ const LEGACY_ESSENTIAL = new Set(['daily', 'housing', 'transport', 'health', 'ki
  * Réglages enregistrés remis au format courant, sans rien perdre : règles d'enseignes retirées
  * de l'application, catégories indispensables manquantes rajoutées, enveloppes et revenus prévus
  * explicites (Essentiel et Plaisir, Salaire de référence), nature explicite pour chaque catégorie
- * d'avant les natures (l'ancienne nature « salaire » devient un revenu), enveloppe explicite
- * pour chaque catégorie de dépense (celle d'avant, sinon Essentiel ou Plaisir comme avant), et
- * plus aucun rattachement de catégorie à un poste prévu : seules les règles et les choix manuels
- * rattachent une opération à une dépense ou un revenu prévu ; cibles au format courant
+ * d'avant les natures (l'ancienne nature « salaire » devient un revenu), plus aucune enveloppe ni
+ * aucun rattachement à un poste prévu sur une catégorie : l'enveloppe se choisit dans chaque budget
+ * (celle d'avant, sinon Essentiel ou Plaisir comme avant), et seules les règles et les choix
+ * manuels rattachent une opération à une dépense ou un revenu prévu ; cibles au format courant
  * (`explicitHistory`). Renvoie l'objet reçu quand rien ne change.
  */
 export function normalizeSettings(saved: SavedSettings): StoredSettings {
@@ -880,24 +953,21 @@ export function normalizeSettings(saved: SavedSettings): StoredSettings {
   }
 
   let changed = false
+  const legacyParts: Record<string, string> = {}
   const categories = saved.categories.map((c): Category => {
     const savedNature = c.nature ?? LEGACY_NATURE[c.id]
     const nature: CategoryNature | undefined = savedNature === 'salary' ? 'income' : savedNature
     const isExpense = nature === undefined || nature === 'expense'
-    const part = isExpense ? (hasEnvelope(c.part) ? c.part : legacyEnvelope(c.id)) : undefined
-    if (nature === c.nature && part === c.part && c.plannedId === undefined) return c as Category
+    if (isExpense) legacyParts[c.id] = hasEnvelope(c.part) ? c.part! : legacyEnvelope(c.id)
+    if (nature === c.nature && c.part === undefined && c.plannedId === undefined) return c as Category
     changed = true
     const { nature: _nature, part: _part, plannedId: _plannedId, ...rest } = c
-    return {
-      ...rest,
-      ...(nature !== undefined ? { nature } : {}),
-      ...(part !== undefined ? { part } : {}),
-    }
+    return { ...rest, ...(nature !== undefined ? { nature } : {}) }
   })
   const missing = missingRequiredCategories(categories)
   const rules = saved.rules.filter((rule) => !isRetiredRule(rule))
   const referenceIncome = referenceIncomeOf(saved)
-  const targetHistory = explicitHistory(saved)
+  const targetHistory = explicitHistory(saved, legacyParts)
   const explicit =
     saved.envelopes?.length && saved.incomes !== undefined && saved.referenceIncome === referenceIncome
   if (

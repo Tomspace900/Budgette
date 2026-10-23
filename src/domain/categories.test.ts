@@ -133,10 +133,12 @@ describe('réglages enregistrés', () => {
     expect(categories.find((c) => c.id === SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
   })
 
-  it('avant les enveloppes : Essentiel et Plaisir deviennent des enveloppes, chaque dépense reçoit la sienne', () => {
+  it('avant les enveloppes : Essentiel et Plaisir deviennent des enveloppes, chaque dépense reçoit la sienne dans chaque budget', () => {
     const { envelopes: _e, incomes: _i, referenceIncome: _r, ...before } = stored
+    const { parts: _parts, ...targets } = stored.targetHistory[0].targets
     const saved: SavedSettings = {
       ...before,
+      targetHistory: [{ from: '2026-01', targets: { ...targets, envelopes: { essential: 30000 } } }],
       categories: [
         { id: 'housing', name: 'Logement' },
         { id: 'outings', name: 'Restos' },
@@ -154,12 +156,14 @@ describe('réglages enregistrés', () => {
     ])
     expect(next).toMatchObject({ incomes: [{ id: 'salary', name: 'Salaire' }], referenceIncome: 'salary' })
     const byId = (id: string) => next.categories.find((c) => c.id === id)
-    expect(byId('housing')?.part).toBe('essential')
-    expect(byId('outings')?.part).toBe('pleasure')
-    expect(byId('mine')?.part).toBe('pleasure')
-    // Une part choisie reste ; une catégorie ne rattache plus à aucune ligne prévue.
-    expect(byId('transport')?.part).toBe('pleasure')
-    expect(byId('travel')).toEqual({ id: 'travel', name: 'Voyages', part: 'pleasure' })
+    // L'enveloppe passe de la catégorie au budget, qui reçoit toutes les enveloppes. Une enveloppe
+    // choisie reste ; une catégorie ne rattache plus à aucune ligne prévue.
+    expect(next.targetHistory[0].targets).toMatchObject({
+      envelopes: { essential: 30000, pleasure: 0 },
+      parts: { housing: 'essential', outings: 'pleasure', mine: 'pleasure', transport: 'pleasure', travel: 'pleasure' },
+    })
+    expect(byId('transport')).toEqual({ id: 'transport', name: 'Transports' })
+    expect(byId('travel')).toEqual({ id: 'travel', name: 'Voyages' })
     expect(byId(SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
     expect(byId('giftsIn')).toEqual({ id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' })
     // Une seconde fois, rien ne change.
@@ -178,7 +182,7 @@ describe('réglages enregistrés', () => {
           from: '2026-01',
           targets: { salary: 250000, envelope: 50000, envelopeGroceries: 30000, dca: 20000, livretProvision: 10000, planned: { rent: 80000 } },
         },
-        { from: '2026-06', targets: { ...EMPTY_TARGETS, planned: { rent: 85000 } } },
+        { from: '2026-06', targets: { ...EMPTY_TARGETS, planned: { rent: 85000 }, parts: undefined } },
       ],
     }
     const next = normalizeSettings(saved)
@@ -189,9 +193,10 @@ describe('réglages enregistrés', () => {
         envelopes: { essential: 30000, pleasure: 20000 },
         goals: { dca: 20000, livret: 10000 },
         planned: { rent: 80000 },
+        parts: stored.targetHistory[0].targets.parts,
       },
-      // Un budget aux listes déjà là les garde.
-      { ...EMPTY_TARGETS, planned: { rent: 85000 } },
+      // Un budget aux listes déjà là les garde ; il reçoit les enveloppes, à zéro.
+      { ...EMPTY_TARGETS, planned: { rent: 85000 }, envelopes: { essential: 0, pleasure: 0 }, parts: stored.targetHistory[0].targets.parts },
     ])
     expect(normalizeSettings(next)).toBe(next)
   })

@@ -12,8 +12,7 @@ import { PostePicker } from '@/components/PostePicker'
 import { accountOf, KIND_LABEL } from '@/domain/accounts'
 import { smoothingOf } from '@/domain/budget'
 import {
-  envelopeOf,
-  envelopesOf,
+  envelopeAt,
   matchingRules,
   natureOf,
   NOT_PLANNED,
@@ -85,7 +84,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
   // Un rattachement ne compte que vers une ligne de même nature que la catégorie.
   const poste = plannedPoste(resolution.plannedId, settings)
   const shownPoste = poste && POSTE_NATURE[poste.kind] === nature ? poste.id : NOT_PLANNED
-  const envelopeName = envelopesOf(settings).find((e) => e.id === envelopeOf(resolution.categoryId, settings))?.name
+  const envelopeName = envelopeAt(resolution.categoryId, settings, t.budgetMonth)?.name
   const canFlag = isExpense
   const smoothMonths = settings.smoothing[t.id]
   // Le paiement d'une dépense annuelle se lisse de lui-même sur les mois qu'il couvre.

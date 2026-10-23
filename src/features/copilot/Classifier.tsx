@@ -11,8 +11,7 @@ import { classificationCandidates, type Suggestion } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
 import { DESCRIPTION_MAX, LABEL_MAX, shownLabel } from '@/domain/labels'
 import {
-  envelopeOf,
-  envelopesOf,
+  envelopeAt,
   natureOf,
   NOT_PLANNED,
   plannedPoste,
@@ -280,7 +279,7 @@ export function Classifier({
   /** Détail modifiable d'une opération de la revue, appliqué avec le reste à la validation. */
   const details = (s: Suggestion, t: Transaction) => {
     const nature = natureFor(s, settings)
-    const envelope = s.categoryId ? envelopesOf(settings).find((e) => e.id === envelopeOf(s.categoryId!, settings)) : undefined
+    const envelope = s.categoryId ? envelopeAt(s.categoryId, settings, t.budgetMonth) : undefined
     const treatment: Treatment = s.exceptional ? 'exceptional' : s.smoothing ? 'smoothed' : 'month'
     const field = 'space-y-1 text-xs text-muted-foreground'
     return (

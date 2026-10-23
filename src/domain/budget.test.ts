@@ -39,7 +39,14 @@ const settings: Settings = {
   targetHistory: [
     {
       from: '2026-01',
-      targets: { ...EMPTY_TARGETS, incomes: { salary: 250000 }, envelopes: { essential: 30000, pleasure: 20000 }, goals: { dca: 20000, livret: 10000 }, planned: {} },
+      targets: {
+        ...EMPTY_TARGETS,
+        incomes: { salary: 250000 },
+        envelopes: { essential: 30000, pleasure: 20000 },
+        goals: { dca: 20000, livret: 10000 },
+        planned: {},
+        parts: DEFAULT_SETTINGS.targetHistory[0].targets.parts,
+      },
     },
   ],
 }
@@ -248,9 +255,17 @@ describe('essentiel et plaisir', () => {
     ])
   })
 
-  it('la part choisie sur une catégorie passe avant celle par défaut', () => {
-    const categories = base.categories.map((c) => (c.id === 'transport' ? { ...c, part: 'pleasure' as const } : c))
-    expect(parts({ ...base, categories }).map((p) => p.actual)).toEqual([12000, 7000])
+  it('l’enveloppe choisie pour une catégorie dans le budget passe avant celle par défaut', () => {
+    const targets = base.targetHistory[0].targets
+    const moved = { ...targets, parts: { ...targets.parts, transport: 'pleasure' } }
+    expect(parts({ ...base, targetHistory: [{ from: '2026-01', targets: moved }] }).map((p) => p.actual)).toEqual([12000, 7000])
+  })
+
+  it('une catégorie sans enveloppe dans le budget va dans celle de Divers', () => {
+    const targets = base.targetHistory[0].targets
+    const { transport: _, ...parts_ } = targets.parts
+    const without = { ...targets, parts: { ...parts_, misc: 'essential' } }
+    expect(parts({ ...base, targetHistory: [{ from: '2026-01', targets: without }] }).map((p) => p.actual)).toEqual([15000, 4000])
   })
 })
 
@@ -278,10 +293,17 @@ describe('enveloppes', () => {
   const three: Settings = {
     ...settings,
     envelopes: [...DEFAULT_SETTINGS.envelopes!, { id: 'car', name: 'Voiture' }],
-    categories: [...settings.categories, { id: 'fuel', name: 'Carburant', part: 'car' }],
+    categories: [...settings.categories, { id: 'fuel', name: 'Carburant' }],
     assignments: { courses: 'daily', essence: 'fuel', resto: 'outings' },
     targetHistory: [
-      { from: '2026-01', targets: { ...settings.targetHistory[0].targets, envelopes: { essential: 30000, car: 8000, pleasure: 20000 } } },
+      {
+        from: '2026-01',
+        targets: {
+          ...settings.targetHistory[0].targets,
+          envelopes: { essential: 30000, car: 8000, pleasure: 20000 },
+          parts: { ...settings.targetHistory[0].targets.parts, fuel: 'car' },
+        },
+      },
     ],
   }
 
@@ -399,10 +421,16 @@ describe('budgets datés', () => {
   it('un nouveau budget reprend celui qu’on choisit, ou part vierge après le premier budget', () => {
     expect(withNewBudget(history, '2026-12', '2026-09').find((h) => h.from === '2026-12')?.targets).toBe(filled)
     const blank = withNewBudget(history, '2026-12', null)
-    expect(blank.find((h) => h.from === '2026-12')?.targets).toBe(EMPTY_TARGETS)
-    // Vierge, il reste un budget : ses mois n'ont plus les montants d'avant.
+    // Vierge : aucune ligne, sauf les enveloppes du budget qu'il coupe, à zéro, avec leurs catégories.
+    const targets = blank.find((h) => h.from === '2026-12')?.targets
+    expect(targets).toEqual({
+      ...EMPTY_TARGETS,
+      envelopes: Object.fromEntries(Object.keys(october.envelopes).map((id) => [id, 0])),
+      parts: october.parts,
+    })
+    // Il reste un budget : ses mois n'ont plus les montants d'avant.
     expect(shape(blank).at(-1)).toEqual({ from: '2026-12', to: undefined })
-    expect(periodAt(budgetPeriods({ targetHistory: blank }), '2027-01')?.targets).toBe(EMPTY_TARGETS)
+    expect(periodAt(budgetPeriods({ targetHistory: blank }), '2027-01')?.targets).toBe(targets)
     // Avant le premier budget, un budget vierge n'en serait pas un.
     expect(withNewBudget(history, '2026-08', null)).toBe(history)
     expect(withNewBudget(history, '2026-12', '2025-01')).toBe(history)
