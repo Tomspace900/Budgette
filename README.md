@@ -179,10 +179,7 @@ Un seul revenu prévu est le **revenu par défaut** : celui qui décide du mois 
 l'enveloppe par défaut de chaque budget tant qu'on ne lui en choisit pas une autre.
 
 Les réglages enregistrés avant les lignes sont repris sans perte : Essentiel et Plaisir
-deviennent des enveloppes (cibles reprises des anciens montants), chaque budget reçoit toutes les
-enveloppes (à zéro celles sans montant) et l'enveloppe de chaque catégorie de dépense (celle
-choisie sur la catégorie, sinon celle d'avant), avec pour enveloppe par défaut celle de « Divers »,
-l'ancienne nature
+deviennent des enveloppes (cibles reprises des anciens montants), l'ancienne nature
 « Salaire » devient un revenu, une catégorie ne rattache plus à aucune ligne prévue, et la règle
 d'un livret ou d'un placement reçoit l'objectif de son compte.
 
