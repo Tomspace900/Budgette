@@ -166,7 +166,7 @@ describe('réglages enregistrés', () => {
     expect(normalizeSettings(next)).toBe(next)
   })
 
-  it('avant les listes : chaque cible rejoint la sienne, une ligne sans cible rejoint chaque budget', () => {
+  it('avant les listes : chaque cible rejoint la sienne ; une ligne sans cible reste hors des budgets', () => {
     const saved: SavedSettings = {
       ...stored,
       planned: [
@@ -188,10 +188,10 @@ describe('réglages enregistrés', () => {
         incomes: { salary: 250000 },
         envelopes: { essential: 30000, pleasure: 20000 },
         goals: { dca: 20000, livret: 10000 },
-        planned: { rent: 80000, gym: 0 },
+        planned: { rent: 80000 },
       },
-      // Un budget aux listes déjà là les garde : seule la ligne qu'aucun budget ne portait s'ajoute.
-      { ...EMPTY_TARGETS, planned: { rent: 85000, gym: 0 } },
+      // Un budget aux listes déjà là les garde.
+      { ...EMPTY_TARGETS, planned: { rent: 85000 } },
     ])
     expect(normalizeSettings(next)).toBe(next)
   })

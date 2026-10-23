@@ -317,9 +317,9 @@ export function goalsIn(settings: Pick<Settings, 'savingsGoals'>, targets: Targe
 /** Liste des cibles d'une ligne du budget (dépense prévue, revenu prévu ou objectif). */
 export type LineKind = 'planned' | 'incomes' | 'goals'
 
-/** La ligne a une cible dans au moins un budget. */
-export function isInSomeBudget(settings: Pick<Settings, 'targetHistory'>, kind: LineKind, id: string): boolean {
-  return settings.targetHistory.some((h) => has(h.targets[kind], id))
+/** Montant d'une ligne dans le budget le plus récent qui la porte, pour la reprendre ailleurs. */
+export function lastTarget(settings: Pick<Settings, 'targetHistory'>, kind: LineKind, id: string): number {
+  return settings.targetHistory.findLast((h) => has(h.targets[kind], id))?.targets[kind][id] ?? 0
 }
 
 /** Cibles sans une ligne : elle sort du budget. */
@@ -832,10 +832,7 @@ function explicitTargets(
   return { ...saved, salary: 0, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, incomes, envelopes, goals }
 }
 
-/**
- * Historique des cibles au format courant (`explicitTargets`). Une ligne qu'aucun budget ne porte
- * était comptée partout à zéro : elle rejoint chaque budget, à zéro.
- */
+/** Historique des cibles au format courant (`explicitTargets`). */
 function explicitHistory(saved: SavedSettings): Settings['targetHistory'] {
   const lines = {
     incomes: incomesOf(saved).map((i) => i.id),
@@ -846,26 +843,8 @@ function explicitHistory(saved: SavedSettings): Settings['targetHistory'] {
     const targets = explicitTargets(h.targets, lines)
     return targets === h.targets ? (h as Settings['targetHistory'][number]) : { ...h, targets }
   })
-  const orphans = (kind: LineKind, ids: string[]) => ids.filter((id) => !history.some((h) => has(h.targets[kind], id)))
-  const missing = {
-    planned: orphans('planned', saved.planned.map((p) => p.id)),
-    incomes: orphans('incomes', lines.incomes),
-    goals: orphans('goals', lines.goals),
-  }
-  if (Object.values(missing).every((ids) => ids.length === 0)) {
-    const changed = history.some((h, i) => h !== saved.targetHistory[i])
-    return changed ? history : (saved.targetHistory as Settings['targetHistory'])
-  }
-  const zeros = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, 0]))
-  return history.map((h) => ({
-    ...h,
-    targets: {
-      ...h.targets,
-      planned: { ...zeros(missing.planned), ...h.targets.planned },
-      incomes: { ...zeros(missing.incomes), ...h.targets.incomes },
-      goals: { ...zeros(missing.goals), ...h.targets.goals },
-    },
-  }))
+  const changed = history.some((h, i) => h !== saved.targetHistory[i])
+  return changed ? history : (saved.targetHistory as Settings['targetHistory'])
 }
 
 /** Nature des catégories enregistrées avant que les catégories en aient une. */

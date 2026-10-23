@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mutation = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/convex', () => ({ mutate: mutation, reportSyncError: vi.fn() }))
 
-import { DEFAULT_SETTINGS, targetsFor } from '@/domain/settings'
+import { DEFAULT_SETTINGS, lastTarget, targetsFor } from '@/domain/settings'
 import { ensureAccountRules, receiveRemoteSettings, restoreSettings, snapshotSettings, useSettings } from './settings'
 
 const { assignments: _assignments, plannedLinks: _plannedLinks, smoothing: _smoothing, ...defaults } = DEFAULT_SETTINGS
@@ -182,7 +182,7 @@ describe('règles des comptes', () => {
 })
 
 describe('lignes de chaque budget', () => {
-  it('une ligne retirée d’un budget reste dans les autres ; retirée du dernier, elle est supprimée', async () => {
+  it('une ligne retirée d’un budget reste dans les autres, et reste disponible retirée du dernier ; supprimée partout, elle part', async () => {
     receiveRemoteSettings(defaults)
     const state = useSettings.getState()
     const gym = state.addPlanned('Sport')
@@ -193,10 +193,19 @@ describe('lignes de chaque budget', () => {
     useSettings.getState().removeLine('planned', gym, '2026-06')
     let after = useSettings.getState()
     expect(after.planned.some((p) => p.id === gym)).toBe(true)
+    // Reprise ailleurs, au montant du budget qui la porte encore.
+    expect(lastTarget(after, 'planned', gym)).toBe(3000)
     expect(targetsFor(after, '2026-06').planned).not.toHaveProperty(gym)
     expect(targetsFor(after, '2026-01').planned[gym]).toBe(3000)
 
+    // Retirée du dernier budget qui la portait, elle reste, prête à être reprise.
     useSettings.getState().removeLine('planned', gym, '2026-01')
+    after = useSettings.getState()
+    expect(after.planned.some((p) => p.id === gym)).toBe(true)
+    expect(targetsFor(after, '2026-01').planned).not.toHaveProperty(gym)
+    expect(mutation).not.toHaveBeenCalledWith(expect.anything(), { field: 'planned', id: gym })
+
+    useSettings.getState().deleteLine('planned', gym)
     after = useSettings.getState()
     expect(after.planned.some((p) => p.id === gym)).toBe(false)
     expect(after.rules.find((r) => r.contains === 'FITNESS')).not.toHaveProperty('plannedId')
@@ -204,7 +213,7 @@ describe('lignes de chaque budget', () => {
     await vi.runAllTimersAsync()
   })
 
-  it('un budget supprimé emporte les lignes qu’il était seul à porter', async () => {
+  it('un budget supprimé garde les lignes qu’il était seul à porter', async () => {
     receiveRemoteSettings(defaults)
     useSettings.getState().setTargets('2026-01', (t) => ({ ...t, incomes: { ...t.incomes, salary: 250000 } }))
     useSettings.getState().addBudget('2026-06')
@@ -213,7 +222,8 @@ describe('lignes de chaque budget', () => {
 
     useSettings.getState().removeBudget('2026-06')
     const after = useSettings.getState()
-    expect(after.planned.some((p) => p.id === gym)).toBe(false)
+    expect(after.planned.some((p) => p.id === gym)).toBe(true)
+    expect(lastTarget(after, 'planned', gym)).toBe(0)
     expect(after.incomes?.map((i) => i.id)).toEqual(['salary'])
     await vi.runAllTimersAsync()
   })
