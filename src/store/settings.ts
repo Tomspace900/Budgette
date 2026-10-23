@@ -8,7 +8,6 @@ import {
   goalsOf,
   incomesOf,
   type LineKind,
-  referenceIncomeOf,
   type SavingsGoal,
   FALLBACK,
   isRequiredCategory,
@@ -55,13 +54,10 @@ interface SettingsState extends Settings {
   /** Renvoie l'identifiant du revenu prévu créé. */
   addIncome: (name: string) => string
   renameIncome: (id: string, name: string) => void
-  /** Ses catégories deviennent d'autres revenus ; s'il était la référence, le premier restant l'est. */
-  removeIncome: (id: string) => void
   setReferenceIncome: (id: string) => void
   /** Renvoie l'identifiant de la dépense prévue créée. */
   addPlanned: (name: string) => string
   updatePlanned: (id: string, patch: Partial<Omit<PlannedExpense, 'id'>>) => void
-  removePlanned: (id: string) => void
   /**
    * Change la périodicité d'une dépense prévue. Ses cibles passent d'un montant par mois à un
    * montant par an (×12) ou l'inverse (÷12) : sa part mensuelle dans le budget ne bouge pas.
@@ -78,8 +74,6 @@ interface SettingsState extends Settings {
   /** Renvoie l'identifiant de l'objectif créé. */
   addGoal: (name: string, type: SavingsGoal['type']) => string
   updateGoal: (id: string, patch: Partial<Pick<SavingsGoal, 'name'>>) => void
-  /** Ses comptes rejoignent le premier objectif de leur type ; ses cibles restent dans l'historique. */
-  removeGoal: (id: string) => void
   setLivretFloor: (amount: number) => void
   /** Ajoute un budget à partir de `from`, repris d'un autre ou vierge (`withNewBudget`). */
   addBudget: (from: string, copy?: string | null) => void
@@ -95,11 +89,6 @@ interface SettingsState extends Settings {
    * La ligne reste, prête à être reprise dans un budget, même si plus aucun ne la porte.
    */
   removeLine: (kind: LineKind, id: string, from: string) => void
-  /**
-   * Supprime une ligne de tous les budgets, avec ce qui la vise : ses règles en sont détachées,
-   * ses rattachements manuels effacés.
-   */
-  deleteLine: (kind: LineKind, id: string) => void
   /** Modifie les cibles à partir du mois donné, sans toucher aux mois antérieurs. */
   setTargets: (from: string, change: (targets: Targets) => Targets) => void
 }
@@ -107,21 +96,12 @@ interface SettingsState extends Settings {
 const uid = () => crypto.randomUUID().slice(0, 8)
 const without = (choices: Record<string, string>, targetId: string) =>
   Object.fromEntries(Object.entries(choices).filter(([, id]) => id !== targetId))
-/** Une ligne prévue supprimée : ses règles continuent de classer dans leur catégorie, sans elle. */
-const detached = (state: Pick<Settings, 'rules' | 'plannedLinks'>, id: string) => ({
-  rules: state.rules.map((r) => {
-    if (r.plannedId !== id) return r
-    const { plannedId: _, ...rest } = r
-    return rest
-  }),
-  plannedLinks: without(state.plannedLinks, id),
-})
 const withChoice = (choices: Record<string, string>, txId: string, id: string | null) => {
   const { [txId]: _, ...rest } = choices
   return id === null ? rest : { ...rest, [txId]: id }
 }
 
-export const useSettings = create<SettingsState>()((set, get) => ({
+export const useSettings = create<SettingsState>()((set) => ({
       ...DEFAULT_SETTINGS,
 
       // Les classements manuels vivent dans Convex : affichage immédiat, puis écriture serveur.
@@ -201,17 +181,6 @@ export const useSettings = create<SettingsState>()((set, get) => ({
       },
       renameIncome: (id, name) =>
         set((state) => ({ incomes: incomesOf(state).map((i) => (i.id === id ? { ...i, name } : i)) })),
-      removeIncome: (id) => {
-        mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
-        set((state) => {
-          const incomes = incomesOf(state).filter((i) => i.id !== id)
-          return {
-            incomes,
-            referenceIncome: referenceIncomeOf({ incomes, referenceIncome: state.referenceIncome }),
-            ...detached(state, id),
-          }
-        })
-      },
       setReferenceIncome: (referenceIncome) => set({ referenceIncome }),
 
       addPlanned: (name) => {
@@ -221,11 +190,6 @@ export const useSettings = create<SettingsState>()((set, get) => ({
       },
       updatePlanned: (id, patch) =>
         set(({ planned }) => ({ planned: planned.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
-      removePlanned: (id) => {
-        mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
-        set((state) => ({ planned: state.planned.filter((p) => p.id !== id), ...detached(state, id) }))
-      },
-
       setPlannedPeriod: (id, period) =>
         set(({ planned, targetHistory }) => {
           const current = planned.find((p) => p.id === id)
@@ -274,18 +238,6 @@ export const useSettings = create<SettingsState>()((set, get) => ({
       },
       updateGoal: (id, patch) =>
         set((state) => ({ savingsGoals: goalsOf(state).map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
-      removeGoal: (id) => {
-        mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
-        set((state) => ({
-          savingsGoals: goalsOf(state).filter((g) => g.id !== id),
-          ...detached(state, id),
-          accounts: state.accounts?.map((a) => {
-            if (a.goal !== id) return a
-            const { goal: _, ...rest } = a
-            return rest
-          }),
-        }))
-      },
       setLivretFloor: (livretFloor) => set({ livretFloor }),
       addBudget: (from, copy) =>
         set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from, copy) })),
@@ -295,15 +247,6 @@ export const useSettings = create<SettingsState>()((set, get) => ({
         set(({ targetHistory }) => ({
           targetHistory: targetHistory.map((h) => (h.from === from ? { ...h, targets: withoutLine(h.targets, kind, id) } : h)),
         })),
-      deleteLine: (kind, id) => {
-        set(({ targetHistory }) => ({
-          targetHistory: targetHistory.map((h) => ({ ...h, targets: withoutLine(h.targets, kind, id) })),
-        }))
-        const state = get()
-        if (kind === 'planned') state.removePlanned(id)
-        else if (kind === 'incomes') state.removeIncome(id)
-        else state.removeGoal(id)
-      },
 
 }))
 

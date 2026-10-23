@@ -182,7 +182,7 @@ describe('règles des comptes', () => {
 })
 
 describe('lignes de chaque budget', () => {
-  it('une ligne retirée d’un budget reste dans les autres, et reste disponible retirée du dernier ; supprimée partout, elle part', async () => {
+  it('une ligne retirée d’un budget reste dans les autres, et reste disponible retirée du dernier', async () => {
     receiveRemoteSettings(defaults)
     const state = useSettings.getState()
     const gym = state.addPlanned('Sport')
@@ -204,12 +204,6 @@ describe('lignes de chaque budget', () => {
     expect(after.planned.some((p) => p.id === gym)).toBe(true)
     expect(targetsFor(after, '2026-01').planned).not.toHaveProperty(gym)
     expect(mutation).not.toHaveBeenCalledWith(expect.anything(), { field: 'planned', id: gym })
-
-    useSettings.getState().deleteLine('planned', gym)
-    after = useSettings.getState()
-    expect(after.planned.some((p) => p.id === gym)).toBe(false)
-    expect(after.rules.find((r) => r.contains === 'FITNESS')).not.toHaveProperty('plannedId')
-    expect(mutation).toHaveBeenCalledWith(expect.anything(), { field: 'planned', id: gym })
     await vi.runAllTimersAsync()
   })
 
@@ -251,14 +245,4 @@ describe('enveloppes et revenus prévus', () => {
     await vi.runAllTimersAsync()
   })
 
-  it('un revenu prévu supprimé laisse ses catégories en autres revenus et cède la référence', async () => {
-    receiveRemoteSettings(defaults)
-    const { addIncome, removeIncome } = useSettings.getState()
-    const caf = addIncome('CAF')
-    removeIncome('salary')
-    const state = useSettings.getState()
-    expect(state.referenceIncome).toBe(caf)
-    expect(state.categories.find((c) => c.id === 'salary')?.plannedId).toBeUndefined()
-    await vi.runAllTimersAsync()
-  })
 })

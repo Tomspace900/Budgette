@@ -147,9 +147,8 @@ ligne : une dépense va dans l'enveloppe de sa catégorie (une annuelle n'y est 
 revenu parmi les autres revenus, l'épargne n'alimente aucun objectif. « Retirer de ce budget »
 l'enlève du budget affiché seulement ; même quand plus aucun budget ne la porte (dernier retrait,
 ou budget supprimé qui était seul à l'avoir), elle reste, et « Nouvelle … » propose de la reprendre
-dans le budget affiché, au montant du budget le plus récent qui la porte (sinon à zéro).
-« Supprimer partout » la retire de tous les budgets et la supprime : ses règles en sont détachées
-et ses rattachements manuels effacés. Les **enveloppes**, elles, valent pour tous les budgets : seul
+dans le budget affiché, au montant du budget le plus récent qui la porte (sinon à zéro). Une
+ligne ne se supprime pas : elle garde ses règles et ses rattachements. Les **enveloppes**, elles, valent pour tous les budgets : seul
 leur montant change d'un budget à l'autre, et une enveloppe sans montant y est à zéro. Le nom et
 la périodicité d'une ligne sont communs à tous ses budgets.
 Une opération rejoint une ligne de deux façons seulement :

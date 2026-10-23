@@ -1,4 +1,4 @@
-import { EyeOff, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
@@ -407,24 +407,13 @@ function FormActions({
   editing,
   valid,
   onRemove,
-  children,
+  removeLabel = 'Supprimer',
 }: {
   editing: boolean
   valid: boolean
   onRemove?: () => void
-  /** Actions de retrait, sous le bouton d'enregistrement, à la place de « Supprimer ». */
-  children?: React.ReactNode
+  removeLabel?: string
 }) {
-  if (children) {
-    return (
-      <div className="space-y-2 pt-2">
-        <Button type="submit" className="w-full" disabled={!valid}>
-          {editing ? 'Enregistrer' : 'Ajouter'}
-        </Button>
-        <div className="flex flex-wrap justify-between gap-1">{children}</div>
-      </div>
-    )
-  }
   return (
     <div className="flex flex-wrap items-center gap-2 pt-2">
       <Button type="submit" disabled={!valid}>
@@ -432,17 +421,14 @@ function FormActions({
       </Button>
       {onRemove && (
         <Button type="button" variant="ghost" className="ml-auto text-loss" onClick={onRemove}>
-          <Trash2 /> Supprimer
+          <Trash2 /> {removeLabel}
         </Button>
       )}
     </div>
   )
 }
 
-/**
- * Une ligne du budget affiché se retire de ce budget seulement : elle reste, prête à être reprise.
- * « Supprimer partout » l'enlève de tous les budgets, avec ce qui la vise (`deleteLine`).
- */
+/** Une ligne du budget affiché se retire de ce budget seulement : elle reste, prête à être reprise. */
 function LineActions({
   kind,
   line,
@@ -463,34 +449,17 @@ function LineActions({
   if (!line) return <FormActions editing={false} valid={valid} />
   // Le budget d'où viennent les cibles affichées.
   const from = settings.targetHistory.findLast((h) => h.from <= month)?.from ?? month
-  const e = feminine ? 'e' : ''
   return (
-    <FormActions editing valid={valid}>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="text-muted-foreground"
-        onClick={() => {
-          removeWithUndo(`« ${line.name} » retiré${e} de ce budget`, () => settings.removeLine(kind, line.id, from))
-          onDone()
-        }}
-      >
-        <EyeOff /> Retirer de ce budget
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="text-loss"
-        onClick={() => {
-          removeWithUndo(`« ${line.name} » supprimé${e} partout`, () => settings.deleteLine(kind, line.id))
-          onDone()
-        }}
-      >
-        <Trash2 /> Supprimer partout
-      </Button>
-    </FormActions>
+    <FormActions
+      editing
+      valid={valid}
+      removeLabel="Retirer de ce budget"
+      onRemove={() => {
+        const done = `retiré${feminine ? 'e' : ''} de ce budget`
+        removeWithUndo(`« ${line.name} » ${done}`, () => settings.removeLine(kind, line.id, from))
+        onDone()
+      }}
+    />
   )
 }
 
