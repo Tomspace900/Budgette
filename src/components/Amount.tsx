@@ -19,7 +19,8 @@ export function Amount({ cents, tone = 'plain', sign, className }: AmountProps) 
         className,
       )}
     >
-      {formatEur(cents, { sign })}
+      {/* `|| 0` : un total vide changé de signe fait -0, qui s'afficherait « -0,00 ». */}
+      {formatEur(cents || 0, { sign })}
     </span>
   )
 }
