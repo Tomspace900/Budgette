@@ -848,22 +848,17 @@ export function isRetiredRule(rule: Rule): boolean {
 }
 
 /** Version du format des réglages enregistrés. */
-export const SETTINGS_VERSION = 4
+export const SETTINGS_VERSION = 5
 
 /** Nature enregistrée : `salary` est l'ancienne nature du salaire, devenu un revenu comme un autre. */
 type SavedNature = CategoryNature | 'salary'
 
-/**
- * Cibles enregistrées : d'avant les listes, elles n'en ont pas forcément ; d'avant les enveloppes
- * par budget, pas de rattachement des catégories.
- */
-type SavedTargets = Omit<Targets, 'incomes' | 'envelopes' | 'goals' | 'parts' | 'defaultEnvelope'> &
-  Partial<Pick<Targets, 'incomes' | 'envelopes' | 'goals' | 'parts' | 'defaultEnvelope'>>
+/** Cibles enregistrées : d'avant les listes, elles n'en ont pas forcément. */
+type SavedTargets = Omit<Targets, 'incomes' | 'envelopes' | 'goals'> & Partial<Pick<Targets, 'incomes' | 'envelopes' | 'goals'>>
 
 /** Réglages tels qu'enregistrés, éventuellement dans un format plus ancien. */
 export type SavedSettings = Omit<StoredSettings, 'categories' | 'targetHistory'> & {
-  /** `part` : enveloppe de la catégorie, commune à tous les budgets avant les enveloppes par budget. */
-  categories: (Omit<Category, 'nature'> & { nature?: SavedNature; part?: string })[]
+  categories: (Omit<Category, 'nature'> & { nature?: SavedNature })[]
   targetHistory: { from: string; targets: SavedTargets }[]
 }
 
@@ -876,7 +871,7 @@ export type SavedSettings = Omit<StoredSettings, 'categories' | 'targetHistory'>
 function explicitTargets(
   saved: SavedTargets,
   lines: { incomes: string[]; envelopes: string[]; goals: string[] },
-): Omit<Targets, 'parts' | 'defaultEnvelope'> & Pick<SavedTargets, 'parts' | 'defaultEnvelope'> {
+): Targets {
   const legacy = {
     incomes: { salary: saved.salary },
     envelopes: { essential: saved.envelopeGroceries, pleasure: saved.envelope - saved.envelopeGroceries },
@@ -896,37 +891,21 @@ function explicitTargets(
   const goals = explicit('goals', true)
   const legacyZero = Object.values(legacy).every((list) => Object.values(list).every((amount) => amount === 0))
   if (incomes === saved.incomes && envelopes === saved.envelopes && goals === saved.goals && legacyZero) {
-    return saved as Omit<Targets, 'parts' | 'defaultEnvelope'> & Pick<SavedTargets, 'parts' | 'defaultEnvelope'>
+    return saved as Targets
   }
   return { ...saved, salary: 0, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, incomes, envelopes, goals }
 }
 
-/**
- * Historique des cibles au format courant (`explicitTargets`). Un budget d'avant les enveloppes par
- * budget les avait toutes, ses catégories rattachées comme dans `legacyParts` : il reçoit toutes
- * les enveloppes (à zéro celles sans montant) et ce rattachement. Un budget sans enveloppe par
- * défaut reçoit celle de « Divers », sinon sa première.
- */
-function explicitHistory(saved: SavedSettings, legacyParts: Record<string, string>): Settings['targetHistory'] {
+/** Historique des cibles au format courant (`explicitTargets`). */
+function explicitHistory(saved: SavedSettings): Settings['targetHistory'] {
   const lines = {
     incomes: incomesOf(saved).map((i) => i.id),
     envelopes: envelopesOf(saved).map((e) => e.id),
     goals: goalsOf(saved).map((g) => g.id),
   }
   const history = saved.targetHistory.map((h) => {
-    const explicit = explicitTargets(h.targets, lines)
-    if (explicit.parts !== undefined && explicit.defaultEnvelope !== undefined) {
-      return explicit === h.targets ? (h as Settings['targetHistory'][number]) : { ...h, targets: explicit as Targets }
-    }
-    const envelopes =
-      explicit.parts === undefined
-        ? { ...Object.fromEntries(lines.envelopes.map((id) => [id, 0])), ...explicit.envelopes }
-        : explicit.envelopes
-    const parts = explicit.parts ?? legacyParts
-    const fallback = parts[FALLBACK]
-    const defaultEnvelope =
-      explicit.defaultEnvelope ?? (fallback !== undefined && Object.hasOwn(envelopes, fallback) ? fallback : (Object.keys(envelopes)[0] ?? ''))
-    return { ...h, targets: { ...explicit, envelopes, parts, defaultEnvelope } }
+    const targets = explicitTargets(h.targets, lines)
+    return targets === h.targets ? (h as Settings['targetHistory'][number]) : { ...h, targets }
   })
   const changed = history.some((h, i) => h !== saved.targetHistory[i])
   return changed ? history : (saved.targetHistory as Settings['targetHistory'])
@@ -942,44 +921,32 @@ const LEGACY_NATURE: Record<string, SavedNature> = {
   [OTHER_INCOME]: 'income',
 }
 
-/** Catégories comptées dans l'essentiel avant les enveloppes ; les autres allaient au plaisir. */
-const LEGACY_ESSENTIAL = new Set(['daily', 'housing', 'transport', 'health', 'kids', 'taxes', 'finance'])
-
 /**
  * Réglages enregistrés remis au format courant, sans rien perdre : règles d'enseignes retirées
  * de l'application, catégories indispensables manquantes rajoutées, enveloppes et revenus prévus
  * explicites (Essentiel et Plaisir, Salaire de référence), nature explicite pour chaque catégorie
- * d'avant les natures (l'ancienne nature « salaire » devient un revenu), plus aucune enveloppe ni
- * aucun rattachement à un poste prévu sur une catégorie : l'enveloppe se choisit dans chaque budget
- * (celle d'avant, sinon Essentiel ou Plaisir comme avant), et seules les règles et les choix
- * manuels rattachent une opération à une dépense ou un revenu prévu ; cibles au format courant
- * (`explicitHistory`). Renvoie l'objet reçu quand rien ne change.
+ * d'avant les natures (l'ancienne nature « salaire » devient un revenu), et plus aucun
+ * rattachement de catégorie à un poste prévu : seules les règles et les choix manuels rattachent
+ * une opération à une dépense ou un revenu prévu ; cibles au format courant (`explicitHistory`).
+ * Renvoie l'objet reçu quand rien ne change.
  */
 export function normalizeSettings(saved: SavedSettings): StoredSettings {
   const envelopes = envelopesOf(saved)
   const incomes = incomesOf(saved)
-  const hasEnvelope = (id: string | undefined) => id !== undefined && envelopes.some((e) => e.id === id)
-  const legacyEnvelope = (id: string) => {
-    const part = LEGACY_ESSENTIAL.has(id) ? 'essential' : 'pleasure'
-    return hasEnvelope(part) ? part : envelopes[0].id
-  }
 
   let changed = false
-  const legacyParts: Record<string, string> = {}
   const categories = saved.categories.map((c): Category => {
     const savedNature = c.nature ?? LEGACY_NATURE[c.id]
     const nature: CategoryNature | undefined = savedNature === 'salary' ? 'income' : savedNature
-    const isExpense = nature === undefined || nature === 'expense'
-    if (isExpense) legacyParts[c.id] = hasEnvelope(c.part) ? c.part! : legacyEnvelope(c.id)
-    if (nature === c.nature && c.part === undefined && c.plannedId === undefined) return c as Category
+    if (nature === c.nature && c.plannedId === undefined) return c as Category
     changed = true
-    const { nature: _nature, part: _part, plannedId: _plannedId, ...rest } = c
+    const { nature: _nature, plannedId: _plannedId, ...rest } = c
     return { ...rest, ...(nature !== undefined ? { nature } : {}) }
   })
   const missing = missingRequiredCategories(categories)
   const rules = saved.rules.filter((rule) => !isRetiredRule(rule))
   const referenceIncome = referenceIncomeOf(saved)
-  const targetHistory = explicitHistory(saved, legacyParts)
+  const targetHistory = explicitHistory(saved)
   const explicit =
     saved.envelopes?.length && saved.incomes !== undefined && saved.referenceIncome === referenceIncome
   if (
