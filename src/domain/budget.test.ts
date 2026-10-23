@@ -46,6 +46,7 @@ const settings: Settings = {
         goals: { dca: 20000, livret: 10000 },
         planned: {},
         parts: DEFAULT_SETTINGS.targetHistory[0].targets.parts,
+        defaultEnvelope: 'pleasure',
       },
     },
   ],
@@ -261,11 +262,11 @@ describe('essentiel et plaisir', () => {
     expect(parts({ ...base, targetHistory: [{ from: '2026-01', targets: moved }] }).map((p) => p.actual)).toEqual([12000, 7000])
   })
 
-  it('une catégorie sans enveloppe dans le budget va dans celle de Divers', () => {
+  it('une catégorie sans enveloppe dans le budget va dans l’enveloppe par défaut', () => {
     const targets = base.targetHistory[0].targets
     const { transport: _, ...parts_ } = targets.parts
-    const without = { ...targets, parts: { ...parts_, misc: 'essential' } }
-    expect(parts({ ...base, targetHistory: [{ from: '2026-01', targets: without }] }).map((p) => p.actual)).toEqual([15000, 4000])
+    const without = { ...targets, parts: parts_, defaultEnvelope: 'pleasure' }
+    expect(parts({ ...base, targetHistory: [{ from: '2026-01', targets: without }] }).map((p) => p.actual)).toEqual([12000, 7000])
   })
 })
 
@@ -427,6 +428,7 @@ describe('budgets datés', () => {
       ...EMPTY_TARGETS,
       envelopes: Object.fromEntries(Object.keys(october.envelopes).map((id) => [id, 0])),
       parts: october.parts,
+      defaultEnvelope: october.defaultEnvelope,
     })
     // Il reste un budget : ses mois n'ont plus les montants d'avant.
     expect(shape(blank).at(-1)).toEqual({ from: '2026-12', to: undefined })

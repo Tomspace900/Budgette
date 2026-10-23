@@ -98,7 +98,7 @@ Deux résultats, qui répondent à deux questions :
 ### Mois d'une opération
 
 Le mois de la date réelle (date d'achat pour une carte). Seule exception : une opération du
-**revenu de référence** (le salaire, voir ci-dessous) reçue à partir du 25 finance le mois
+**revenu par défaut** (le salaire, voir ci-dessous) reçue à partir du 25 finance le mois
 suivant, qu'elle y soit classée par une règle ou à la main : un classement modifié déplace
 aussitôt l'opération de mois. Tout autre revenu, prévu ou non, reste au mois de sa date.
 
@@ -145,18 +145,19 @@ budget affiché, et lui seul ; un budget ajouté reprend les lignes de celui qu'
 mois dont le budget n'a pas la ligne, ce qu'une règle ou un choix y rattache compte comme sans
 ligne : une dépense va dans l'enveloppe de sa catégorie (une annuelle n'y est pas lissée), un
 revenu parmi les autres revenus, l'épargne n'alimente aucun objectif. « Retirer de ce budget »
-l'enlève du budget affiché seulement ; même quand plus aucun budget ne la porte (dernier retrait,
-ou budget supprimé qui était seul à l'avoir), elle reste, et « Nouvelle … » propose de la reprendre
-dans le budget affiché, au montant du budget le plus récent qui la porte (sinon à zéro). Une
-ligne ne se supprime pas : elle garde ses règles et ses rattachements. Le nom et la périodicité
-d'une ligne sont communs à tous ses budgets.
+l'enlève du budget affiché seulement, et « Nouvelle … » propose de reprendre une ligne d'un autre
+budget, au montant du budget le plus récent qui la porte. Quand plus aucun budget ne porte une
+ligne ou une enveloppe (dernier retrait, ou budget supprimé qui était seul à l'avoir), elle est
+supprimée sans message : les règles qui y rattachaient classent toujours dans leur catégorie,
+sans rattachement, et les rattachements manuels sont effacés. Le nom et la périodicité d'une
+ligne sont communs à tous ses budgets.
 
 Chaque budget rattache aussi chaque **catégorie de dépense à une de ses enveloppes** ; il le
-reprend avec ses lignes du budget qu'il copie. Une catégorie sans enveloppe dans le budget va dans
-celle de « Divers », sinon dans la première du budget. L'onglet Catégories montre et change le
-rattachement du budget en cours. Retirer une enveloppe d'un budget y confie ses catégories à une
-autre de ses enveloppes, au choix ; la dernière enveloppe d'un budget ne se retire pas. Un budget
-vierge garde les enveloppes du budget qu'il coupe, à zéro, avec leurs catégories.
+reprend avec ses lignes du budget qu'il copie. Chaque budget a une seule **enveloppe par
+défaut** : une catégorie sans enveloppe dans le budget y va, et une enveloppe retirée du budget
+lui confie ses catégories ; elle ne se retire pas, on en désigne une autre. L'onglet Catégories
+montre et change le rattachement du budget en cours. Un budget vierge garde les enveloppes du
+budget qu'il coupe, à zéro, avec leurs catégories et son enveloppe par défaut.
 Une opération rejoint une ligne de deux façons seulement :
 
 | Ligne | Combien | Une opération y va par |
@@ -171,16 +172,17 @@ dépense à une dépense prévue (sinon à l'enveloppe de sa catégorie), un rev
 une opération d'épargne à un objectif. Un rattachement vers une ligne d'une autre nature ne
 compte pas.
 
-Un seul revenu prévu est le **revenu de référence** : celui qui décide du mois d'une opération
-(voir ci-dessus). Une base vierge a le revenu prévu Salaire, de référence, et deux enveloppes :
+Un seul revenu prévu est le **revenu par défaut** : celui qui décide du mois d'une opération
+(voir ci-dessus). Une base vierge a le revenu prévu Salaire, par défaut, et deux enveloppes :
 **Essentiel** (logement, courses, transports, santé, enfants, impôts, banque et assurances) et
-**Plaisir** (les autres, « Divers » compris). Une catégorie créée rejoint l'enveloppe de
-« Divers » tant qu'on ne lui en choisit pas une autre.
+**Plaisir** (les autres, « Divers » compris), enveloppe par défaut. Une catégorie créée rejoint
+l'enveloppe par défaut de chaque budget tant qu'on ne lui en choisit pas une autre.
 
 Les réglages enregistrés avant les lignes sont repris sans perte : Essentiel et Plaisir
 deviennent des enveloppes (cibles reprises des anciens montants), chaque budget reçoit toutes les
 enveloppes (à zéro celles sans montant) et l'enveloppe de chaque catégorie de dépense (celle
-choisie sur la catégorie, sinon celle d'avant), l'ancienne nature
+choisie sur la catégorie, sinon celle d'avant), avec pour enveloppe par défaut celle de « Divers »,
+l'ancienne nature
 « Salaire » devient un revenu, une catégorie ne rattache plus à aucune ligne prévue, et la règle
 d'un livret ou d'un placement reçoit l'objectif de son compte.
 

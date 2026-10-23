@@ -148,7 +148,7 @@ export function BudgetTab() {
         <div className="space-y-6">
           <Section title="Revenus prévus" action={<Total cents={incomeTotal} gain />}>
             {incomes.map((income) => {
-              const detail = [income.id === reference ? 'Référence du mois' : '', plural(rulesOf(income.id), 'règle')]
+              const detail = [income.id === reference ? 'Par défaut' : '', plural(rulesOf(income.id), 'règle')]
               return (
                 <PosteRow
                   key={income.id}
@@ -202,7 +202,9 @@ export function BudgetTab() {
                   key={envelope.id}
                   kind="envelope"
                   name={envelope.name}
-                  detail={fed.length ? names(fed) : 'Aucune catégorie'}
+                  detail={[envelope.id === targets.defaultEnvelope ? 'Par défaut' : '', fed.length ? names(fed) : 'Aucune catégorie']
+                    .filter(Boolean)
+                    .join(' · ')}
                   onOpen={() => openEdit({ kind: 'envelope', item: envelope })}
                   amount={<Amount cents={envelopeTarget(envelope.id, targets)} className="text-sm" />}
                 />
@@ -429,7 +431,10 @@ function FormActions({
   )
 }
 
-/** Une ligne du budget affiché se retire de ce budget seulement : elle reste, prête à être reprise. */
+/**
+ * Une ligne du budget affiché se retire de ce budget seulement ; quand plus aucun budget ne la
+ * porte, elle est supprimée (`removeLine`).
+ */
 function LineActions({
   kind,
   line,
@@ -437,6 +442,7 @@ function LineActions({
   month,
   valid,
   onDone,
+  fixed,
 }: {
   kind: LineKind
   /** `null` pour une ligne pas encore dans ce budget. */
@@ -445,9 +451,12 @@ function LineActions({
   month: string
   valid: boolean
   onDone: () => void
+  /** Ne se retire pas (l'enveloppe par défaut). */
+  fixed?: boolean
 }) {
   const settings = useSettings()
   if (!line) return <FormActions editing={false} valid={valid} />
+  if (fixed) return <FormActions editing valid={valid} />
   // Le budget d'où viennent les cibles affichées.
   const from = settings.targetHistory.findLast((h) => h.from <= month)?.from ?? month
   return (
@@ -510,7 +519,7 @@ function AmountField({
   )
 }
 
-/** Un revenu prévu : son nom et s'il est la référence du mois ; les règles y rattachent les opérations. */
+/** Un revenu prévu : son nom et s'il est le revenu par défaut ; les règles y rattachent les opérations. */
 function IncomeForm({
   income,
   month,
@@ -548,8 +557,8 @@ function IncomeForm({
     >
       <NameField value={name} onChange={setName} label="Nom du revenu prévu" placeholder="Salaire, allocations…" />
       <AmountField value={amount} onChange={setAmount} inputRef={amountRef} />
-      <Field label="Référence du mois">
-        <div className="flex gap-2" role="group" aria-label="Référence du mois">
+      <Field label="Revenu par défaut">
+        <div className="flex gap-2" role="group" aria-label="Revenu par défaut">
           {(
             [
               [true, 'Oui'],
@@ -576,9 +585,10 @@ function IncomeForm({
 }
 
 /**
- * Une enveloppe du budget : son nom et son montant ; chaque catégorie de dépense choisit la sienne
- * (onglet Catégories). Retirée du budget, ses catégories y vont dans une autre de ses enveloppes ;
- * la dernière reste.
+ * Une enveloppe du budget : son nom, son montant et si elle est l'enveloppe par défaut, qui reçoit
+ * les catégories sans enveloppe ; chaque catégorie de dépense choisit la sienne (onglet
+ * Catégories). Retirée du budget, ses catégories y vont dans l'enveloppe par défaut, qui ne se
+ * retire pas.
  */
 function EnvelopeForm({
   envelope,
@@ -593,10 +603,11 @@ function EnvelopeForm({
 }) {
   const settings = useSettings()
   const { inBudget, stored } = lineState(settings, 'envelopes', envelope?.id, month)
+  const current = targetsFor(settings, month).defaultEnvelope
+  const isDefault = !!envelope && current === envelope.id
   const [name, setName] = useState(envelope?.name ?? '')
   const [amount, setAmount] = useState(stored)
-  const others = envelopesIn(settings, targetsFor(settings, month)).filter((e) => e.id !== envelope?.id)
-  const [to, setTo] = useState(others[0]?.id)
+  const [byDefault, setByDefault] = useState(isDefault)
   const valid = name.trim() !== ''
   const save = () => {
     if (!valid) return
@@ -605,11 +616,9 @@ function EnvelopeForm({
     if (envelope) state.renameEnvelope(id, name.trim())
     // Une enveloppe créée ou reprise rejoint le budget affiché, et lui seul, même à zéro.
     if (!inBudget || amount !== stored) state.setTargets(month, (t) => ({ ...t, envelopes: { ...t.envelopes, [id]: amount } }))
+    if (byDefault && !isDefault) state.setTargets(month, (t) => ({ ...t, defaultEnvelope: id }))
     onDone()
   }
-  // Le budget d'où viennent les cibles affichées.
-  const from = settings.targetHistory.findLast((h) => h.from <= month)?.from ?? month
-  const removable = envelope && inBudget && to !== undefined
   return (
     <form
       className="space-y-4 p-4"
@@ -620,32 +629,29 @@ function EnvelopeForm({
     >
       <NameField value={name} onChange={setName} label="Nom de l'enveloppe" placeholder="Essentiel, plaisir, voiture…" />
       <AmountField value={amount} onChange={setAmount} inputRef={amountRef} />
-      {removable && (
-        <Field label="Ses catégories, si elle est retirée">
-          <Picker
-            label="Enveloppe qui reçoit ses catégories"
-            value={to}
-            onChange={setTo}
-            options={others.map((e) => ({ value: e.id, label: e.name, icon: <PosteIcon kind="envelope" /> }))}
-            className="h-10 w-full"
-          />
-        </Field>
-      )}
-      <FormActions
-        editing={inBudget}
-        valid={valid}
-        removeLabel="Retirer de ce budget"
-        onRemove={
-          removable
-            ? () => {
-                removeWithUndo(`« ${envelope.name} » retirée de ce budget`, () =>
-                  settings.removeEnvelope(envelope.id, from, to),
-                )
-                onDone()
-              }
-            : undefined
-        }
-      />
+      <Field label="Enveloppe par défaut">
+        <div className="flex gap-2" role="group" aria-label="Enveloppe par défaut">
+          {(
+            [
+              [true, 'Oui'],
+              [false, 'Non'],
+            ] as const
+          ).map(([value, label]) => (
+            <Button
+              key={label}
+              type="button"
+              variant={byDefault === value ? 'secondary' : 'ghost'}
+              aria-pressed={byDefault === value}
+              // L'enveloppe par défaut se change en en désignant une autre : elle ne la quitte pas seule.
+              disabled={!value && isDefault}
+              onClick={() => setByDefault(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </Field>
+      <LineActions kind="envelopes" line={inBudget ? envelope : null} feminine month={month} valid={valid} onDone={onDone} fixed={isDefault} />
     </form>
   )
 }

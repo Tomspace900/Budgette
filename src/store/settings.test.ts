@@ -182,7 +182,7 @@ describe('règles des comptes', () => {
 })
 
 describe('lignes de chaque budget', () => {
-  it('une ligne retirée d’un budget reste dans les autres, et reste disponible retirée du dernier', async () => {
+  it('une ligne retirée d’un budget reste dans les autres ; retirée du dernier, elle est supprimée', async () => {
     receiveRemoteSettings(defaults)
     const state = useSettings.getState()
     const gym = state.addPlanned('Sport')
@@ -198,16 +198,15 @@ describe('lignes de chaque budget', () => {
     expect(targetsFor(after, '2026-06').planned).not.toHaveProperty(gym)
     expect(targetsFor(after, '2026-01').planned[gym]).toBe(3000)
 
-    // Retirée du dernier budget qui la portait, elle reste, prête à être reprise.
     useSettings.getState().removeLine('planned', gym, '2026-01')
     after = useSettings.getState()
-    expect(after.planned.some((p) => p.id === gym)).toBe(true)
-    expect(targetsFor(after, '2026-01').planned).not.toHaveProperty(gym)
-    expect(mutation).not.toHaveBeenCalledWith(expect.anything(), { field: 'planned', id: gym })
+    expect(after.planned.some((p) => p.id === gym)).toBe(false)
+    expect(after.rules.find((r) => r.contains === 'FITNESS')).not.toHaveProperty('plannedId')
+    expect(mutation).toHaveBeenCalledWith(expect.anything(), { field: 'planned', id: gym })
     await vi.runAllTimersAsync()
   })
 
-  it('un budget supprimé garde les lignes qu’il était seul à porter', async () => {
+  it('un budget supprimé emporte les lignes qu’il était seul à porter', async () => {
     receiveRemoteSettings(defaults)
     useSettings.getState().setTargets('2026-01', (t) => ({ ...t, incomes: { ...t.incomes, salary: 250000 } }))
     useSettings.getState().addBudget('2026-06')
@@ -216,30 +215,33 @@ describe('lignes de chaque budget', () => {
 
     useSettings.getState().removeBudget('2026-06')
     const after = useSettings.getState()
-    expect(after.planned.some((p) => p.id === gym)).toBe(true)
-    expect(lastTarget(after, 'planned', gym)).toBe(0)
+    expect(after.planned.some((p) => p.id === gym)).toBe(false)
     expect(after.incomes?.map((i) => i.id)).toEqual(['salary'])
     await vi.runAllTimersAsync()
   })
 })
 
 describe('enveloppes et revenus prévus', () => {
-  it('une enveloppe retirée d’un budget y confie ses catégories à une autre ; elle reste pour les autres budgets', async () => {
+  it('une enveloppe retirée d’un budget y confie ses catégories à l’enveloppe par défaut ; retirée du dernier, elle est supprimée', async () => {
     receiveRemoteSettings(defaults)
     const state = useSettings.getState()
     const car = state.addEnvelope('Voiture')
     state.setTargets('2026-01', (t) => ({ ...t, salary: 0, incomes: { salary: 250000 }, envelopes: { ...t.envelopes, [car]: 8000 }, parts: { ...t.parts, transport: car } }))
     useSettings.getState().addBudget('2026-06')
-    useSettings.getState().removeEnvelope(car, '2026-06', 'pleasure')
-    const after = useSettings.getState()
+    useSettings.getState().removeLine('envelopes', car, '2026-06')
+    let after = useSettings.getState()
     expect(targetsFor(after, '2026-06').envelopes).not.toHaveProperty(car)
-    expect(targetsFor(after, '2026-06').parts.transport).toBe('pleasure')
+    expect(envelopeOf('transport', after, targetsFor(after, '2026-06'))).toBe('pleasure')
     expect(targetsFor(after, '2026-01').parts.transport).toBe(car)
     expect(after.envelopes?.some((e) => e.id === car)).toBe(true)
+
+    useSettings.getState().removeLine('envelopes', car, '2026-01')
+    after = useSettings.getState()
+    expect(after.envelopes?.some((e) => e.id === car)).toBe(false)
     await vi.runAllTimersAsync()
   })
 
-  it('une catégorie créée rejoint l’enveloppe de Divers', async () => {
+  it('une catégorie créée rejoint l’enveloppe par défaut', async () => {
     receiveRemoteSettings(defaults)
     const id = useSettings.getState().addCategory('Sport')
     const after = useSettings.getState()

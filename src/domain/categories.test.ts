@@ -182,7 +182,7 @@ describe('réglages enregistrés', () => {
           from: '2026-01',
           targets: { salary: 250000, envelope: 50000, envelopeGroceries: 30000, dca: 20000, livretProvision: 10000, planned: { rent: 80000 } },
         },
-        { from: '2026-06', targets: { ...EMPTY_TARGETS, planned: { rent: 85000 }, parts: undefined } },
+        { from: '2026-06', targets: { ...EMPTY_TARGETS, planned: { rent: 85000 }, parts: undefined, defaultEnvelope: undefined } },
       ],
     }
     const next = normalizeSettings(saved)
@@ -194,9 +194,10 @@ describe('réglages enregistrés', () => {
         goals: { dca: 20000, livret: 10000 },
         planned: { rent: 80000 },
         parts: stored.targetHistory[0].targets.parts,
+        defaultEnvelope: 'pleasure',
       },
       // Un budget aux listes déjà là les garde ; il reçoit les enveloppes, à zéro.
-      { ...EMPTY_TARGETS, planned: { rent: 85000 }, envelopes: { essential: 0, pleasure: 0 }, parts: stored.targetHistory[0].targets.parts },
+      { ...EMPTY_TARGETS, planned: { rent: 85000 }, envelopes: { essential: 0, pleasure: 0 }, parts: stored.targetHistory[0].targets.parts, defaultEnvelope: 'pleasure' },
     ])
     expect(normalizeSettings(next)).toBe(next)
   })
