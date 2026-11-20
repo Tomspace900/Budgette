@@ -4,7 +4,7 @@ export interface GeminiConfig {
   apiKey: string
   model: string
   /** Niveau de réflexion du modèle ; à défaut, celui du modèle (« medium » pour 3.8 Flash). */
-  thinking?: 'minimal' | 'low' | 'medium' | 'high'
+  thinking?: 'low' | 'medium' | 'high'
   /** Remplaçable dans les tests. */
   fetch?: typeof fetch
 }
