@@ -87,7 +87,7 @@ describe('configuration', () => {
   it('indique si la clé est posée, sans jamais la renvoyer', async () => {
     const { owner } = await setup()
     const status = await owner.query(api.ai.status, {})
-    expect(status).toEqual({ configured: true, chatModel: 'gemini-3.8-flash', classifyModel: 'gemini-3.8-flash' })
+    expect(status).toEqual({ configured: true, chatModel: 'gemini-4-hydrogen', classifyModel: 'gemini-3.8-flash' })
     expect(JSON.stringify(status)).not.toContain('cle-serveur')
     vi.stubEnv('GEMINI_API_KEY', '')
     expect((await owner.query(api.ai.status, {})).configured).toBe(false)
@@ -195,7 +195,7 @@ describe('copilote', () => {
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173')
     expect(await response.text()).toBe('Le coussin est entamé.')
 
-    expect(calls[0].url).toContain('gemini-3.8-flash:streamGenerateContent')
+    expect(calls[0].url).toContain('gemini-4-hydrogen:streamGenerateContent')
     expect(calls[0].body.systemInstruction.parts[0].text).toContain('Café Dupont | -22.50')
     expect(calls[0].body.contents).toEqual([{ role: 'user', parts: [{ text: 'Où en suis-je ?' }] }])
     await vi.waitFor(async () =>
@@ -246,14 +246,14 @@ describe('copilote', () => {
   it("passe au modèle de secours quand celui du chat est saturé", async () => {
     const { owner } = await setup()
     const calls = stubGemini((url) =>
-      url.includes('gemini-3.8-flash:')
+      url.includes('gemini-4-hydrogen:')
         ? new Response(JSON.stringify({ error: { message: 'The model is overloaded.' } }), { status: 503 })
         : sse('Réponse de secours.'),
     )
     const response = await owner.fetch('/api/chat', ask({ question: 'Bonjour', month: '2026-09', today: '2026-09-30' }))
     expect(await response.text()).toBe('Réponse de secours.')
     expect(calls.map((c) => c.url.split('/models/')[1])).toEqual([
-      'gemini-3.8-flash:streamGenerateContent?alt=sse',
+      'gemini-4-hydrogen:streamGenerateContent?alt=sse',
       'gemini-3.5-flash-lite:streamGenerateContent?alt=sse',
     ])
   })

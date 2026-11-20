@@ -38,23 +38,23 @@ import { settingsDoc } from './settings'
 const BATCH_SIZE = 40
 
 /**
- * Modèles utilisés ; chacun se remplace par une variable d'environnement du déploiement. Le
- * classement reconnaît des marchands parfois obscurs : il prend le même modèle que la discussion,
- * le petit modèle ne servant que de secours quand celui-ci est saturé.
+ * Modèles utilisés ; chacun se remplace par une variable d'environnement du déploiement. La
+ * discussion prend Hydrogen, rapide en réponse ; le classement et le nommage, qui tournent en fond
+ * par lots et veulent une température nulle (Hydrogen la fige à 1), restent sur Flash. Le petit
+ * modèle ne sert que de secours quand la discussion est saturée.
  */
 export function models(): { chat: string; classify: string; fallback: string } {
-  const chat = process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash'
   return {
-    chat,
-    classify: process.env.GEMINI_CLASSIFY_MODEL || chat,
+    chat: process.env.GEMINI_CHAT_MODEL || 'gemini-4-hydrogen',
+    classify: process.env.GEMINI_CLASSIFY_MODEL || 'gemini-3.8-flash',
     fallback: process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite',
   }
 }
 
 /** Réflexion du copilote : « high » par défaut, la justesse des chiffres passant avant la vitesse. */
-export function chatThinking(): 'minimal' | 'low' | 'medium' | 'high' {
+export function chatThinking(): 'low' | 'medium' | 'high' {
   const level = process.env.GEMINI_CHAT_THINKING
-  return level === 'minimal' || level === 'low' || level === 'medium' ? level : 'high'
+  return level === 'low' || level === 'medium' ? level : 'high'
 }
 
 /** La clé ne quitte jamais le serveur : elle vit dans la variable `GEMINI_API_KEY`. */

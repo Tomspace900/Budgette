@@ -457,8 +457,8 @@ ne doivent pas écrire en production. Pour vérifier une branche, `pnpm dev` pui
 | `SITE_URL` | Adresse du front. Les clés d'accès et la route de l'assistante y sont liées. |
 | `JWT_PRIVATE_KEY`, `JWKS` | Clés de session de Convex Auth. |
 | `GEMINI_API_KEY` | Clé Google AI Studio, gardée côté serveur. |
-| `GEMINI_CHAT_MODEL`, `GEMINI_CLASSIFY_MODEL`, `GEMINI_FALLBACK_MODEL` | Facultatives, pour changer de modèle (le classement prend par défaut celui de la discussion ; le modèle de secours sert quand la discussion est saturée). |
-| `GEMINI_CHAT_THINKING` | Facultative : niveau de réflexion de l'assistante (`minimal`, `low`, `medium`, `high` par défaut). |
+| `GEMINI_CHAT_MODEL`, `GEMINI_CLASSIFY_MODEL`, `GEMINI_FALLBACK_MODEL` | Facultatives, pour changer de modèle (par défaut `gemini-4-hydrogen` pour la discussion, `gemini-3.8-flash` pour le classement et le nommage, `gemini-3.5-flash-lite` en secours quand la discussion est saturée). |
+| `GEMINI_CHAT_THINKING` | Facultative : niveau de réflexion de l'assistante (`low`, `medium`, `high` par défaut). |
 | `ENABLE_BANKING_APP_ID` | Identifiant de l'application Enable Banking. |
 | `ENABLE_BANKING_PRIVATE_KEY` | Clé privée de cette application (PEM ; les retours à la ligne peuvent s'écrire `\n`). L'application doit déclarer l'adresse de retour `SITE_URL` + `/reglages/donnees`. |
 
