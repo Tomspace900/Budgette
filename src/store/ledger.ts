@@ -21,13 +21,38 @@ export interface ImportRecord {
   balanceCheck?: BalanceCheck
 }
 
+export interface MonthSummary {
+  month: string
+  txCount: number
+  unclassifiedCount: number
+  cushionLeft: number
+  spent: number
+  budget: number
+  expectedIncome: number
+  otherIncomeTotal: number
+  realSavingsNet: number
+  exceptionalTotal: number
+  categorySpent: Record<string, number>
+  saveback: number
+}
+
+export interface AccountStat {
+  minDate: string
+  maxDate: string
+}
+
 interface LedgerState {
   /** Faux tant que la première synchronisation avec Convex n'est pas arrivée. */
   loaded: boolean
+  /** Alimenté uniquement en mode démonstration (`/?demo`) ; vide en mode Convex. */
   transactions: Transaction[]
   imports: ImportRecord[]
   closingBalances: Record<AccountId, { amount: number; asOf: string }>
-  /** Opérations sorties du budget courant (emménagement, frais d'installation…). */
+  /** Résumés mensuels matérialisés, triés par mois croissant. */
+  monthSummaries: MonthSummary[]
+  /** Bornes de dates par compte (uniquement les comptes ayant au moins une opération active). */
+  accountStats: Record<AccountId, AccountStat>
+  /** Opérations sorties du budget courant (chargées à la demande en mode Convex, complètes en démo). */
   exceptionalIds: string[]
   toggleExceptional: (id: string) => void
   /** Libellé choisi et description : absent, inchangé ; `null` ou vide, effacé. */
@@ -47,15 +72,17 @@ const balancesOf = (balances: LedgerData['closingBalances']) =>
   Object.entries(balances).map(([account, b]) => ({ account, ...b }))
 
 /**
- * Miroir en mémoire des relevés stockés dans Convex : `ConvexSync` l'alimente,
- * les actions écrivent sur le serveur. Les fichiers CSV sont lus dans le navigateur ;
- * seules les opérations normalisées sont envoyées.
+ * Métadonnées légères des relevés (`imports`, `closingBalances`, `monthSummaries`, `accountStats`)
+ * et actions d'écriture sur Convex. Les opérations elles-mêmes sont lues à la demande via `src/data/ledger.ts`
+ * (sauf en mode `/?demo`, où `transactions` les porte en mémoire).
  */
 export const useLedger = create<LedgerState>()((set, get) => ({
   loaded: false,
   transactions: [],
   imports: [],
   closingBalances: {},
+  monthSummaries: [],
+  accountStats: {},
   exceptionalIds: [],
 
   toggleExceptional: (id) => {
@@ -68,16 +95,20 @@ export const useLedger = create<LedgerState>()((set, get) => ({
   },
 
   name: (id, change) => {
-    // Affichage immédiat ; le serveur confirme ensuite.
-    set(({ transactions }) => ({ transactions: transactions.map((t) => (t.id === id ? renamed(t, change) : t)) }))
+    // Affichage immédiat (en mode démo) ; le serveur confirme ensuite.
+    set(({ transactions }) =>
+      transactions.length > 0 ? { transactions: transactions.map((t) => (t.id === id ? renamed(t, change) : t)) } : {},
+    )
     mutate(api.annotations.name, { txId: id, ...change }).catch(reportSyncError)
   },
 
   nameMany: (items) => {
     const changes = new Map(items.map(({ txId, named: _named, ...change }) => [txId, change]))
-    set(({ transactions }) => ({
-      transactions: transactions.map((t) => (changes.has(t.id) ? renamed(t, changes.get(t.id)!) : t)),
-    }))
+    set(({ transactions }) =>
+      transactions.length > 0
+        ? { transactions: transactions.map((t) => (changes.has(t.id) ? renamed(t, changes.get(t.id)!) : t)) }
+        : {},
+    )
     mutate(api.annotations.nameMany, { items }).catch(reportSyncError)
   },
 

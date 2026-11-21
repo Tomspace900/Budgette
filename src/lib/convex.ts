@@ -20,6 +20,11 @@ export const mutate: typeof convex.mutation = isDemo
   ? ((async () => null) as unknown as typeof convex.mutation)
   : convex.mutation.bind(convex)
 
+/** Lecture ponctuelle sur le serveur (export CSV, sauvegarde) ; sans effet en mode démonstration. */
+export const fetchQuery: typeof convex.query = isDemo
+  ? ((async () => null) as unknown as typeof convex.query)
+  : convex.query.bind(convex)
+
 /** Adresse des routes HTTP du déploiement (copilote) : même nom, domaine `.convex.site`. */
 export const convexSiteUrl =
   (import.meta.env.VITE_CONVEX_SITE_URL as string | undefined) ?? url.replace(/\.convex\.cloud$/, '.convex.site')

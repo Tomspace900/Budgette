@@ -2,6 +2,7 @@ import { Check, ChevronDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { Button } from '@/components/ui/button'
+import { useTransactionsByRefs } from '@/data/ledger'
 import { type ChangeSet, NEW_LINE, type OperationChange, type RuleChange } from '@/domain/ai/changes'
 import { indexByRef } from '@/domain/ai/refs'
 import { shownLabel } from '@/domain/labels'
@@ -66,7 +67,8 @@ function applied(o: OperationChange, t: Transaction, settings: Settings, excepti
  * puis « Appliquer ». Rien n'est appliqué avant ; « Annuler » remet tout comme avant.
  */
 export function Changes({ changes }: { changes: ChangeSet }) {
-  const transactions = useLedger((s) => s.transactions)
+  const refs = useMemo(() => changes.operations.map((o) => o.ref), [changes.operations])
+  const { transactions } = useTransactionsByRefs(refs)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const settings = useSettings()
   const [expanded, setExpanded] = useState(false)

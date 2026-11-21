@@ -5,9 +5,9 @@ import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { Picker } from '@/components/Picker'
 import { TransactionRow } from '@/components/TransactionRow'
-import { classificationCandidates } from '@/domain/ai/classify'
+import { useSearchTransactions, useTransactionsPage, useUnclassified } from '@/data/ledger'
 import { formatMonth } from '@/domain/budgetMonth'
-import { parseQuery, searchTransactions } from '@/domain/search'
+import { parseQuery } from '@/domain/search'
 import { resolveCategory } from '@/domain/settings'
 import { Classifier } from '@/features/copilot/Classifier'
 import type { AccountId, Transaction } from '@/domain/types'
@@ -16,7 +16,9 @@ import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 
-/** L'historique s'affiche par tranches : 30 jours de plus à l'approche du bas de la liste. */
+/** L'historique paginé charge 2 mois supplémentaires à l'approche du bas de la liste. */
+const MONTHS_PER_PAGE = 2
+/** Sur une recherche ou un filtre global, affichage par tranches de 30 jours. */
 const WINDOW_DAYS = 30
 
 interface TransactionsViewProps {
@@ -34,7 +36,7 @@ interface TransactionsViewProps {
 
 /**
  * Toutes les opérations, de la plus récente à la plus ancienne, groupées par mois puis par jour.
- * Les filtres et la recherche portent sur tout l'historique.
+ * Les filtres et la recherche portent sur tout l'historique ; le flux chronologique est paginé par mois.
  */
 export function TransactionsView({
   query,
@@ -44,7 +46,9 @@ export function TransactionsView({
   onToClassify,
   autoClassify,
 }: TransactionsViewProps) {
-  const transactions = useLedger((s) => s.transactions)
+  const monthSummaries = useLedger((s) => s.monthSummaries)
+  const accountStats = useLedger((s) => s.accountStats)
+  const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const settings = useSettings()
   const [account, setAccount] = useState<AccountId | 'all'>('all')
   const [categoryId, setCategoryId] = useState('all')
@@ -52,38 +56,74 @@ export function TransactionsView({
   const [hideInternal, setHideInternal] = useState(true)
   // Hors budget du mois : les exceptionnelles et les dépenses lissées.
   const [onlyOutside, setOnlyOutside] = useState(false)
-  const exceptionalIds = useLedger((s) => s.exceptionalIds)
+  const reviewing = useAi((s) => s.suggestions.length > 0)
+  const searching = query.trim() !== ''
+  const searchingPeriod = useMemo(() => parseQuery(query).periods.length > 0, [query])
+  const unclassifiedCount = useMemo(
+    () => monthSummaries.reduce((sum, s) => sum + s.unclassifiedCount, 0),
+    [monthSummaries],
+  )
+  const classifying = toClassify && !searching
+  const serverFiltering = !classifying && (searching || categoryId !== 'all' || onlyOutside)
+  const pagingMode = !classifying && !serverFiltering
+
+  // Plus rien à classer (revue validée) : le filtre, dont la pastille disparaît, se lève aussi.
+  useEffect(() => {
+    if (toClassify && !reviewing && unclassifiedCount === 0) onToClassify(false)
+  }, [toClassify, reviewing, unclassifiedCount, onToClassify])
+
+  // Mois du plus récent au plus ancien pour la pagination chronologique.
+  const allMonths = useMemo(() => [...monthSummaries].map((s) => s.month).reverse(), [monthSummaries])
+  const filterKey = [query, account, categoryId, hideInternal, classifying, onlyOutside].join('|')
+  const [paging, setPaging] = useState({ key: filterKey, pages: 1 })
+  const pages = paging.key === filterKey ? paging.pages : 1
+
+  const loadedMonths = useMemo(() => allMonths.slice(0, pages * MONTHS_PER_PAGE), [allMonths, pages])
+  const accountArg = account === 'all' ? undefined : account
+  const categoryArg = categoryId === 'all' ? undefined : categoryId
+
+  const pageQuery = useTransactionsPage({
+    months: loadedMonths,
+    account: accountArg,
+    hideInternal,
+    enabled: pagingMode,
+  })
+  const searchQuery = useSearchTransactions({
+    query,
+    account: accountArg,
+    categoryId: categoryArg,
+    hideInternal,
+    onlyOutside,
+    enabled: serverFiltering,
+  })
+  const unclassifiedQuery = useUnclassified(undefined, classifying)
+
+  const scope = classifying
+    ? unclassifiedQuery.transactions
+    : serverFiltering
+      ? searchQuery.transactions
+      : pageQuery.transactions
+  const loading = classifying
+    ? unclassifiedQuery.loading
+    : serverFiltering
+      ? searchQuery.loading
+      : pageQuery.loading
+
+  const accounts = useMemo(
+    () => (settings.accounts ?? []).filter((a) => a.id in accountStats),
+    [settings.accounts, accountStats],
+  )
+
   const isOutside = useMemo(() => {
     const ids = new Set([...exceptionalIds, ...Object.keys(settings.smoothing)])
     return (t: Transaction) => ids.has(t.id)
   }, [exceptionalIds, settings.smoothing])
-  const reviewing = useAi((s) => s.suggestions.length > 0)
-  const searching = query.trim() !== ''
-  const searchingPeriod = useMemo(() => parseQuery(query).periods.length > 0, [query])
-  const unclassified = useMemo(
-    () => new Set(classificationCandidates(transactions, undefined, settings).map((t) => t.id)),
-    [transactions, settings],
-  )
-  const classifying = toClassify && !searching
-  // Plus rien à classer (revue validée) : le filtre, dont la pastille disparaît, se lève aussi.
-  useEffect(() => {
-    if (toClassify && !reviewing && unclassified.size === 0) onToClassify(false)
-  }, [toClassify, reviewing, unclassified, onToClassify])
 
-  const scope = useMemo(
-    () => (searching ? searchTransactions(transactions, settings, query) : transactions),
-    [transactions, settings, query, searching],
-  )
-  const accounts = useMemo(
-    () => (settings.accounts ?? []).filter((a) => scope.some((t) => t.account === a.id)),
-    [settings.accounts, scope],
-  )
   const days = useMemo(() => {
     const visible = scope
       .filter((t) => account === 'all' || t.account === account)
       .filter((t) => categoryId === 'all' || resolveCategory(t, settings).categoryId === categoryId)
       .filter((t) => !hideInternal || t.flow !== 'internal')
-      .filter((t) => !classifying || unclassified.has(t.id))
       .filter((t) => !onlyOutside || isOutside(t))
       // Par mois budgétaire d'abord : le salaire de fin de mois ouvre le mois qu'il finance,
       // comme dans l'Aperçu, et les totaux de chaque mois sont les mêmes.
@@ -96,15 +136,19 @@ export function TransactionsView({
       groups.set(key, day)
     }
     return [...groups.values()]
-  }, [scope, account, categoryId, hideInternal, classifying, unclassified, onlyOutside, isOutside, settings])
+  }, [scope, account, categoryId, hideInternal, onlyOutside, isOutside, settings])
 
   const visible = useMemo(() => days.flatMap((d) => d.list), [days])
-  const count = visible.length
+  const totalTxCount = useMemo(() => monthSummaries.reduce((sum, s) => sum + s.txCount, 0), [monthSummaries])
+  const narrowed = searching || account !== 'all' || categoryId !== 'all' || onlyOutside || classifying
+  const count = pagingMode && !narrowed && hideInternal === false ? totalTxCount : visible.length
   const out = visible.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0)
   const into = visible.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0)
-  const hasOutside = scope.some(isOutside)
-  // Sur tout l'historique, la somme n'apprend rien ; sur une recherche ou un filtre, si.
-  const narrowed = searching || account !== 'all' || categoryId !== 'all' || onlyOutside || classifying
+  const hasOutside =
+    onlyOutside ||
+    monthSummaries.some((s) => s.exceptionalTotal !== 0) ||
+    Object.keys(settings.smoothing).length > 0 ||
+    scope.some(isOutside)
 
   // Totaux de chaque mois, sur toutes ses opérations visibles et pas seulement celles affichées.
   const monthTotals = useMemo(() => {
@@ -118,19 +162,15 @@ export function TransactionsView({
     return totals
   }, [visible])
 
-  // Affichage progressif : les jours jusqu'à `WINDOW_DAYS` × `pages` avant la plus récente.
-  // Une autre recherche ou un autre filtre repart de la première tranche.
-  const filterKey = [query, account, categoryId, hideInternal, classifying, onlyOutside].join('|')
-  const [paging, setPaging] = useState({ key: filterKey, pages: 1 })
-  const pages = paging.key === filterKey ? paging.pages : 1
+  // En mode paginé par mois, tous les jours chargés sont affichés ; en mode recherche, tranches de 30 jours.
   const newest = days.reduce((max, d) => (d.date > max ? d.date : max), '')
-  const cutoff = newest && shiftDays(newest, -WINDOW_DAYS * pages)
-  const shownCount = days.findIndex((d) => d.date < cutoff)
+  const cutoff = !pagingMode && newest ? shiftDays(newest, -WINDOW_DAYS * pages) : ''
+  const shownCount = !pagingMode && cutoff ? days.findIndex((d) => d.date < cutoff) : -1
   const shown = shownCount === -1 ? days : days.slice(0, shownCount)
-  const hasMore = shown.length < days.length
+  const hasMore = pagingMode ? loadedMonths.length < allMonths.length : shown.length < days.length
   const sentinel = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!hasMore || !sentinel.current) return
+    if (!hasMore || loading || !sentinel.current) return
     // Recréé à chaque tranche : s'il reste visible (tranche courte), il en demande une autre.
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -140,7 +180,7 @@ export function TransactionsView({
     )
     observer.observe(sentinel.current)
     return () => observer.disconnect()
-  }, [hasMore, pages, filterKey])
+  }, [hasMore, loading, pages, filterKey])
 
   return (
     <div className="space-y-4">
@@ -159,10 +199,10 @@ export function TransactionsView({
       {/* Une seule rangée de filtres, qui défile sur téléphone plutôt que de s'empiler. */}
       <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
         {/* Tâche de l'IA en premier, quand il reste de quoi classer. */}
-        {!searching && unclassified.size > 0 && (
+        {!searching && unclassifiedCount > 0 && (
           <Chip active={toClassify} onClick={() => onToClassify(!toClassify)}>
             <Sparkles className="size-3 text-ai" aria-hidden />À classer ·{' '}
-            <span className="num">{unclassified.size}</span>
+            <span className="num">{unclassifiedCount}</span>
           </Chip>
         )}
         <Picker
@@ -226,7 +266,7 @@ export function TransactionsView({
             )}
           </p>
 
-          {count === 0 && (
+          {!loading && count === 0 && (
             <p className="rounded-xl border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
               {searching ? `Aucune opération ne correspond à « ${query.trim()} ».` : 'Aucune opération pour ces filtres.'}
             </p>
@@ -259,7 +299,7 @@ export function TransactionsView({
           ))}
           {hasMore && (
             <div ref={sentinel} className="py-6 text-center text-xs text-muted-foreground">
-              Chargement des jours précédents…
+              Chargement des mois précédents…
             </div>
           )}
         </>

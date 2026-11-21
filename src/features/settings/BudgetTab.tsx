@@ -7,7 +7,6 @@ import { Picker } from '@/components/Picker'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { Button } from '@/components/ui/button'
 import { formatPeriod } from '@/domain/budgetMonth'
-import { monthsOf } from '@/domain/months'
 import { todayIso } from '@/domain/pace'
 import {
   budgetPeriods,
@@ -66,9 +65,9 @@ const names = (list: string[], max = 3) =>
  */
 export function BudgetTab() {
   const settings = useSettings()
-  const transactions = useLedger((s) => s.transactions)
+  const monthSummaries = useLedger((s) => s.monthSummaries)
   const current = todayIso().slice(0, 7)
-  const dataMonths = monthsOf(transactions)
+  const dataMonths = monthSummaries.map((s) => s.month)
   const periods = budgetPeriods(settings)
   // Le budget en cours, sauf un autre choisi dans la rangée ou tout juste ajouté ; l'onglet rouvert
   // revient au budget en cours.

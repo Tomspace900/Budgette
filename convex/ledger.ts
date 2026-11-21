@@ -1,16 +1,40 @@
 import { ConvexError, v } from 'convex/values'
+import { classificationCandidates } from '../src/domain/ai/classify'
+import { txRef } from '../src/domain/ai/refs'
+import { smoothingOf } from '../src/domain/budget'
+import { shiftMonth } from '../src/domain/budgetMonth'
+import { normalize, parseQuery, searchTransactions } from '../src/domain/search'
+import { DEFAULT_SETTINGS, goalsOf, incomesOf, resolveCategory } from '../src/domain/settings'
+import type { Transaction } from '../src/domain/types'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { internalMutation, type MutationCtx, mutation, query } from './_generated/server'
-import { reconciledTransactions, upsertTransactions } from './flows'
+import { internalMutation, type MutationCtx, mutation, type QueryCtx, query } from './_generated/server'
+import {
+  annotationItemValidator,
+  applyNaming,
+  buildSettingsFrom,
+  loadAnnotationsFor,
+  reconcileAll,
+  toAnnotationItem,
+  toDomain,
+  upsertTransactions,
+} from './flows'
 import { requireOwner } from './lib'
-import { bank, transactionFields } from './schema'
 import { scheduleNaming } from './naming'
-import { loadAccountDoc, loadAccounts } from './settings'
+import { bank, transactionFields } from './schema'
+import { loadAccountDoc, loadAccounts, loadStoredSettings } from './settings'
+import { monthSummaryValidator } from './summaries'
 
 const { txId: _txId, ...transactionInput } = transactionFields
 /** Opération telle que le navigateur la produit : `id` côté domaine, `txId` en base. */
 const transaction = v.object({ id: v.string(), ...transactionInput })
+/** Opération enrichie de son libellé choisi et de sa description (annotations). */
+const namedTransaction = v.object({
+  id: v.string(),
+  ...transactionInput,
+  customLabel: v.optional(v.string()),
+  description: v.optional(v.string()),
+})
 
 const account = transactionFields.account
 const importMeta = {
@@ -22,18 +46,15 @@ const importMeta = {
   balanceCheck: v.optional(v.object({ checkedDays: v.number(), mismatches: v.array(v.string()) })),
 }
 const balance = v.object({ account, amount: v.number(), asOf: v.string() })
+const accountStat = v.object({ account, minDate: v.string(), maxDate: v.string() })
 
-/**
- * Toutes les opérations du propriétaire, flux entre comptes requalifiés à la lecture. Les autres
- * calculs se font ensuite dans le navigateur.
- */
-export const transactions = query({
-  args: {},
-  returns: v.array(transaction),
-  handler: async (ctx) => reconciledTransactions(ctx, await requireOwner(ctx)),
-})
+function monthsBetween(from: string, to: string): number {
+  const [fy, fm] = from.split('-').map(Number)
+  const [ty, tm] = to.split('-').map(Number)
+  return (ty - fy) * 12 + (tm - fm)
+}
 
-/** Historique des imports et derniers soldes connus. */
+/** Historique des imports, derniers soldes connus, résumés mensuels et bornes par compte. */
 export const meta = query({
   args: {},
   returns: v.object({
@@ -41,28 +62,487 @@ export const meta = query({
       v.object({ id: v.string(), importedAt: v.string(), added: v.number(), duplicates: v.number(), ...importMeta }),
     ),
     balances: v.array(balance),
+    monthSummaries: v.array(monthSummaryValidator),
+    accountStats: v.array(accountStat),
   }),
   handler: async (ctx) => {
     const userId = await requireOwner(ctx)
-    const imports = await ctx.db
-      .query('imports')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .order('desc')
-      .collect()
-    const balances = await ctx.db
-      .query('balances')
-      .withIndex('by_user_account', (q) => q.eq('userId', userId))
-      .collect()
+    const [imports, balances, summaries, accounts] = await Promise.all([
+      ctx.db
+        .query('imports')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .order('desc')
+        .collect(),
+      ctx.db
+        .query('balances')
+        .withIndex('by_user_account', (q) => q.eq('userId', userId))
+        .collect(),
+      ctx.db
+        .query('monthSummaries')
+        .withIndex('by_user_month', (q) => q.eq('userId', userId))
+        .collect(),
+      loadAccounts(ctx, userId),
+    ])
+
+    // Bornes min/max par compte via l'index `by_user_account` (quelques docs par compte seulement).
+    const accountStats: { account: string; minDate: string; maxDate: string }[] = []
+    for (const acc of accounts) {
+      const [firstDocs, lastDocs] = await Promise.all([
+        ctx.db
+          .query('transactions')
+          .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', acc.id))
+          .order('asc')
+          .filter((q) => q.eq(q.field('superseded'), false))
+          .take(5),
+        ctx.db
+          .query('transactions')
+          .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', acc.id))
+          .order('desc')
+          .filter((q) => q.eq(q.field('superseded'), false))
+          .take(5),
+      ])
+      if (firstDocs.length === 0) continue
+      const dates = [...firstDocs, ...lastDocs].map((d) => d.date).sort()
+      accountStats.push({ account: acc.id, minDate: dates[0], maxDate: dates.at(-1)! })
+    }
+
     return {
       imports: imports.map(({ _id, _creationTime, userId: _owner, ...rest }) => ({ id: _id, ...rest })),
-      balances: balances.map(({ account, amount, asOf }) => ({ account, amount, asOf })),
+      balances: balances.map(({ account: acc, amount, asOf }) => ({ account: acc, amount, asOf })),
+      monthSummaries: summaries.map(({ _id, _creationTime, userId: _owner, ...rest }) => rest),
+      accountStats,
+    }
+  },
+})
+
+/**
+ * Vue mensuelle pour l'Aperçu : opérations actives du mois + lissées actives couvrant le mois
+ * + paiements de dépenses prévues annuelles des 11 mois précédents + exceptionnelles depuis janvier.
+ */
+export const monthView = query({
+  args: { month: v.string() },
+  returns: v.object({
+    transactions: v.array(namedTransaction),
+    ytdExceptional: v.array(namedTransaction),
+    annotations: v.array(annotationItemValidator),
+  }),
+  handler: async (ctx, { month }) => {
+    const userId = await requireOwner(ctx)
+    const [monthDocs, smoothedAnns, exceptionalAnns, saved] = await Promise.all([
+      ctx.db
+        .query('transactions')
+        .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false).eq('budgetMonth', month))
+        .collect(),
+      ctx.db
+        .query('annotations')
+        .withIndex('by_user_smoothed', (q) => q.eq('userId', userId).gt('smoothMonths', 0))
+        .collect(),
+      ctx.db
+        .query('annotations')
+        .withIndex('by_user_exceptional', (q) => q.eq('userId', userId).eq('exceptional', true))
+        .collect(),
+      loadStoredSettings(ctx, userId),
+    ])
+
+    const stored = saved ?? DEFAULT_SETTINGS
+    const txById = new Map<string, Doc<'transactions'>>(monthDocs.map((d) => [d.txId, d]))
+
+    // Lissées actives couvrant `month`.
+    for (const ann of smoothedAnns) {
+      if (ann.smoothMonths === undefined || ann.exceptional || txById.has(ann.txId)) continue
+      const doc = await ctx.db
+        .query('transactions')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', ann.txId))
+        .unique()
+      if (doc && !doc.superseded && doc.budgetMonth < month && monthsBetween(doc.budgetMonth, month) < ann.smoothMonths) {
+        txById.set(doc.txId, doc)
+      }
+    }
+
+    // Dépenses prévues annuelles des 11 mois précédents (uniquement si le budget en déclare).
+    if (stored.planned.some((p) => p.period === 'yearly')) {
+      const lookbackStart = shiftMonth(month, -11)
+      const prevDocs = await ctx.db
+        .query('transactions')
+        .withIndex('by_user_month', (q) =>
+          q.eq('userId', userId).eq('superseded', false).gte('budgetMonth', lookbackStart).lt('budgetMonth', month),
+        )
+        .collect()
+      const prevAnns = await loadAnnotationsFor(ctx, userId, prevDocs.map((d) => d.txId))
+      const { settings: prevSettings, exceptionalIds: prevExc } = buildSettingsFrom(saved, prevAnns)
+      for (const doc of prevDocs) {
+        if (txById.has(doc.txId) || prevExc.has(doc.txId)) continue
+        if (smoothingOf(toDomain(doc), prevSettings) !== undefined) txById.set(doc.txId, doc)
+      }
+    }
+
+    // Exceptionnelles depuis janvier jusqu'à `month` (pour le détail YTD).
+    const yearStart = `${month.slice(0, 4)}-01`
+    const ytdExcDocs: Doc<'transactions'>[] = []
+    for (const ann of exceptionalAnns) {
+      const doc =
+        txById.get(ann.txId) ??
+        (await ctx.db
+          .query('transactions')
+          .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', ann.txId))
+          .unique())
+      if (doc && !doc.superseded && doc.budgetMonth >= yearStart && doc.budgetMonth <= month) {
+        ytdExcDocs.push(doc)
+      }
+    }
+
+    const allIds = new Set([...txById.keys(), ...ytdExcDocs.map((d) => d.txId)])
+    const annotations = await loadAnnotationsFor(ctx, userId, allIds)
+    return {
+      transactions: applyNaming([...txById.values()].map(toDomain), annotations),
+      ytdExceptional: applyNaming(ytdExcDocs.map(toDomain), annotations),
+      annotations: annotations.map(toAnnotationItem),
+    }
+  },
+})
+
+/** Pagination chronologique par mois budgétaires pour la vue Opérations. */
+export const listByMonths = query({
+  args: {
+    months: v.array(v.string()),
+    account: v.optional(v.string()),
+    hideInternal: v.optional(v.boolean()),
+  },
+  returns: v.object({
+    transactions: v.array(namedTransaction),
+    annotations: v.array(annotationItemValidator),
+  }),
+  handler: async (ctx, { months, account: accountFilter, hideInternal }) => {
+    const userId = await requireOwner(ctx)
+    const uniqueMonths = [...new Set(months)]
+    const groups = await Promise.all(
+      uniqueMonths.map((m) =>
+        ctx.db
+          .query('transactions')
+          .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false).eq('budgetMonth', m))
+          .collect(),
+      ),
+    )
+    const docs = groups.flat().filter((d) => {
+      if (accountFilter && d.account !== accountFilter) return false
+      if (hideInternal && d.flow === 'internal') return false
+      return true
+    })
+    const annotations = await loadAnnotationsFor(ctx, userId, docs.map((d) => d.txId))
+    return {
+      transactions: applyNaming(docs.map(toDomain), annotations),
+      annotations: annotations.map(toAnnotationItem),
+    }
+  },
+})
+
+async function runServerSearch(
+  ctx: QueryCtx,
+  userId: Id<'users'>,
+  args: {
+    query: string
+    account?: string
+    categoryId?: string
+    hideInternal?: boolean
+    onlyOutside?: boolean
+  },
+): Promise<{ transactions: Transaction[]; annotations: Doc<'annotations'>[] }> {
+  const [saved, lastSummary] = await Promise.all([
+    loadStoredSettings(ctx, userId),
+    ctx.db
+      .query('monthSummaries')
+      .withIndex('by_user_month', (q) => q.eq('userId', userId))
+      .order('desc')
+      .first(),
+  ])
+  const stored = saved ?? DEFAULT_SETTINGS
+  const latestMonth = lastSummary?.month ?? new Date().toISOString().slice(0, 7)
+  const parsed = parseQuery(args.query, latestMonth)
+
+  // Mots qui pourraient désigner un compte, une catégorie ou une ligne (absents de `searchText`).
+  const metaText = normalize(
+    [
+      ...(stored.accounts ?? []).map((a) => a.name),
+      ...stored.categories.map((c) => c.name),
+      ...stored.planned.map((p) => p.name),
+      ...incomesOf(stored).map((i) => i.name),
+      ...goalsOf(stored).map((g) => g.name),
+    ].join(' '),
+  )
+  const wordsMatchMeta = parsed.words.some((w) => metaText.includes(w))
+
+  let docs: Doc<'transactions'>[]
+  if (parsed.words.length > 0 && !wordsMatchMeta) {
+    docs = await ctx.db
+      .query('transactions')
+      .withSearchIndex('search_text', (q) => {
+        let s = q.search('searchText', parsed.words.join(' ')).eq('userId', userId).eq('superseded', false)
+        if (args.account) s = s.eq('account', args.account)
+        if (parsed.periods.length === 1 && parsed.periods[0].length === 7) s = s.eq('budgetMonth', parsed.periods[0])
+        return s
+      })
+      .take(500)
+  } else if (parsed.periods.length > 0) {
+    const groups = await Promise.all(
+      parsed.periods.map((p) =>
+        p.length === 7
+          ? ctx.db
+              .query('transactions')
+              .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false).eq('budgetMonth', p))
+              .collect()
+          : ctx.db
+              .query('transactions')
+              .withIndex('by_user_month', (q) =>
+                q.eq('userId', userId).eq('superseded', false).gte('budgetMonth', `${p}-01`).lte('budgetMonth', `${p}-12`),
+              )
+              .collect(),
+      ),
+    )
+    const dedup = new Map<string, Doc<'transactions'>>()
+    for (const d of groups.flat()) dedup.set(d.txId, d)
+    docs = [...dedup.values()]
+  } else if (args.account) {
+    docs = (
+      await ctx.db
+        .query('transactions')
+        .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', args.account!))
+        .collect()
+    ).filter((d) => !d.superseded)
+  } else if (args.onlyOutside) {
+    const [exc, sm] = await Promise.all([
+      ctx.db
+        .query('annotations')
+        .withIndex('by_user_exceptional', (q) => q.eq('userId', userId).eq('exceptional', true))
+        .collect(),
+      ctx.db
+        .query('annotations')
+        .withIndex('by_user_smoothed', (q) => q.eq('userId', userId).gt('smoothMonths', 0))
+        .collect(),
+    ])
+    const ids = [...new Set([...exc, ...sm].map((a) => a.txId))]
+    const fetched = await Promise.all(
+      ids.map((txId) =>
+        ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
+      ),
+    )
+    docs = fetched.filter((d): d is Doc<'transactions'> => d !== null && !d.superseded)
+  } else {
+    docs = await ctx.db
+      .query('transactions')
+      .withIndex('by_user_date', (q) => q.eq('userId', userId).eq('superseded', false))
+      .order('desc')
+      .take(2000)
+  }
+
+  const annotations = await loadAnnotationsFor(ctx, userId, docs.map((d) => d.txId))
+  const { settings, exceptionalIds } = buildSettingsFrom(saved, annotations)
+  const named = applyNaming(docs.map(toDomain), annotations)
+
+  let matched = args.query.trim() ? searchTransactions(named, settings, args.query) : named
+  if (args.account) matched = matched.filter((t) => t.account === args.account)
+  if (args.hideInternal) matched = matched.filter((t) => t.flow !== 'internal')
+  if (args.categoryId) matched = matched.filter((t) => resolveCategory(t, settings).categoryId === args.categoryId)
+  if (args.onlyOutside) matched = matched.filter((t) => exceptionalIds.has(t.id) || settings.smoothing[t.id] !== undefined)
+
+  const matchedIds = new Set(matched.map((t) => t.id))
+  return {
+    transactions: matched,
+    annotations: annotations.filter((a) => matchedIds.has(a.txId)),
+  }
+}
+
+/** Recherche globale serveur : `searchIndex` + pré-filtrage indexé + DSL `searchTransactions()`. */
+export const search = query({
+  args: {
+    query: v.string(),
+    account: v.optional(v.string()),
+    categoryId: v.optional(v.string()),
+    hideInternal: v.optional(v.boolean()),
+    onlyOutside: v.optional(v.boolean()),
+    limit: v.optional(v.number()),
+  },
+  returns: v.object({
+    transactions: v.array(namedTransaction),
+    annotations: v.array(annotationItemValidator),
+    total: v.number(),
+  }),
+  handler: async (ctx, { limit, ...args }) => {
+    const userId = await requireOwner(ctx)
+    const { transactions, annotations } = await runServerSearch(ctx, userId, args)
+    const sliced = limit !== undefined ? transactions.slice(0, limit) : transactions
+    const keptIds = new Set(sliced.map((t) => t.id))
+    return {
+      transactions: sliced,
+      annotations: annotations.filter((a) => keptIds.has(a.txId)).map(toAnnotationItem),
+      total: transactions.length,
+    }
+  },
+})
+
+/** Recherche rapide pour la palette ⌘K : compteur total + 6 premiers résultats. */
+export const quickSearch = query({
+  args: { query: v.string() },
+  returns: v.object({
+    total: v.number(),
+    items: v.array(namedTransaction),
+  }),
+  handler: async (ctx, { query: q }) => {
+    const userId = await requireOwner(ctx)
+    if (!q.trim()) return { total: 0, items: [] }
+    const { transactions } = await runServerSearch(ctx, userId, { query: q })
+    return { total: transactions.length, items: transactions.slice(0, 6) }
+  },
+})
+
+/** Opérations actives des comptes d'épargne (`savings`) et de placement (`investment`). */
+export const savingsTransactions = query({
+  args: {},
+  returns: v.array(transaction),
+  handler: async (ctx) => {
+    const userId = await requireOwner(ctx)
+    const accounts = (await loadAccounts(ctx, userId)).filter((a) => a.type === 'savings' || a.type === 'investment')
+    const groups = await Promise.all(
+      accounts.map((acc) =>
+        ctx.db
+          .query('transactions')
+          .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', acc.id))
+          .collect(),
+      ),
+    )
+    return groups
+      .flat()
+      .filter((d) => !d.superseded)
+      .map(toDomain)
+  },
+})
+
+/** Lecture unitaire d'une opération et de son annotation (`TransactionSheet`). */
+export const byId = query({
+  args: { txId: v.string() },
+  returns: v.union(
+    v.object({
+      transaction: namedTransaction,
+      annotation: v.union(annotationItemValidator, v.null()),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { txId }) => {
+    const userId = await requireOwner(ctx)
+    const [doc, ann] = await Promise.all([
+      ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
+      ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
+    ])
+    if (!doc) return null
+    const [named] = applyNaming([toDomain(doc)], ann ? [ann] : [])
+    return { transaction: named, annotation: ann ? toAnnotationItem(ann) : null }
+  },
+})
+
+/** Résolution d'opérations par leurs références courtes FNV-1a (blocs du copilote). */
+export const byRefs = query({
+  args: { refs: v.array(v.string()) },
+  returns: v.object({
+    transactions: v.array(namedTransaction),
+    annotations: v.array(annotationItemValidator),
+  }),
+  handler: async (ctx, { refs }) => {
+    const userId = await requireOwner(ctx)
+    const wanted = new Set(refs)
+    if (wanted.size === 0) return { transactions: [], annotations: [] }
+
+    const found: Doc<'transactions'>[] = []
+    const matchedRefs = new Set<string>()
+    for await (const doc of ctx.db
+      .query('transactions')
+      .withIndex('by_user_date', (q) => q.eq('userId', userId).eq('superseded', false))
+      .order('desc')) {
+      const ref = txRef(doc.txId)
+      if (wanted.has(ref)) {
+        found.push(doc)
+        matchedRefs.add(ref)
+        if (matchedRefs.size === wanted.size) break
+      }
+    }
+    const annotations = await loadAnnotationsFor(ctx, userId, found.map((d) => d.txId))
+    return {
+      transactions: applyNaming(found.map(toDomain), annotations),
+      annotations: annotations.map(toAnnotationItem),
+    }
+  },
+})
+
+/** Opérations à classer : pour un mois donné, ou uniquement les mois où `unclassifiedCount > 0`. */
+export const unclassified = query({
+  args: { month: v.optional(v.string()) },
+  returns: v.object({
+    transactions: v.array(namedTransaction),
+    annotations: v.array(annotationItemValidator),
+  }),
+  handler: async (ctx, { month }) => {
+    const userId = await requireOwner(ctx)
+    const saved = await loadStoredSettings(ctx, userId)
+    let months: string[]
+    if (month) {
+      months = [month]
+    } else {
+      const summaries = await ctx.db
+        .query('monthSummaries')
+        .withIndex('by_user_month', (q) => q.eq('userId', userId))
+        .collect()
+      months = summaries.filter((s) => s.unclassifiedCount > 0).map((s) => s.month)
+    }
+    if (months.length === 0) return { transactions: [], annotations: [] }
+
+    const groups = await Promise.all(
+      months.map((m) =>
+        ctx.db
+          .query('transactions')
+          .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false).eq('budgetMonth', m))
+          .collect(),
+      ),
+    )
+    const docs = groups.flat()
+    const annotations = await loadAnnotationsFor(ctx, userId, docs.map((d) => d.txId))
+    const { settings } = buildSettingsFrom(saved, annotations)
+    const candidates = classificationCandidates(docs.map(toDomain), month, settings)
+    const candidateIds = new Set(candidates.map((t) => t.id))
+    const candidateAnns = annotations.filter((a) => candidateIds.has(a.txId))
+    return {
+      transactions: applyNaming(candidates, candidateAnns),
+      annotations: candidateAnns.map(toAnnotationItem),
+    }
+  },
+})
+
+/** Export complet ponctuel (CSV / sauvegarde JSON), jamais souscrit en temps réel. */
+export const exportAll = query({
+  args: {},
+  returns: v.object({
+    transactions: v.array(namedTransaction),
+    annotations: v.array(annotationItemValidator),
+  }),
+  handler: async (ctx) => {
+    const userId = await requireOwner(ctx)
+    const [docs, annotations] = await Promise.all([
+      ctx.db
+        .query('transactions')
+        .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false))
+        .collect(),
+      ctx.db
+        .query('annotations')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+        .collect(),
+    ])
+    return {
+      transactions: applyNaming(docs.map(toDomain), annotations),
+      annotations: annotations.map(toAnnotationItem),
     }
   },
 })
 
 /**
  * Enregistre un relevé déjà lu par le navigateur. Une opération connue est mise à jour
- * (le dernier export fait foi) ; les flux entre comptes se requalifient à la lecture.
+ * (le dernier export fait foi) ; les flux, mois budgétaires et résumés sont mis à jour à l'écriture.
  */
 export const importFile = mutation({
   args: { ...importMeta, transactions: v.array(transaction), closingBalances: v.array(balance) },
@@ -109,7 +589,7 @@ export const restore = mutation({
       .collect()
     for (const a of annotations) await ctx.db.delete(a._id)
 
-    await upsertTransactions(ctx, userId, args.transactions)
+    await upsertTransactions(ctx, userId, args.transactions, { skipSummaries: true })
     await setBalances(ctx, userId, args.closingBalances)
     const exceptional = new Set(args.exceptionalIds)
     const assignments = new Map(args.assignments.map((a) => [a.txId, a.categoryId]))
@@ -129,6 +609,7 @@ export const restore = mutation({
         description: naming.get(txId)?.description,
       })
     }
+    await reconcileAll(ctx, userId, { updateSuperseded: true, updateBudgetMonths: true })
     return null
   },
 })
@@ -150,19 +631,13 @@ export async function setBalances(
 }
 
 async function wipe(ctx: MutationCtx, userId: Id<'users'>): Promise<void> {
-  const transactions = await ctx.db
-    .query('transactions')
-    .withIndex('by_user_txId', (q) => q.eq('userId', userId))
-    .collect()
-  const imports = await ctx.db
-    .query('imports')
-    .withIndex('by_user', (q) => q.eq('userId', userId))
-    .collect()
-  const balances = await ctx.db
-    .query('balances')
-    .withIndex('by_user_account', (q) => q.eq('userId', userId))
-    .collect()
-  for (const doc of [...transactions, ...imports, ...balances]) await ctx.db.delete(doc._id)
+  const [transactions, imports, balances, summaries] = await Promise.all([
+    ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
+    ctx.db.query('imports').withIndex('by_user', (q) => q.eq('userId', userId)).collect(),
+    ctx.db.query('balances').withIndex('by_user_account', (q) => q.eq('userId', userId)).collect(),
+    ctx.db.query('monthSummaries').withIndex('by_user_month', (q) => q.eq('userId', userId)).collect(),
+  ])
+  for (const doc of [...transactions, ...imports, ...balances, ...summaries]) await ctx.db.delete(doc._id)
 }
 
 /** Temps laissé pour annuler la suppression d'un compte avant que ses opérations ne soient effacées. */
@@ -221,6 +696,9 @@ export const purgeAccount = internalMutation({
       const rest = record.accounts.filter((a) => a !== id)
       if (rest.length === 0) await ctx.db.delete(record._id)
       else await ctx.db.patch(record._id, { accounts: rest })
+    }
+    if (transactions.length > 0) {
+      await reconcileAll(ctx, userId, { updateBudgetMonths: true })
     }
     if (accounts.some((a) => a.syncFrom && a.bank === accountBank)) return []
     const links = (

@@ -19,19 +19,19 @@ export function ImportView({ onImport }: { onImport: ImportStatement }) {
 
 /** Sauvegarde complète, restauration et export CSV. */
 export function BackupSection() {
-  const count = useLedger((s) => s.transactions.length)
+  const count = useLedger((s) => s.monthSummaries.reduce((n, m) => n + m.txCount, 0))
   const backupInput = useRef<HTMLInputElement>(null)
   return (
     <section className="space-y-3">
       <h2 className="text-sm font-medium">Sauvegarde et export</h2>
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" size="sm" disabled={count === 0} onClick={saveBackup}>
+        <Button variant="secondary" size="sm" disabled={count === 0} onClick={() => void saveBackup()}>
           <Save /> Enregistrer une sauvegarde
         </Button>
         <Button variant="secondary" size="sm" onClick={() => backupInput.current?.click()}>
           <Upload /> Restaurer une sauvegarde
         </Button>
-        <Button variant="ghost" size="sm" disabled={count === 0} onClick={() => exportTransactionsCsv()}>
+        <Button variant="ghost" size="sm" disabled={count === 0} onClick={() => void exportTransactionsCsv()}>
           <Download /> Exporter les opérations en CSV
         </Button>
       </div>

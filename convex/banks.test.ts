@@ -205,6 +205,8 @@ describe('banque reliée, lecture seule', () => {
         rawLabel: 'CARTE MONOPRIX',
         isSalary: false,
         accountNumber: '00012345678',
+        superseded: false,
+        searchText: 'monoprix carte monoprix',
       })
     })
     await ctx.owner.action(api.banks.start, { name: 'Boursorama', country: 'FR' })
@@ -222,7 +224,7 @@ describe('banque reliée, lecture seule', () => {
     expect(await owner.mutation(api.banks.switchToBank, { account: 'perso' })).toBe('2026-10-02')
     expect(await owner.action(api.banks.sync, { account: 'perso' })).toEqual({ added: 1, read: 1 })
     expect(calls.at(-2)!.path).toContain('date_from=2026-10-02')
-    expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['eb:boursobank:00012345678:ref-1'])
+    expect((await owner.query(api.ledger.exportAll, {})).transactions.map((tx) => tx.id)).toEqual(['eb:boursobank:00012345678:ref-1'])
     expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toHaveLength(2)
     expect((await owner.query(api.ledger.meta, {})).balances).toEqual([{ account: 'perso', amount: 10040, asOf: '2026-10-19' }])
 
@@ -283,7 +285,7 @@ describe('banque reliée, lecture seule', () => {
 
     await owner.mutation(api.banks.switchToBank, { account: 'perso' })
     await t.action(internal.banks.syncDaily, {})
-    expect((await owner.query(api.ledger.transactions, {})).map((tx) => tx.id)).toEqual(['eb:boursobank:00012345678:ref-1'])
+    expect((await owner.query(api.ledger.exportAll, {})).transactions.map((tx) => tx.id)).toEqual(['eb:boursobank:00012345678:ref-1'])
     // La lecture du jour compte parmi les quatre : une lecture à la main attend l'heure suivante.
     await expect(owner.action(api.banks.sync, { account: 'perso' })).rejects.toThrow(/moins d’une heure/)
     const reads = calls.length

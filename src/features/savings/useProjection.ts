@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
+import { useSavingsData } from '@/data/ledger'
 import { accountType } from '@/domain/accounts'
 import { shiftMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
 import { project } from '@/domain/projection'
-import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 
 /**
@@ -12,7 +12,7 @@ import { useSettings } from '@/store/settings'
  * l'écran Épargne et la simulation du budget.
  */
 export function useProjection() {
-  const transactions = useLedger((s) => s.transactions)
+  const { transactions } = useSavingsData()
   const accounts = useSettings((s) => s.accounts)
   const { annualRate, peaValue, peaOpening = 0 } = useSettings((s) => s.projection)
 

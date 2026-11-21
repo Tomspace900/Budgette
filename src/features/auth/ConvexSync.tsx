@@ -1,42 +1,19 @@
 import { useQuery } from 'convex/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { type Naming, withNaming } from '@/domain/labels'
-import { withSalaries } from '@/domain/salary'
-import { useAi } from '@/store/ai'
 import { Loading } from './AuthGate'
 import { useLedger } from '@/store/ledger'
 import { ensureAccountRules, receiveRemoteSettings, useSettings } from '@/store/settings'
-import type { FunctionReturnType } from 'convex/server'
 import { api } from '../../../convex/_generated/api'
 
-type Annotation = FunctionReturnType<typeof api.annotations.list>[number]
-
 /**
- * Recopie dans les stores ce que Convex envoie, en temps réel. Les écrans lisent les stores
- * comme avant ; une modification faite sur un autre appareil apparaît ici sans recharger.
+ * Synchronise uniquement les réglages (`api.settings.get`) et les métadonnées légères
+ * (`api.ledger.meta` : imports, soldes, résumés mensuels, bornes par compte). Les opérations
+ * elles-mêmes sont chargées à la demande par écran via `src/data/ledger.ts`.
  */
 export function ConvexSync({ children }: { children: React.ReactNode }) {
-  const transactions = useQuery(api.ledger.transactions)
   const meta = useQuery(api.ledger.meta)
-  const annotations = useQuery(api.annotations.list)
   const settings = useQuery(api.settings.get)
-
-  // Le mois d'un salaire suit sa catégorie : à recalculer dès qu'un classement change.
-  const assignments = useSettings((s) => s.assignments)
-  const rules = useSettings((s) => s.rules)
-  const categories = useSettings((s) => s.categories)
-  // Libellés choisis et descriptions : des annotations, posées sur les opérations à l'affichage.
-  const naming = useMemo(
-    () =>
-      new Map<string, Naming>(
-        (annotations ?? []).flatMap((a) => (a.label || a.description ? [[a.txId, { label: a.label, description: a.description }]] : [])),
-      ),
-    [annotations],
-  )
-  useEffect(() => {
-    if (transactions) useLedger.setState({ transactions: withNaming(withSalaries(transactions, useSettings.getState()), naming) })
-  }, [transactions, assignments, rules, categories, naming])
 
   useEffect(() => {
     if (!meta) return
@@ -45,34 +22,18 @@ export function ConvexSync({ children }: { children: React.ReactNode }) {
       closingBalances: Object.fromEntries(
         meta.balances.map(({ account, amount, asOf }) => [account, { amount, asOf }]),
       ),
+      monthSummaries: meta.monthSummaries,
+      accountStats: Object.fromEntries(
+        meta.accountStats.map(({ account, minDate, maxDate }) => [account, { minDate, maxDate }]),
+      ),
     })
   }, [meta])
-
-  useEffect(() => {
-    if (!annotations) return
-    const ids = (keep: (a: Annotation) => unknown) =>
-      annotations.filter(keep).map((a) => a.txId)
-    useLedger.setState({ exceptionalIds: ids((a) => a.exceptional) })
-    useSettings.setState({
-      assignments: Object.fromEntries(
-        annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : [])),
-      ),
-      plannedLinks: Object.fromEntries(
-        annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
-      ),
-      smoothing: Object.fromEntries(
-        annotations.flatMap((a) => (a.smoothMonths !== undefined ? [[a.txId, a.smoothMonths]] : [])),
-      ),
-    })
-    useAi.setState({ acceptedIds: ids((a) => a.aiAccepted) })
-  }, [annotations])
 
   useEffect(() => {
     if (settings !== undefined) receiveRemoteSettings(settings)
   }, [settings])
 
-  const loaded =
-    transactions !== undefined && meta !== undefined && annotations !== undefined && settings !== undefined
+  const loaded = meta !== undefined && settings !== undefined
   useEffect(() => {
     if (loaded) useLedger.setState({ loaded: true })
   }, [loaded])

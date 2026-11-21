@@ -1,12 +1,12 @@
 import { ChevronDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { TransactionRow } from '@/components/TransactionRow'
+import { useTransactionsByRefs } from '@/data/ledger'
 import { parseChanges } from '@/domain/ai/changes'
 import { type ChartSpec, indexByRef, parseChart, parseRefs } from '@/domain/ai/refs'
 import { Changes } from './Changes'
 import { formatEur } from '@/domain/money'
 import { cn } from '@/lib/utils'
-import { useLedger } from '@/store/ledger'
 import { AiLoader } from './AiLoader'
 import type { FenceRenderer } from './Markdown'
 
@@ -36,7 +36,7 @@ const FOLDED = 5
 
 /** Opérations retenues par le copilote : en-tête calculé par l'appli, liste repliée au-delà de cinq. */
 function Operations({ refs, title }: { refs: string[]; title: string }) {
-  const transactions = useLedger((s) => s.transactions)
+  const { transactions } = useTransactionsByRefs(refs)
   const byRef = useMemo(() => indexByRef(transactions), [transactions])
   const [expanded, setExpanded] = useState(false)
   const found = refs.flatMap((ref) => byRef.get(ref) ?? [])

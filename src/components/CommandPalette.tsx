@@ -39,6 +39,7 @@ export function CommandPalette({
   onOpenChange,
   commands,
   search,
+  onQueryChange,
   chat,
 }: {
   open: boolean
@@ -46,9 +47,14 @@ export function CommandPalette({
   commands: Command[]
   /** Résultats propres au texte saisi (opérations trouvées…), ajoutés après les commandes. */
   search?: (query: string) => Command[]
+  onQueryChange?: (query: string) => void
   chat?: ChatSlot
 }) {
   const [query, setQuery] = useState('')
+  const updateQuery = (next: string) => {
+    setQuery(next)
+    onQueryChange?.(next)
+  }
   useBackToClose(open, () => onOpenChange(false))
   const [active, setActive] = useState(0)
   const ask = (text: string | null) => chat?.ask(text)
@@ -82,7 +88,7 @@ export function CommandPalette({
       onOpenChange={(next) => {
         onOpenChange(next)
         if (next) {
-          setQuery('')
+          updateQuery('')
           setActive(0)
         }
       }}
@@ -103,7 +109,7 @@ export function CommandPalette({
             placeholder={chat?.available ? 'Rechercher ou demander…' : 'Opération à retrouver…'}
             value={query}
             onChange={(e) => {
-              setQuery(e.target.value)
+              updateQuery(e.target.value)
               setActive(0)
             }}
             onKeyDown={(e) => {

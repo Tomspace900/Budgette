@@ -12,24 +12,16 @@ import {
   parseClassification,
   type Suggestion,
 } from '../src/domain/ai/classify'
-import { buildChatContext, type ChatContext } from '../src/domain/ai/context'
+import { buildChatContext, type ChatContext, HISTORY_MONTHS } from '../src/domain/ai/context'
 import { checkModel, generateJson } from '../src/domain/ai/gemini'
-import { oneSourcePerAccount } from '../src/domain/enableBanking'
-import { withNaming } from '../src/domain/labels'
-import { reconcile } from '../src/domain/reconcile'
-import { withSalaries } from '../src/domain/salary'
-import {
-  DEFAULT_SETTINGS,
-  fallbackCategory,
-  merchantKey,
-  type Settings,
-  withAccountRules,
-} from '../src/domain/settings'
+import { smoothingOf } from '../src/domain/budget'
+import { shiftMonth } from '../src/domain/budgetMonth'
+import { DEFAULT_SETTINGS, fallbackCategory, merchantKey, type Settings } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
-import type { Id } from './_generated/dataModel'
+import type { Doc } from './_generated/dataModel'
 import { api, internal } from './_generated/api'
-import { action, internalQuery, query, type QueryCtx } from './_generated/server'
-import { toDomain } from './flows'
+import { action, internalQuery, query } from './_generated/server'
+import { applyNaming, buildSettingsFrom, loadAnnotationsFor, toDomain } from './flows'
 import { ownerId, requireOwner } from './lib'
 import { loadStoredSettings } from './settings'
 
@@ -74,58 +66,51 @@ export const status = query({
   },
 })
 
-export interface Snapshot {
-  transactions: Transaction[]
-  settings: Settings
-  exceptionalIds: string[]
-  /** Opérations que Gemini a déjà regardées pour les nommer. */
-  lookedIds: string[]
+function monthsBetween(from: string, to: string): number {
+  const [fy, fm] = from.split('-').map(Number)
+  const [ty, tm] = to.split('-').map(Number)
+  return (ty - fy) * 12 + (tm - fm)
 }
 
-/** Tout ce dont l'IA a besoin, lu côté serveur : le navigateur ne fournit aucune donnée. */
-export async function snapshot(ctx: QueryCtx, owner?: Id<'users'>): Promise<Snapshot | null> {
-  const userId = owner ?? (await ownerId(ctx))
-  if (!userId) return null
-  const [docs, annotations, saved] = await Promise.all([
-    ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
-    ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
-    loadStoredSettings(ctx, userId),
-  ])
-  const stored = saved ?? DEFAULT_SETTINGS
-  const domain = docs.map(toDomain)
-  const settings: Settings = {
-    ...stored,
-    ...withAccountRules(stored),
-    assignments: Object.fromEntries(annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
-    plannedLinks: Object.fromEntries(
-      annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : [])),
-    ),
-    smoothing: Object.fromEntries(
-      annotations.flatMap((a) => (a.smoothMonths !== undefined ? [[a.txId, a.smoothMonths]] : [])),
-    ),
-  }
-  const naming = new Map(
-    annotations.flatMap((a) => (a.label || a.description ? [[a.txId, { label: a.label, description: a.description }] as const] : [])),
-  )
-  return {
-    transactions: withNaming(withSalaries(reconcile(oneSourcePerAccount(domain, stored.accounts ?? []), stored.ownerNames ?? [], stored.accounts ?? []), settings), naming),
-    settings,
-    exceptionalIds: annotations.filter((a) => a.exceptional).map((a) => a.txId),
-    lookedIds: annotations.filter((a) => a.named).map((a) => a.txId),
-  }
-}
-
+/** Données pour classer un mois : opérations du mois + historique des 12 derniers mois pour les marchands. */
 export const classifyInput = internalQuery({
   args: { month: v.string() },
   handler: async (ctx, { month }) => {
-    const data = await snapshot(ctx)
-    if (!data) return null
-    const candidates = classificationCandidates(data.transactions, month, data.settings)
+    const userId = await ownerId(ctx)
+    if (!userId) return null
+    const [monthDocs, saved] = await Promise.all([
+      ctx.db
+        .query('transactions')
+        .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false).eq('budgetMonth', month))
+        .collect(),
+      loadStoredSettings(ctx, userId),
+    ])
+    const monthAnns = await loadAnnotationsFor(ctx, userId, monthDocs.map((d) => d.txId))
+    const { settings } = buildSettingsFrom(saved, monthAnns)
+    const monthTxs = applyNaming(monthDocs.map(toDomain), monthAnns)
+    const candidates = classificationCandidates(monthTxs, month, settings)
+
+    if (candidates.length === 0) {
+      return { settings: withoutChoices(settings), candidates: [], history: [] as [string, [string, number][]][] }
+    }
+
+    // Historique récent (12 mois) pour les marchands déjà classés.
+    const historyStart = shiftMonth(month, -11)
+    const historyDocs = await ctx.db
+      .query('transactions')
+      .withIndex('by_user_month', (q) =>
+        q.eq('userId', userId).eq('superseded', false).gte('budgetMonth', historyStart).lte('budgetMonth', month),
+      )
+      .collect()
+    const historyAnns = await loadAnnotationsFor(ctx, userId, historyDocs.map((d) => d.txId))
+    const { settings: historySettings } = buildSettingsFrom(saved, historyAnns)
+    const historyTxs = applyNaming(historyDocs.map(toDomain), historyAnns)
+
     // Les libellés ne peuvent pas servir de noms de champ (ASCII seulement) : l'historique voyage en paires.
-    const history = Object.entries(labelHistory(data.transactions, candidates, data.settings)).map(
+    const history = Object.entries(labelHistory(historyTxs, candidates, historySettings)).map(
       ([label, counts]): [string, [string, number][]] => [label, Object.entries(counts)],
     )
-    return { settings: withoutChoices(data.settings), candidates, history }
+    return { settings: withoutChoices(settings), candidates, history }
   },
 })
 
@@ -138,13 +123,68 @@ function withoutChoices(settings: Settings): Settings {
   return { ...settings, assignments: {}, plannedLinks: {}, smoothing: {} }
 }
 
-/** Consigne du copilote : état et opérations du mois, calculés à partir des données du serveur. */
+/** Consigne du copilote : 12 derniers mois (+ lissées / annuelles actives), lus par index. */
 export const chatContext = internalQuery({
   args: { month: v.string(), today: v.string() },
   handler: async (ctx, { month, today }): Promise<ChatContext | null> => {
-    const data = await snapshot(ctx)
-    if (!data) return null
-    return buildChatContext(data.transactions, month, data.settings, new Set(data.exceptionalIds), today)
+    const userId = await ownerId(ctx)
+    if (!userId) return null
+
+    const last = [month, today.slice(0, 7)].sort().at(-1)!
+    const first = shiftMonth(last, 1 - HISTORY_MONTHS)
+    const yearStart = `${month.slice(0, 4)}-01`
+    const windowStart = first < yearStart ? first : yearStart
+
+    const [windowDocs, smoothedAnns, saved] = await Promise.all([
+      ctx.db
+        .query('transactions')
+        .withIndex('by_user_month', (q) =>
+          q.eq('userId', userId).eq('superseded', false).gte('budgetMonth', windowStart).lte('budgetMonth', last),
+        )
+        .collect(),
+      ctx.db
+        .query('annotations')
+        .withIndex('by_user_smoothed', (q) => q.eq('userId', userId).gt('smoothMonths', 0))
+        .collect(),
+      loadStoredSettings(ctx, userId),
+    ])
+
+    const stored = saved ?? DEFAULT_SETTINGS
+    const txById = new Map<string, Doc<'transactions'>>(windowDocs.map((d) => [d.txId, d]))
+
+    // Lissées antérieures encore actives dans la fenêtre.
+    for (const ann of smoothedAnns) {
+      if (ann.smoothMonths === undefined || ann.exceptional || txById.has(ann.txId)) continue
+      const doc = await ctx.db
+        .query('transactions')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', ann.txId))
+        .unique()
+      if (doc && !doc.superseded && doc.budgetMonth < windowStart && monthsBetween(doc.budgetMonth, last) < ann.smoothMonths) {
+        txById.set(doc.txId, doc)
+      }
+    }
+
+    // Dépenses prévues annuelles des 11 mois précédant `windowStart`.
+    if (stored.planned.some((p) => p.period === 'yearly')) {
+      const lookbackStart = shiftMonth(windowStart, -11)
+      const prevDocs = await ctx.db
+        .query('transactions')
+        .withIndex('by_user_month', (q) =>
+          q.eq('userId', userId).eq('superseded', false).gte('budgetMonth', lookbackStart).lt('budgetMonth', windowStart),
+        )
+        .collect()
+      const prevAnns = await loadAnnotationsFor(ctx, userId, prevDocs.map((d) => d.txId))
+      const { settings: prevSettings, exceptionalIds: prevExc } = buildSettingsFrom(saved, prevAnns)
+      for (const doc of prevDocs) {
+        if (txById.has(doc.txId) || prevExc.has(doc.txId)) continue
+        if (smoothingOf(toDomain(doc), prevSettings) !== undefined) txById.set(doc.txId, doc)
+      }
+    }
+
+    const annotations = await loadAnnotationsFor(ctx, userId, txById.keys())
+    const { settings, exceptionalIds } = buildSettingsFrom(saved, annotations)
+    const transactions = applyNaming([...txById.values()].map(toDomain), annotations)
+    return buildChatContext(transactions, month, settings, exceptionalIds, today)
   },
 })
 

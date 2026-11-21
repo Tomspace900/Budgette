@@ -31,12 +31,18 @@ du modèle budgétaire.
 
 - `src/domain` : logique pure et testée (lecture des CSV, rapprochement entre comptes, moteur
   budgétaire, règles de classement, projection). Partagée entre le navigateur et Convex.
-- `src/store` : miroir en mémoire des données Convex ; `src/features/auth/ConvexSync.tsx` l'alimente.
-- `convex` : schéma, fonctions, authentification (mot de passe + clés d'accès), appels Gemini.
+- `src/data` : hooks de lecture ciblés sur Convex (vue mensuelle, pagination par mois, recherche,
+  épargne, détail unitaire), avec bascule automatique sur le store mémoire en mode `/?demo`.
+- `src/store` : réglages et métadonnées légères (`imports`, soldes, résumés mensuels, bornes par
+  compte) ; `src/features/auth/ConvexSync.tsx` les synchronise au démarrage.
+- `convex` : schéma, fonctions, résumés mensuels matérialisés, authentification (mot de passe +
+  clés d'accès), appels Gemini.
 
 Les fichiers CSV sont lus dans le navigateur ; seules les opérations normalisées sont envoyées.
-Les flux entre comptes (`src/domain/reconcile.ts`) se recalculent à chaque lecture : une règle de
-rapprochement modifiée s'applique à tout l'historique sans réimport.
+Les flux entre comptes (`src/domain/reconcile.ts`), le mois budgétaire, le texte de recherche et
+les résumés mensuels (`monthSummaries`) sont persistés à l'écriture (import, synchronisation,
+annotation ou modification des réglages concernés) : les lectures restent ciblées et indexées,
+tout en répercutant aussitôt un changement de noms ou de comptes sans réimport.
 
 Les comptes se déclarent (`src/domain/accounts.ts`, Réglages → Données) : banque, type (compte
 courant, épargne, placement) et nom. Un relevé s'importe depuis son compte, un fichier à la fois,

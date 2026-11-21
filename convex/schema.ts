@@ -86,11 +86,39 @@ export const transactionFields = {
 export default defineSchema({
   ...authTables,
 
-  transactions: defineTable({ userId: v.id('users'), ...transactionFields })
+  transactions: defineTable({
+    userId: v.id('users'),
+    ...transactionFields,
+    /** Écartée par `oneSourcePerAccount` (relevé après bascule ou banque avant bascule). */
+    superseded: v.boolean(),
+    /** Texte normalisé (sans accents ni casse) pour la recherche plein texte. */
+    searchText: v.string(),
+  })
     .index('by_user_txId', ['userId', 'txId'])
-    .index('by_user_month', ['userId', 'budgetMonth'])
+    .index('by_user_month', ['userId', 'superseded', 'budgetMonth'])
     .index('by_user_account', ['userId', 'account', 'bookedOn'])
-    .index('by_user_date', ['userId', 'date']),
+    .index('by_user_date', ['userId', 'superseded', 'date'])
+    .searchIndex('search_text', {
+      searchField: 'searchText',
+      filterFields: ['userId', 'superseded', 'account', 'budgetMonth'],
+    }),
+
+  // Résumés mensuels matérialisés (1 doc par mois ayant au moins une opération active).
+  monthSummaries: defineTable({
+    userId: v.id('users'),
+    month: v.string(),
+    txCount: v.number(),
+    unclassifiedCount: v.number(),
+    cushionLeft: v.number(),
+    spent: v.number(),
+    budget: v.number(),
+    expectedIncome: v.number(),
+    otherIncomeTotal: v.number(),
+    realSavingsNet: v.number(),
+    exceptionalTotal: v.number(),
+    categorySpent: v.record(v.string(), v.number()),
+    saveback: v.number(),
+  }).index('by_user_month', ['userId', 'month']),
 
   // Ce que l'utilisateur ajoute à une opération. Séparé des relevés pour
   // qu'un réimport ou une suppression de relevé ne l'efface jamais.

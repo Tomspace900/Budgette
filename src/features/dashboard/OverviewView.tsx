@@ -5,13 +5,13 @@ import { CategoryIcon } from '@/components/CategoryIcon'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { BANK_NAME } from '@/domain/accounts'
 import { classificationCandidates } from '@/domain/ai/classify'
-import { computeMonth, type LineResult } from '@/domain/budget'
+import { computeBase, type LineResult, type MonthBudget } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
 import { trackingStart } from '@/domain/settings'
-import { categoryAverages, monthlySpending } from '@/domain/trends'
 import type { Transaction } from '@/domain/types'
+import { useMonthView } from '@/data/ledger'
 import { accessAlerts, useBankStatus } from '@/features/settings/connection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
@@ -43,7 +43,8 @@ export function OverviewView({
   /** Ouvre Opérations sur les opérations à classer. */
   onReview: () => void
 }) {
-  const transactions = useLedger((s) => s.transactions)
+  const { transactions, ytdExceptional } = useMonthView(month)
+  const monthSummaries = useLedger((s) => s.monthSummaries)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const imports = useLedger((s) => s.imports)
   const settings = useSettings()
@@ -77,22 +78,56 @@ export function OverviewView({
 
   const exceptionalSet = useMemo(() => new Set(exceptionalIds), [exceptionalIds])
   const lastStatement = imports.reduce((max, r) => (r.to > max ? r.to : max), '')
-  const b = useMemo(
-    () => computeMonth(transactions, month, settings, exceptionalSet),
-    [transactions, month, settings, exceptionalSet],
-  )
+  const b = useMemo((): MonthBudget => {
+    const base = computeBase(transactions, month, settings, exceptionalSet)
+    const start = trackingStart(settings)
+    let cumulative: number | null = null
+    if (start !== undefined && month >= start) {
+      cumulative = 0
+      for (const s of monthSummaries) {
+        if (s.month < start || s.month >= month) continue
+        cumulative += s.cushionLeft
+      }
+    }
+    let income = 0
+    let net = 0
+    for (const s of monthSummaries) {
+      if (s.month.slice(0, 4) !== month.slice(0, 4) || s.month > month) continue
+      if (s.month === month) {
+        income += base.realSavings.expectedIncome + base.realSavings.otherIncome.total
+        net += base.realSavings.net
+      } else {
+        income += s.expectedIncome + s.otherIncomeTotal
+        net += s.realSavingsNet
+      }
+    }
+    const yearExc = ytdExceptional.filter((t) => exceptionalSet.has(t.id))
+    const year = {
+      net,
+      rate: income > 0 ? net / income : null,
+      exceptional: { total: yearExc.reduce((s, t) => s + t.amount, 0), transactions: yearExc },
+    }
+    return { ...base, cushion: { ...base.cushion, cumulative }, realSavings: { ...base.realSavings, year } }
+  }, [transactions, ytdExceptional, monthSummaries, month, settings, exceptionalSet])
   const pace = useMemo(
     () => computePace(b.envelope.transactions, b.envelope.target, month, todayIso(), lastStatement || undefined),
     [b, month, lastStatement],
   )
   const trend = useMemo(
-    () => monthlySpending(transactions, months.slice(-TREND_MONTHS), settings, exceptionalSet),
-    [transactions, months, settings, exceptionalSet],
+    () => monthSummaries.slice(-TREND_MONTHS).map((s) => ({ month: s.month, spent: s.spent, budget: s.budget })),
+    [monthSummaries],
   )
-  const averages = useMemo(
-    () => categoryAverages(transactions, month, months, settings, exceptionalSet),
-    [transactions, month, months, settings, exceptionalSet],
-  )
+  const averages = useMemo(() => {
+    const previous = monthSummaries.filter((s) => s.month < month).slice(-3)
+    if (previous.length === 0) return new Map<string, number>()
+    const totals = new Map<string, number>()
+    for (const s of previous) {
+      for (const [id, value] of Object.entries(s.categorySpent)) {
+        totals.set(id, (totals.get(id) ?? 0) + value)
+      }
+    }
+    return new Map([...totals].map(([id, total]) => [id, Math.round(total / previous.length)]))
+  }, [monthSummaries, month])
   const toClassify = useMemo(
     () => classificationCandidates(transactions, month, settings).length,
     [transactions, month, settings],
