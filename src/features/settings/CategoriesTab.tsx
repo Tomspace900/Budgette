@@ -111,7 +111,6 @@ function CategoryForm({ category, nature: start, onDone }: { category: Category 
       color,
       icon,
       ...(fixedNature ? {} : { nature }),
-      plannedId: undefined,
     })
     if (isExpense && envelope !== undefined && envelope !== shownEnvelope) {
       useSettings.getState().setTargets(budgetStart(settings, month), (t) => ({ ...t, parts: { ...t.parts, [id]: envelope } }))

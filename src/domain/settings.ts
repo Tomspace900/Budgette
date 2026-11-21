@@ -9,8 +9,6 @@ import type { AccountId, Transaction } from './types'
 export interface Category {
   id: string
   name: string
-  /** Plus utilisé (voir `isRequiredCategory`), gardé pour le format enregistré. */
-  builtin?: boolean
   /** Icône et couleur choisies ; absentes, `categoryStyle` fournit celles par défaut. */
   icon?: string
   color?: string
@@ -19,11 +17,6 @@ export interface Category {
    * catégorie de dépense, une opération positive est un remboursement qui vient en déduction.
    */
   nature?: CategoryNature
-  /**
-   * Plus utilisé, gardé pour le format enregistré : une catégorie ne rattache à aucun poste
-   * prévu, seules les règles et les choix manuels le font.
-   */
-  plannedId?: string
 }
 
 /**
@@ -143,8 +136,6 @@ export interface PlannedExpense {
    * montant par an, attendu à 1/12 chaque mois ; chacun de ses paiements se lisse sur douze mois.
    */
   period?: 'monthly' | 'yearly'
-  /** Paiements par an : plus utilisé, gardé pour le format enregistré. */
-  payments?: number
 }
 
 /** Part mensuelle d'une dépense prévue dans le budget : sa cible, ou 1/12 de sa cible annuelle. */
@@ -186,15 +177,6 @@ export interface Rule {
  * enveloppes valent pour tous les budgets, une enveloppe sans cible y est à zéro.
  */
 export interface Targets {
-  /**
-   * Cibles d'avant les listes (salaire, budget quotidien et sa part « Essentiel », investissement,
-   * épargne) : plus utilisées, toujours à zéro, gardées pour le format enregistré.
-   */
-  salary: number
-  envelope: number
-  envelopeGroceries: number
-  dca: number
-  livretProvision: number
   /** Cible de chaque revenu prévu du budget. */
   incomes: Record<string, number>
   /** Cible de chaque enveloppe. */
@@ -213,12 +195,8 @@ export interface Targets {
 }
 
 export interface Settings {
-  /** Plus utilisé : le suivi commence au premier budget (`trackingStart`). Gardé pour le format enregistré. */
-  startMonth: string
   /** Matelas d'urgence sanctuarisé sur les livrets. */
   livretFloor: number
-  /** Tranches du Livret A vers le PEA : plus utilisées, gardées pour le format enregistré. */
-  tranches: { amount: number; months: string[] }
   /** Objectifs d'épargne ; absent, `DEFAULT_GOALS`. */
   savingsGoals?: SavingsGoal[]
   categories: Category[]
@@ -266,8 +244,8 @@ export interface Settings {
     years: number
     /** Valeur actuelle des placements saisie à la main ; null = total investi connu des relevés. */
     peaValue: number | null
-    /** Sommes investies avant le premier relevé importé ; absent = 0. */
-    peaOpening?: number
+    /** Sommes investies avant le premier relevé importé. */
+    peaOpening: number
   }
 }
 
@@ -443,24 +421,25 @@ const DEFAULT_PARTS: Record<string, string> = {
  * Ce qui est propre à chacun se règle dans l'application et vit dans Convex, jamais dans le code.
  */
 export const DEFAULT_SETTINGS: Settings = {
-  startMonth: '2000-01',
   livretFloor: 0,
-  tranches: { amount: 0, months: [] },
+  ownerNames: [],
+  accounts: [],
+  accountRules: [],
   categories: [
-    { id: 'housing', name: 'Logement' },
-    { id: GROCERIES, name: 'Courses et quotidien' },
-    { id: 'outings', name: 'Restos et sorties' },
-    { id: 'transport', name: 'Transports' },
-    { id: 'health', name: 'Santé' },
-    { id: 'subscriptions', name: 'Abonnements et télécoms' },
-    { id: 'shopping', name: 'Shopping' },
-    { id: 'leisure', name: 'Loisirs et culture' },
-    { id: 'travel', name: 'Vacances et voyages' },
-    { id: 'kids', name: 'Enfants' },
-    { id: 'taxes', name: 'Impôts et taxes' },
-    { id: 'finance', name: 'Banque et assurances' },
-    { id: 'giftsOut', name: 'Cadeaux et dons' },
-    { id: FALLBACK, name: 'Divers' },
+    { id: 'housing', name: 'Logement', nature: 'expense' },
+    { id: GROCERIES, name: 'Courses et quotidien', nature: 'expense' },
+    { id: 'outings', name: 'Restos et sorties', nature: 'expense' },
+    { id: 'transport', name: 'Transports', nature: 'expense' },
+    { id: 'health', name: 'Santé', nature: 'expense' },
+    { id: 'subscriptions', name: 'Abonnements et télécoms', nature: 'expense' },
+    { id: 'shopping', name: 'Shopping', nature: 'expense' },
+    { id: 'leisure', name: 'Loisirs et culture', nature: 'expense' },
+    { id: 'travel', name: 'Vacances et voyages', nature: 'expense' },
+    { id: 'kids', name: 'Enfants', nature: 'expense' },
+    { id: 'taxes', name: 'Impôts et taxes', nature: 'expense' },
+    { id: 'finance', name: 'Banque et assurances', nature: 'expense' },
+    { id: 'giftsOut', name: 'Cadeaux et dons', nature: 'expense' },
+    { id: FALLBACK, name: 'Divers', nature: 'expense' },
     { id: SALARY, name: 'Salaire', nature: 'income' },
     { id: 'benefits', name: 'Aides et allocations', nature: 'income' },
     { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' },
@@ -472,6 +451,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   envelopes: DEFAULT_ENVELOPES,
   incomes: DEFAULT_INCOMES,
+  savingsGoals: DEFAULT_GOALS,
   referenceIncome: 'salary',
   // Dépenses prévues et règles sont propres à chacun : une base vierge n'en a aucune.
   planned: [],
@@ -480,11 +460,6 @@ export const DEFAULT_SETTINGS: Settings = {
     {
       from: '2000-01',
       targets: {
-        salary: 0,
-        envelope: 0,
-        envelopeGroceries: 0,
-        dca: 0,
-        livretProvision: 0,
         incomes: { salary: 0 },
         envelopes: { essential: 0, pleasure: 0 },
         goals: { dca: 0, livret: 0 },
@@ -497,16 +472,11 @@ export const DEFAULT_SETTINGS: Settings = {
   assignments: {},
   plannedLinks: {},
   smoothing: {},
-  projection: { annualRate: 0.05, years: 10, peaValue: null },
+  projection: { annualRate: 0.05, years: 10, peaValue: null, peaOpening: 0 },
 }
 
 /** Cibles d'un mois sans budget : toutes à zéro. */
 export const EMPTY_TARGETS: Targets = {
-  salary: 0,
-  envelope: 0,
-  envelopeGroceries: 0,
-  dca: 0,
-  livretProvision: 0,
   incomes: {},
   envelopes: {},
   goals: {},
@@ -837,137 +807,8 @@ function resolvePlanned(t: Transaction, settings: Settings): string | undefined 
   return rulesInOrder(settings.rules).find((r) => known(r.plannedId) && matchesRule(t, r))?.plannedId
 }
 
-/**
- * Règles d'enseignes et de codes marchands autrefois fournies avec l'application, encore présentes
- * dans des réglages enregistrés : réglées sur un seul mois de relevés, elles classaient en silence
- * des opérations que Gemini ne revoyait jamais. Les règles fournies qui rattachent à une dépense
- * prévue, et celles qui laissent en « Divers », restent.
- */
-export function isRetiredRule(rule: Rule): boolean {
-  return rule.id.startsWith('r-') && rule.plannedId === undefined && rule.categoryId !== FALLBACK
-}
-
 /** Version du format des réglages enregistrés. */
 export const SETTINGS_VERSION = 5
-
-/** Nature enregistrée : `salary` est l'ancienne nature du salaire, devenu un revenu comme un autre. */
-type SavedNature = CategoryNature | 'salary'
-
-/** Cibles enregistrées : d'avant les listes, elles n'en ont pas forcément. */
-type SavedTargets = Omit<Targets, 'incomes' | 'envelopes' | 'goals'> & Partial<Pick<Targets, 'incomes' | 'envelopes' | 'goals'>>
-
-/** Réglages tels qu'enregistrés, éventuellement dans un format plus ancien. */
-export type SavedSettings = Omit<StoredSettings, 'categories' | 'targetHistory'> & {
-  categories: (Omit<Category, 'nature'> & { nature?: SavedNature })[]
-  targetHistory: { from: string; targets: SavedTargets }[]
-}
-
-/**
- * Cibles enregistrées au format courant, chaque montant dans sa liste. Un budget sans liste de
- * revenus prévus ou d'objectifs les comptait tous : il les reçoit tous. Les cibles d'avant les
- * listes rejoignent la leur (salaire, Essentiel et Plaisir, investissement et épargne), puis
- * passent à zéro. Renvoie l'objet reçu quand rien ne change.
- */
-function explicitTargets(
-  saved: SavedTargets,
-  lines: { incomes: string[]; envelopes: string[]; goals: string[] },
-): Targets {
-  const legacy = {
-    incomes: { salary: saved.salary },
-    envelopes: { essential: saved.envelopeGroceries, pleasure: saved.envelope - saved.envelopeGroceries },
-    goals: { dca: saved.dca, livret: saved.livretProvision },
-  }
-  const explicit = (kind: keyof typeof legacy, all: boolean) => {
-    const own = saved[kind]
-    const kept = Object.entries(legacy[kind]).filter(
-      ([id, amount]) => amount !== 0 && lines[kind].includes(id) && !(own && has(own, id)),
-    )
-    if (own && kept.length === 0) return own
-    const base = own ?? (all ? Object.fromEntries(lines[kind].map((id) => [id, 0])) : {})
-    return { ...base, ...Object.fromEntries(kept) }
-  }
-  const incomes = explicit('incomes', true)
-  const envelopes = explicit('envelopes', false)
-  const goals = explicit('goals', true)
-  const legacyZero = Object.values(legacy).every((list) => Object.values(list).every((amount) => amount === 0))
-  if (incomes === saved.incomes && envelopes === saved.envelopes && goals === saved.goals && legacyZero) {
-    return saved as Targets
-  }
-  return { ...saved, salary: 0, envelope: 0, envelopeGroceries: 0, dca: 0, livretProvision: 0, incomes, envelopes, goals }
-}
-
-/** Historique des cibles au format courant (`explicitTargets`). */
-function explicitHistory(saved: SavedSettings): Settings['targetHistory'] {
-  const lines = {
-    incomes: incomesOf(saved).map((i) => i.id),
-    envelopes: envelopesOf(saved).map((e) => e.id),
-    goals: goalsOf(saved).map((g) => g.id),
-  }
-  const history = saved.targetHistory.map((h) => {
-    const targets = explicitTargets(h.targets, lines)
-    return targets === h.targets ? (h as Settings['targetHistory'][number]) : { ...h, targets }
-  })
-  const changed = history.some((h, i) => h !== saved.targetHistory[i])
-  return changed ? history : (saved.targetHistory as Settings['targetHistory'])
-}
-
-/** Nature des catégories enregistrées avant que les catégories en aient une. */
-const LEGACY_NATURE: Record<string, SavedNature> = {
-  [SALARY]: 'salary',
-  [INTEREST]: 'income',
-  [INVESTMENT]: 'savings',
-  [SAVINGS]: 'savings',
-  [INTERNAL]: 'internal',
-  [OTHER_INCOME]: 'income',
-}
-
-/**
- * Réglages enregistrés remis au format courant, sans rien perdre : règles d'enseignes retirées
- * de l'application, catégories indispensables manquantes rajoutées, enveloppes et revenus prévus
- * explicites (Essentiel et Plaisir, Salaire de référence), nature explicite pour chaque catégorie
- * d'avant les natures (l'ancienne nature « salaire » devient un revenu), et plus aucun
- * rattachement de catégorie à un poste prévu : seules les règles et les choix manuels rattachent
- * une opération à une dépense ou un revenu prévu ; cibles au format courant (`explicitHistory`).
- * Renvoie l'objet reçu quand rien ne change.
- */
-export function normalizeSettings(saved: SavedSettings): StoredSettings {
-  const envelopes = envelopesOf(saved)
-  const incomes = incomesOf(saved)
-
-  let changed = false
-  const categories = saved.categories.map((c): Category => {
-    const savedNature = c.nature ?? LEGACY_NATURE[c.id]
-    const nature: CategoryNature | undefined = savedNature === 'salary' ? 'income' : savedNature
-    if (nature === c.nature && c.plannedId === undefined) return c as Category
-    changed = true
-    const { nature: _nature, plannedId: _plannedId, ...rest } = c
-    return { ...rest, ...(nature !== undefined ? { nature } : {}) }
-  })
-  const missing = missingRequiredCategories(categories)
-  const rules = saved.rules.filter((rule) => !isRetiredRule(rule))
-  const referenceIncome = referenceIncomeOf(saved)
-  const targetHistory = explicitHistory(saved)
-  const explicit =
-    saved.envelopes?.length && saved.incomes !== undefined && saved.referenceIncome === referenceIncome
-  if (
-    !changed &&
-    missing.length === 0 &&
-    rules.length === saved.rules.length &&
-    explicit &&
-    targetHistory === saved.targetHistory
-  ) {
-    return saved as StoredSettings
-  }
-  return {
-    ...saved,
-    categories: [...categories, ...missing],
-    rules,
-    envelopes,
-    incomes,
-    targetHistory,
-    ...(referenceIncome !== undefined ? { referenceIncome } : {}),
-  }
-}
 
 /** Catégorie que reçoit la règle d'un compte d'épargne ou de placement. */
 function accountCategory(type: Account['type'], categories: Category[]): string | undefined {

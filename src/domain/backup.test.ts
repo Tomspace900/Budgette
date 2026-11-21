@@ -84,4 +84,59 @@ describe('sauvegarde', () => {
     const old = { ...buildBackup(ledger, settings, new Date()), settingsVersion: 2, settings: { startMonth: '2026-11', targetHistory: [] } }
     expect(() => parseBackup(JSON.stringify(old))).toThrow('trop ancien')
   })
+
+  it('ignore silencieusement les anciens champs morts d’une sauvegarde prise avant la normalisation', () => {
+    const base = buildBackup(ledger, settings, new Date('2026-09-30T12:00:00Z'))
+    const prePhase1 = {
+      ...base,
+      ledger: {
+        ...base.ledger,
+        transactions: base.ledger.transactions.map((t) => (t.id === 'i' ? { ...t, flow: 'self' } : t)),
+      },
+      settings: {
+        ...base.settings,
+        startMonth: '2026-01',
+        tranches: { amount: 50000, months: ['2026-02'] },
+        onboardingStep: 'done',
+        reviewDismissed: ['2026-08'],
+        categories: base.settings.categories.map((c) =>
+          c.id === 'salary'
+            ? { ...c, builtin: true, nature: 'salary', plannedId: 'salary' }
+            : { ...c, builtin: true },
+        ),
+        planned: base.settings.planned.map((p) => ({ ...p, payments: 12 })),
+        targetHistory: base.settings.targetHistory.map((h) => ({
+          ...h,
+          targets: {
+            ...h.targets,
+            salary: 250000,
+            envelope: 40000,
+            envelopeGroceries: 25000,
+            dca: 30000,
+            livretProvision: 20000,
+          },
+        })),
+        projection: { annualRate: 0.05, years: 10, peaValue: null },
+      },
+    }
+    const restored = parseBackup(JSON.stringify(prePhase1))
+    expect(restored.ledger.transactions.find((t) => t.id === 'i')?.flow).toBe('internal')
+    expect(restored.settings).not.toHaveProperty('startMonth')
+    expect(restored.settings).not.toHaveProperty('tranches')
+    expect(restored.settings).not.toHaveProperty('onboardingStep')
+    expect(restored.settings).not.toHaveProperty('reviewDismissed')
+    expect(restored.settings.categories.find((c) => c.id === 'salary')).toEqual({
+      id: 'salary',
+      name: 'Salaire',
+      nature: 'income',
+    })
+    expect(restored.settings.planned.every((p) => !('payments' in p))).toBe(true)
+    const firstTargets = restored.settings.targetHistory[0].targets
+    expect(firstTargets).not.toHaveProperty('salary')
+    expect(firstTargets).not.toHaveProperty('envelope')
+    expect(firstTargets).not.toHaveProperty('envelopeGroceries')
+    expect(firstTargets).not.toHaveProperty('dca')
+    expect(firstTargets).not.toHaveProperty('livretProvision')
+    expect(restored.settings.projection.peaOpening).toBe(0)
+  })
 })

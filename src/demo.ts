@@ -32,7 +32,6 @@ export function loadDemo(): void {
   receiveRemoteSettings({
     ...defaults,
     accounts,
-    startMonth: '2026-01',
     ownerNames: DEMO_OWNER_NAMES,
     livretFloor: 300_000,
     planned: [

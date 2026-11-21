@@ -172,20 +172,23 @@ describe('banque reliée, lecture seule', () => {
     const ctx = await setup()
     await ctx.t.run(async (db) => {
       const userId = (await db.db.query('users').first())!._id
-      await db.db.insert('settings', {
+      await db.db.insert('accounts', {
         userId,
-        startMonth: '2026-01',
-        livretFloor: 0,
-        tranches: { amount: 0, months: [] },
-        categories: [],
-        planned: [],
-        rules: [],
-        targetHistory: [],
-        projection: { annualRate: 0, years: 1, peaValue: null },
-        accounts: [
-          { id: 'perso', bank: 'boursobank', type: 'current', name: 'Perso', number: '000 1234 5678' },
-          { id: 'livret', bank: 'boursobank', type: 'savings', name: 'Livret', number: '00099999999' },
-        ],
+        accountId: 'perso',
+        bank: 'boursobank',
+        type: 'current',
+        name: 'Perso',
+        number: '000 1234 5678',
+        autoRuleCreated: false,
+      })
+      await db.db.insert('accounts', {
+        userId,
+        accountId: 'livret',
+        bank: 'boursobank',
+        type: 'savings',
+        name: 'Livret',
+        number: '00099999999',
+        autoRuleCreated: false,
       })
       // Relevé CSV déjà importé, le jour de l'opération que la banque renvoie aussi.
       await db.db.insert('transactions', {
@@ -252,8 +255,8 @@ describe('banque reliée, lecture seule', () => {
   it('refuse un compte dont la banque ne connaît pas le numéro', async () => {
     const { t, owner } = await linked()
     await t.run(async (ctx) => {
-      const doc = (await ctx.db.query('settings').first())!
-      await ctx.db.patch(doc._id, { accounts: doc.accounts!.map((a) => (a.id === 'perso' ? { ...a, number: '00011111111' } : a)) })
+      const doc = (await ctx.db.query('accounts').collect()).find((a) => a.accountId === 'perso')!
+      await ctx.db.patch(doc._id, { number: '00011111111' })
     })
     await expect(owner.mutation(api.banks.switchToBank, { account: 'perso' })).rejects.toThrow(/00011111111/)
   })
@@ -352,8 +355,8 @@ describe('banque reliée, lecture seule', () => {
 
   const dropAccount = (t: Awaited<ReturnType<typeof setup>>['t'], id: string) =>
     t.run(async (ctx) => {
-      const doc = (await ctx.db.query('settings').first())!
-      await ctx.db.patch(doc._id, { accounts: doc.accounts!.filter((a) => a.id !== id) })
+      const doc = (await ctx.db.query('accounts').collect()).find((a) => a.accountId === id)
+      if (doc) await ctx.db.delete(doc._id)
     })
 
   it('supprime un compte : ses opérations, annotations, solde et relevés, puis rend l’accès', async () => {
@@ -389,9 +392,17 @@ describe('banque reliée, lecture seule', () => {
   it('supprimer un compte garde l’accès quand un autre compte de la banque est connecté', async () => {
     const { t, owner } = await linked()
     await t.run(async (ctx) => {
-      const doc = (await ctx.db.query('settings').first())!
-      await ctx.db.patch(doc._id, {
-        accounts: [...doc.accounts!.filter((a) => a.id !== 'perso'), { id: 'joint', bank: 'boursobank', type: 'current', name: 'Joint', syncFrom: '2026-10-01' }],
+      const userId = (await ctx.db.query('users').first())!._id
+      const perso = (await ctx.db.query('accounts').collect()).find((a) => a.accountId === 'perso')!
+      await ctx.db.delete(perso._id)
+      await ctx.db.insert('accounts', {
+        userId,
+        accountId: 'joint',
+        bank: 'boursobank',
+        type: 'current',
+        name: 'Joint',
+        syncFrom: '2026-10-01',
+        autoRuleCreated: false,
       })
     })
     const userId = (await t.run((ctx) => ctx.db.query('users').first()))!._id

@@ -173,22 +173,33 @@ export const setSmoothing = mutation({
 })
 
 /** Retire les choix manuels qui visent une catégorie ou une dépense prévue supprimées. */
+export async function clearAnnotationChoices(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  field: 'category' | 'planned',
+  id: string,
+): Promise<void> {
+  if (field === 'category') {
+    const docs = await ctx.db
+      .query('annotations')
+      .withIndex('by_user_assignment', (q) => q.eq('userId', userId).eq('assignment', id))
+      .collect()
+    for (const doc of docs) await write(ctx, doc, { assignment: undefined, aiAccepted: undefined })
+  } else {
+    const docs = await ctx.db
+      .query('annotations')
+      .withIndex('by_user_planned', (q) => q.eq('userId', userId).eq('planned', id))
+      .collect()
+    for (const doc of docs) await write(ctx, doc, { planned: undefined })
+  }
+}
+
+/** Retire les choix manuels qui visent une catégorie ou une dépense prévue supprimées. */
 export const clearChoices = mutation({
   args: { field: v.union(v.literal('category'), v.literal('planned')), id: v.string() },
   returns: v.null(),
   handler: async (ctx, { field, id }) => {
-    const userId = await requireOwner(ctx)
-    const docs = await ctx.db
-      .query('annotations')
-      .withIndex('by_user_txId', (q) => q.eq('userId', userId))
-      .collect()
-    for (const doc of docs) {
-      if (field === 'category' && doc.assignment === id) {
-        await write(ctx, doc, { assignment: undefined, aiAccepted: undefined })
-      } else if (field === 'planned' && doc.planned === id) {
-        await write(ctx, doc, { planned: undefined })
-      }
-    }
+    await clearAnnotationChoices(ctx, await requireOwner(ctx), field, id)
     return null
   },
 })
