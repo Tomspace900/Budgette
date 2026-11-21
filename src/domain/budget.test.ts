@@ -33,7 +33,6 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
 
 const settings: Settings = {
   ...DEFAULT_SETTINGS,
-  startMonth: '2026-01',
   assignments: { courses: 'daily', resto: 'outings', mamie: 'giftsIn', vinted: 'otherIncome', canape: 'shopping', remb: 'outings' },
   rules: [{ id: 'paie', categoryId: 'salary', plannedId: 'salary', contains: 'paie' }],
   targetHistory: [
@@ -155,7 +154,6 @@ describe('autres revenus et épargne réelle', () => {
 describe('dépenses prévues annuelles', () => {
   const yearly: Settings = {
     ...DEFAULT_SETTINGS,
-    startMonth: '2026-01',
     planned: [...DEFAULT_SETTINGS.planned.filter((p) => p.id !== 'insurance'), { id: 'insurance', name: 'Assurance', period: 'yearly' }],
     plannedLinks: { assurance: 'insurance' },
     assignments: { assurance: 'housing' },
@@ -274,8 +272,6 @@ describe('dépenses prévues', () => {
   const withPlanned: Settings = {
     ...settings,
     planned: [{ id: 'transports', name: 'Transports' }],
-    // Un lien d'avant laissé sur la catégorie n'a plus d'effet.
-    categories: settings.categories.map((c) => (c.id === 'travel' ? { ...c, plannedId: 'transports' } : c)),
     rules: [...settings.rules, { id: 'tgv', categoryId: 'transport', plannedId: 'transports', contains: 'TGV' }],
     assignments: { tgv: 'transport', avion: 'travel' },
     targetHistory: [{ from: '2026-01', targets: { ...settings.targetHistory[0].targets, planned: { transports: 10000 } } }],

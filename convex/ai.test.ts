@@ -105,7 +105,18 @@ describe('classification', () => {
     const { owner } = await setup()
     // Une règle laisse les retraits en Divers : ils ne partent pas chez Gemini.
     const { assignments: _a, plannedLinks: _p, smoothing: _s, ...stored } = TEST_SETTINGS
-    await owner.mutation(api.settings.save, { settings: stored })
+    await owner.mutation(api.settings.restore, {
+      settings: {
+        ...stored,
+        ownerNames: stored.ownerNames ?? [],
+        accounts: stored.accounts ?? [],
+        accountRules: stored.accountRules ?? [],
+        categories: stored.categories.map((c) => ({ ...c, nature: c.nature ?? 'expense' })),
+        envelopes: stored.envelopes ?? [],
+        incomes: stored.incomes ?? [],
+        savingsGoals: stored.savingsGoals ?? [],
+      },
+    })
     const calls = stubGemini(() =>
       json(JSON.stringify([
         { ref: 'o0', category: 'outings', line: 'none', reason: 'Restaurant' },

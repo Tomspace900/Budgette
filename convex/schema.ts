@@ -5,6 +5,47 @@ import { v } from 'convex/values'
 /** Identifiant d'un compte déclaré dans les réglages (`accounts`). */
 const account = v.string()
 export const bank = v.union(v.literal('boursobank'), v.literal('traderepublic'), v.literal('caisseepargne'))
+export const accountType = v.union(v.literal('current'), v.literal('savings'), v.literal('investment'))
+export const categoryNature = v.union(
+  v.literal('expense'),
+  v.literal('income'),
+  v.literal('savings'),
+  v.literal('internal'),
+)
+export const budgetLineKind = v.union(
+  v.literal('planned'),
+  v.literal('income'),
+  v.literal('envelope'),
+  v.literal('goal'),
+)
+export const plannedPeriod = v.union(v.literal('monthly'), v.literal('yearly'))
+export const goalType = v.union(v.literal('savings'), v.literal('investment'))
+
+export const projectionValidator = v.object({
+  annualRate: v.number(),
+  years: v.number(),
+  peaValue: v.union(v.number(), v.null()),
+  peaOpening: v.number(),
+})
+
+export const targetFields = {
+  incomes: v.record(v.string(), v.number()),
+  envelopes: v.record(v.string(), v.number()),
+  goals: v.record(v.string(), v.number()),
+  planned: v.record(v.string(), v.number()),
+  parts: v.record(v.string(), v.string()),
+  defaultEnvelope: v.string(),
+}
+
+export const ruleConditionFields = {
+  categoryId: v.string(),
+  plannedId: v.optional(v.string()),
+  contains: v.optional(v.string()),
+  amount: v.optional(v.number()),
+  mcc: v.optional(v.array(v.string())),
+  merchant: v.optional(v.string()),
+  account: v.optional(v.string()),
+}
 
 /** Opération normalisée, telle que produite par les parsers de `src/domain`. */
 export const transactionFields = {
@@ -25,7 +66,7 @@ export const transactionFields = {
     v.literal('interest'),
     v.literal('other'),
   ),
-  flow: v.union(v.literal('internal'), v.literal('self'), v.literal('external')),
+  flow: v.union(v.literal('internal'), v.literal('external')),
   label: v.string(),
   rawLabel: v.string(),
   note: v.optional(v.string()),
@@ -42,106 +83,14 @@ export const transactionFields = {
   pairedWith: v.optional(v.string()),
 }
 
-const targetFields = {
-  salary: v.number(),
-  envelope: v.number(),
-  envelopeGroceries: v.number(),
-  dca: v.number(),
-  livretProvision: v.number(),
-  goals: v.optional(v.record(v.string(), v.number())),
-  incomes: v.optional(v.record(v.string(), v.number())),
-  envelopes: v.optional(v.record(v.string(), v.number())),
-  // Enveloppe de chaque catégorie de dépense dans le budget, et son enveloppe par défaut.
-  parts: v.record(v.string(), v.string()),
-  defaultEnvelope: v.string(),
-}
-const ruleFields = {
-  id: v.string(),
-  plannedId: v.optional(v.string()),
-  contains: v.optional(v.string()),
-  amount: v.optional(v.number()),
-  mcc: v.optional(v.array(v.string())),
-  merchant: v.optional(v.string()),
-  account: v.optional(v.string()),
-}
-
-/** Réglages du budget, au même format que `StoredSettings` dans `src/domain/settings.ts`. */
-export const settingsFields = {
-  startMonth: v.string(),
-  livretFloor: v.number(),
-  tranches: v.object({ amount: v.number(), months: v.array(v.string()) }),
-  categories: v.array(
-    v.object({
-      id: v.string(),
-      name: v.string(),
-      builtin: v.optional(v.boolean()),
-      icon: v.optional(v.string()),
-      color: v.optional(v.string()),
-      nature: v.optional(
-        // « salary » : ancienne nature du salaire, lue comme un revenu (`normalizeSettings`).
-        v.union(v.literal('expense'), v.literal('income'), v.literal('salary'), v.literal('savings'), v.literal('internal')),
-      ),
-      plannedId: v.optional(v.string()),
-    }),
-  ),
-  planned: v.array(
-    v.object({
-      id: v.string(),
-      name: v.string(),
-      period: v.optional(v.union(v.literal('monthly'), v.literal('yearly'))),
-      // Paiements par an d'une annuelle : plus utilisé, gardé pour les réglages déjà enregistrés.
-      payments: v.optional(v.number()),
-    }),
-  ),
-  rules: v.array(v.object({ ...ruleFields, categoryId: v.string() })),
-  targetHistory: v.array(
-    v.object({ from: v.string(), targets: v.object({ ...targetFields, planned: v.record(v.string(), v.number()) }) }),
-  ),
-  /** Mes noms, tels que les banques les écrivent : un virement qui en porte un est à moi. */
-  ownerNames: v.optional(v.array(v.string())),
-  /** Étape du démarrage en cours ; absente, le démarrage est fait. */
-  onboardingStep: v.optional(v.string()),
-  /** Objectifs d'épargne, au même format que `SavingsGoal` dans `src/domain/settings.ts`. */
-  savingsGoals: v.optional(
-    v.array(v.object({ id: v.string(), name: v.string(), type: v.union(v.literal('savings'), v.literal('investment')) })),
-  ),
-  /** Comptes déclarés, au même format que `Account` dans `src/domain/accounts.ts`. */
-  accounts: v.optional(
-    v.array(
-      v.object({
-        id: v.string(),
-        bank,
-        type: v.union(v.literal('current'), v.literal('savings'), v.literal('investment')),
-        name: v.string(),
-        number: v.optional(v.string()),
-        goal: v.optional(v.string()),
-        syncFrom: v.optional(v.string()),
-      }),
-    ),
-  ),
-  /** Comptes d'épargne et de placement qui ont déjà reçu leur règle « compte → catégorie ». */
-  accountRules: v.optional(v.array(v.string())),
-  /** Enveloppes, au même format que `Envelope` dans `src/domain/settings.ts`. */
-  envelopes: v.optional(v.array(v.object({ id: v.string(), name: v.string() }))),
-  /** Revenus prévus, au même format que `ExpectedIncome` dans `src/domain/settings.ts`. */
-  incomes: v.optional(v.array(v.object({ id: v.string(), name: v.string() }))),
-  referenceIncome: v.optional(v.string()),
-  /** Plus utilisé (revue du mois retirée), gardé pour le format enregistré. */
-  reviewDismissed: v.optional(v.array(v.string())),
-  projection: v.object({
-    annualRate: v.number(),
-    years: v.number(),
-    peaValue: v.union(v.number(), v.null()),
-    peaOpening: v.optional(v.number()),
-  }),
-}
-
 export default defineSchema({
   ...authTables,
 
   transactions: defineTable({ userId: v.id('users'), ...transactionFields })
     .index('by_user_txId', ['userId', 'txId'])
-    .index('by_user_month', ['userId', 'budgetMonth']),
+    .index('by_user_month', ['userId', 'budgetMonth'])
+    .index('by_user_account', ['userId', 'account', 'bookedOn'])
+    .index('by_user_date', ['userId', 'date']),
 
   // Ce que l'utilisateur ajoute à une opération. Séparé des relevés pour
   // qu'un réimport ou une suppression de relevé ne l'efface jamais.
@@ -164,7 +113,12 @@ export default defineSchema({
     description: v.optional(v.string()),
     /** Gemini a déjà proposé un libellé pour l'opération, qu'il l'ait changé ou non. */
     named: v.optional(v.boolean()),
-  }).index('by_user_txId', ['userId', 'txId']),
+  })
+    .index('by_user_txId', ['userId', 'txId'])
+    .index('by_user_assignment', ['userId', 'assignment'])
+    .index('by_user_planned', ['userId', 'planned'])
+    .index('by_user_smoothed', ['userId', 'smoothMonths'])
+    .index('by_user_exceptional', ['userId', 'exceptional']),
 
   imports: defineTable({
     userId: v.id('users'),
@@ -188,7 +142,74 @@ export default defineSchema({
     asOf: v.string(),
   }).index('by_user_account', ['userId', 'account']),
 
-  settings: defineTable({ userId: v.id('users'), ...settingsFields }).index('by_user', ['userId']),
+  // Préférences du propriétaire : un document unique par utilisateur.
+  userPrefs: defineTable({
+    userId: v.id('users'),
+    livretFloor: v.number(),
+    ownerNames: v.array(v.string()),
+    referenceIncome: v.optional(v.string()),
+    projection: projectionValidator,
+  }).index('by_user', ['userId']),
+
+  // Comptes déclarés.
+  accounts: defineTable({
+    userId: v.id('users'),
+    accountId: v.string(),
+    bank,
+    type: accountType,
+    name: v.string(),
+    number: v.optional(v.string()),
+    goal: v.optional(v.string()),
+    syncFrom: v.optional(v.string()),
+    autoRuleCreated: v.boolean(),
+  })
+    .index('by_user', ['userId'])
+    .index('by_user_key', ['userId', 'accountId']),
+
+  // Catégories de classement.
+  categories: defineTable({
+    userId: v.id('users'),
+    categoryId: v.string(),
+    name: v.string(),
+    nature: categoryNature,
+    order: v.number(),
+    icon: v.optional(v.string()),
+    color: v.optional(v.string()),
+  })
+    .index('by_user', ['userId'])
+    .index('by_user_key', ['userId', 'categoryId']),
+
+  // Lignes du budget : dépenses prévues, revenus prévus, enveloppes et objectifs d'épargne.
+  budgetLines: defineTable({
+    userId: v.id('users'),
+    lineId: v.string(),
+    kind: budgetLineKind,
+    name: v.string(),
+    order: v.number(),
+    period: v.optional(plannedPeriod),
+    goalType: v.optional(goalType),
+  })
+    .index('by_user', ['userId'])
+    .index('by_user_kind', ['userId', 'kind'])
+    .index('by_user_key', ['userId', 'lineId']),
+
+  // Budgets datés (cibles mensuelles à partir de `from`).
+  budgets: defineTable({
+    userId: v.id('users'),
+    from: v.string(),
+    ...targetFields,
+  }).index('by_user_from', ['userId', 'from']),
+
+  // Règles de classement automatique.
+  rules: defineTable({
+    userId: v.id('users'),
+    ruleId: v.string(),
+    order: v.number(),
+    ...ruleConditionFields,
+  })
+    .index('by_user', ['userId'])
+    .index('by_user_key', ['userId', 'ruleId'])
+    .index('by_user_account', ['userId', 'account']),
 
   // Clés d'accès (passkeys) du propriétaire : une par appareil ou par trousseau synchronisé.
   passkeys: defineTable({

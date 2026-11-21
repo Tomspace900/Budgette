@@ -167,7 +167,7 @@ describe("rapprochement Caisse d'Épargne", () => {
     const off = reconcile([...bourso.map((t) => (t.amount === -15000 ? { ...t, amount: -15100 } : t)), ...ce], ['Camille Dupont'])
     expect(find(off, CE_ID, 15000)).toMatchObject({ flow: 'internal' })
     expect(find(off, BOURSO_ID, -15100).flow).toBe('internal')
-    expect(off.some((t) => t.flow === 'self')).toBe(false)
+    expect(off.every((t) => t.flow === 'internal' || t.flow === 'external')).toBe(true)
   })
 
   it("apparie un virement Bourso sans mon nom avec son arrivée à mon nom à la Caisse d'Épargne", () => {

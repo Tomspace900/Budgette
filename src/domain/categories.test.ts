@@ -2,16 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { Account } from './accounts'
 import {
   DEFAULT_SETTINGS,
-  EMPTY_TARGETS,
   INTERNAL,
   INVESTMENT,
   isRequiredCategory,
-  normalizeSettings,
   OTHER_INCOME,
   NOT_PLANNED,
   resolveCategory,
   SALARY,
-  type SavedSettings,
   SAVINGS,
   type Settings,
   withAccountRules,
@@ -106,101 +103,6 @@ describe('réglages d’une base vierge', () => {
 
   it('le salaire est une catégorie de revenu comme une autre ; seules les règles rattachent au revenu prévu', () => {
     expect(DEFAULT_SETTINGS.categories.find((c) => c.id === SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
-  })
-})
-
-describe('réglages enregistrés', () => {
-  const { assignments: _a, plannedLinks: _p, smoothing: _s, ...stored } = DEFAULT_SETTINGS
-
-  it('l’ancienne nature « salaire » devient un revenu, sans rattachement de catégorie', () => {
-    const saved: SavedSettings = {
-      ...stored,
-      categories: [
-        ...stored.categories.filter((c) => c.id !== SALARY),
-        { id: SALARY, name: 'Paie', builtin: true, nature: 'salary' },
-        { id: 'prime', name: 'Primes', nature: 'salary' },
-      ],
-    }
-    const categories = normalizeSettings(saved).categories
-    expect(categories.find((c) => c.id === SALARY)).toEqual({ id: SALARY, name: 'Paie', builtin: true, nature: 'income' })
-    expect(categories.find((c) => c.id === 'prime')).toEqual({ id: 'prime', name: 'Primes', nature: 'income' })
-  })
-
-  it('une catégorie d’avant les natures reçoit la sienne', () => {
-    const saved: SavedSettings = { ...stored, categories: [{ id: SAVINGS, name: 'Épargne' }, { id: SALARY, name: 'Salaire' }] }
-    const categories = normalizeSettings(saved).categories
-    expect(categories.find((c) => c.id === SAVINGS)?.nature).toBe('savings')
-    expect(categories.find((c) => c.id === SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
-  })
-
-  it('avant les enveloppes : Essentiel et Plaisir deviennent des enveloppes, Salaire le revenu par défaut', () => {
-    const { envelopes: _e, incomes: _i, referenceIncome: _r, ...before } = stored
-    const saved: SavedSettings = {
-      ...before,
-      categories: [
-        { id: 'travel', name: 'Voyages', plannedId: 'holidays' },
-        { id: SALARY, name: 'Salaire', nature: 'salary' },
-        { id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income', plannedId: 'unknown' },
-      ],
-    }
-    const next = normalizeSettings(saved)
-    expect(next.envelopes).toEqual([
-      { id: 'essential', name: 'Essentiel' },
-      { id: 'pleasure', name: 'Plaisir' },
-    ])
-    expect(next).toMatchObject({ incomes: [{ id: 'salary', name: 'Salaire' }], referenceIncome: 'salary' })
-    const byId = (id: string) => next.categories.find((c) => c.id === id)
-    // Une catégorie ne rattache plus à aucune ligne prévue.
-    expect(byId('travel')).toEqual({ id: 'travel', name: 'Voyages' })
-    expect(byId(SALARY)).toEqual({ id: SALARY, name: 'Salaire', nature: 'income' })
-    expect(byId('giftsIn')).toEqual({ id: 'giftsIn', name: 'Cadeaux reçus', nature: 'income' })
-    // Une seconde fois, rien ne change.
-    expect(normalizeSettings(next)).toBe(next)
-  })
-
-  it('avant les listes : chaque cible rejoint la sienne ; une ligne sans cible reste hors des budgets', () => {
-    const saved: SavedSettings = {
-      ...stored,
-      planned: [
-        { id: 'rent', name: 'Loyer' },
-        { id: 'gym', name: 'Sport' },
-      ],
-      targetHistory: [
-        {
-          from: '2026-01',
-          targets: {
-            salary: 250000,
-            envelope: 50000,
-            envelopeGroceries: 30000,
-            dca: 20000,
-            livretProvision: 10000,
-            planned: { rent: 80000 },
-            parts: stored.targetHistory[0].targets.parts,
-            defaultEnvelope: 'pleasure',
-          },
-        },
-        { from: '2026-06', targets: { ...EMPTY_TARGETS, planned: { rent: 85000 } } },
-      ],
-    }
-    const next = normalizeSettings(saved)
-    expect(next.targetHistory.map((h) => h.targets)).toEqual([
-      {
-        ...EMPTY_TARGETS,
-        incomes: { salary: 250000 },
-        envelopes: { essential: 30000, pleasure: 20000 },
-        goals: { dca: 20000, livret: 10000 },
-        planned: { rent: 80000 },
-        parts: stored.targetHistory[0].targets.parts,
-        defaultEnvelope: 'pleasure',
-      },
-      // Un budget aux listes déjà là les garde.
-      { ...EMPTY_TARGETS, planned: { rent: 85000 } },
-    ])
-    expect(normalizeSettings(next)).toBe(next)
-  })
-
-  it('rien à changer : le même objet', () => {
-    expect(normalizeSettings(stored)).toBe(stored)
   })
 })
 

@@ -22,7 +22,6 @@ import {
   DEFAULT_SETTINGS,
   fallbackCategory,
   merchantKey,
-  normalizeSettings,
   type Settings,
   withAccountRules,
 } from '../src/domain/settings'
@@ -32,7 +31,7 @@ import { api, internal } from './_generated/api'
 import { action, internalQuery, query, type QueryCtx } from './_generated/server'
 import { toDomain } from './flows'
 import { ownerId, requireOwner } from './lib'
-import { settingsDoc } from './settings'
+import { loadStoredSettings } from './settings'
 
 /** Opérations par lot de classification : assez peu pour une réponse JSON fiable. */
 const BATCH_SIZE = 40
@@ -90,10 +89,9 @@ export async function snapshot(ctx: QueryCtx, owner?: Id<'users'>): Promise<Snap
   const [docs, annotations, saved] = await Promise.all([
     ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
     ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
-    settingsDoc(ctx, userId),
+    loadStoredSettings(ctx, userId),
   ])
-  // Comme dans le navigateur, avant même que les réglages remis au propre soient réenregistrés.
-  const stored = saved ? normalizeSettings((({ _id, _creationTime, userId: _owner, ...rest }) => rest)(saved)) : DEFAULT_SETTINGS
+  const stored = saved ?? DEFAULT_SETTINGS
   const domain = docs.map(toDomain)
   const settings: Settings = {
     ...stored,

@@ -16,10 +16,9 @@ export type TxKind =
 
 /**
  * - internal : mouvement entre mes comptes, neutre pour la consommation
- * - self     : plus produit (un virement à mon nom est interne) ; gardé pour les données existantes
  * - external : flux réel avec un tiers
  */
-export type Flow = 'internal' | 'self' | 'external'
+export type Flow = 'internal' | 'external'
 
 export interface Transaction {
   id: string

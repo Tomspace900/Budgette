@@ -1,6 +1,6 @@
 import { type Account, accountOf } from './accounts'
 import { TR_INTERNAL_TYPES } from './parsers/tradeRepublic'
-import type { Bank, Flow, Transaction } from './types'
+import type { Flow, Transaction } from './types'
 
 /** Écart maximal entre l'émission d'un virement et sa réception sur un autre de mes comptes. */
 const PAIRING_WINDOW_DAYS = 3
@@ -45,11 +45,20 @@ export function reconcile(
   // Virements internes d'après la banque (IBAN chez TR) ou d'après le compte (un livret) : à moi,
   // mais leur miroir sur un autre compte reste à trouver.
   const ownTransfer = new Set<string>()
+  // Virements à mon nom : prouvés à moi pour l'appariement, puis requalifiés en internes.
+  const selfTransfer = new Set<string>()
   const result = transactions.map((t): Transaction => {
     const { pairedWith: _, ...rest } = t
-    const flow = baseFlow(t, account(t).bank, fromOwnAccount(t), isMine(t))
-    if (flow === 'internal' && t.kind === 'transfer' && !TR_INTERNAL_TYPES.includes(t.bankType ?? '')) {
+    const bank = account(t).bank
+    const mine = isMine(t)
+    let flow: Flow = 'external'
+    if (bank === 'traderepublic' && TR_INTERNAL_TYPES.includes(t.bankType ?? '')) {
+      flow = 'internal'
+    } else if (t.kind === 'transfer' && fromOwnAccount(t)) {
+      flow = 'internal'
       ownTransfer.add(t.id)
+    } else if (t.kind === 'transfer' && mine) {
+      selfTransfer.add(t.id)
     }
     return { ...rest, flow }
   })
@@ -77,7 +86,7 @@ export function reconcile(
 
   for (const t of result) if (isSavings(t) && t.kind === 'transfer' && !used.has(t.id)) ownTransfer.add(t.id)
 
-  const proven = (t: Transaction) => t.flow === 'self' || ownTransfer.has(t.id)
+  const proven = (t: Transaction) => selfTransfer.has(t.id) || ownTransfer.has(t.id)
   const candidate = (t: Transaction) =>
     t.kind === 'transfer' && !used.has(t.id) && (t.flow !== 'internal' || ownTransfer.has(t.id))
   // Les virements à mon nom d'abord : ils l'emportent sur un virement à un tiers du même montant.
@@ -105,15 +114,8 @@ export function reconcile(
     if (!isSavings(mirror)) mirror.flow = 'internal'
     mirror.pairedWith = t.id
   }
-  for (const t of result) if (t.flow === 'self') t.flow = 'internal'
+  for (const t of result) if (selfTransfer.has(t.id)) t.flow = 'internal'
   return result
-}
-
-function baseFlow(t: Transaction, bank: Bank, fromOwnAccount: boolean, mine: boolean): Flow {
-  if (bank === 'traderepublic' && TR_INTERNAL_TYPES.includes(t.bankType ?? '')) return 'internal'
-  if (t.kind === 'transfer' && fromOwnAccount) return 'internal'
-  if (t.kind === 'transfer' && mine) return 'self'
-  return 'external'
 }
 
 /** Civilités ignorées dans un nom. */

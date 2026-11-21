@@ -4,17 +4,15 @@ import {
   type Category,
   DEFAULT_SETTINGS,
   envelopesOf,
+  FALLBACK,
   goalsOf,
   incomesOf,
-  referenceIncomeOf,
-  type LineKind,
-  type SavingsGoal,
-  FALLBACK,
   isRequiredCategory,
-  normalizeSettings,
+  type LineKind,
   type PlannedExpense,
+  referenceIncomeOf,
   type Rule,
-  type SavedSettings,
+  type SavingsGoal,
   type Settings,
   type StoredSettings,
   type Targets,
@@ -27,8 +25,8 @@ import {
   withoutLine,
 } from '@/domain/settings'
 import { mutate, reportSyncError } from '@/lib/convex'
-import { toastUndo } from './toast'
 import { api } from '../../convex/_generated/api'
+import { toastUndo } from './toast'
 
 interface SettingsState extends Settings {
   /** Classe une opération à la main ; `null` rend la main aux règles. */
@@ -45,7 +43,7 @@ interface SettingsState extends Settings {
   removeRule: (id: string) => void
   /** Renvoie l'identifiant de la catégorie créée. */
   addCategory: (name: string) => string
-  updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'nature' | 'plannedId'>>) => void
+  updateCategory: (id: string, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'nature'>>) => void
   removeCategory: (id: string) => void
   /** Renvoie l'identifiant de l'enveloppe créée. */
   addEnvelope: (name: string) => string
@@ -96,6 +94,12 @@ interface SettingsState extends Settings {
 const uid = () => crypto.randomUUID().slice(0, 8)
 const without = (choices: Record<string, string>, targetId: string) =>
   Object.fromEntries(Object.entries(choices).filter(([, id]) => id !== targetId))
+
+/** Retire les clés à `undefined` avant un envoi vers Convex. */
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  return Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined)) as T
+}
+
 /** Une ligne prévue supprimée : ses règles continuent de classer dans leur catégorie, sans elle. */
 const detached = (state: Pick<Settings, 'rules' | 'plannedLinks'>, ids: Set<string>) => ({
   rules: state.rules.map((r) => {
@@ -107,11 +111,10 @@ const detached = (state: Pick<Settings, 'rules' | 'plannedLinks'>, ids: Set<stri
 })
 
 /**
- * Supprime sans rien dire les lignes et les enveloppes qu'aucun budget ne porte plus, avec ce qui
- * les vise : règles détachées, rattachements manuels effacés, comptes sans objectif ; s'il était
- * la référence, le premier revenu restant le devient.
+ * Mise à jour optimiste locale : supprime les lignes et enveloppes qu'aucun budget ne porte plus,
+ * en miroir de `pruneUnusedLines` côté serveur.
  */
-function prune(): void {
+function pruneLocal(): void {
   const state = useSettings.getState()
   const used = (kind: LineKind) => new Set(state.targetHistory.flatMap((h) => Object.keys(h.targets[kind])))
   const keep = <T extends { id: string }>(list: T[], kind: LineKind) => {
@@ -132,7 +135,6 @@ function prune(): void {
     ].map((l) => l.id),
   )
   if (gone.size === 0 && envelopes.length === envelopesOf(state).length) return
-  for (const id of gone) mutate(api.annotations.clearChoices, { field: 'planned', id }).catch(reportSyncError)
   useSettings.setState({
     planned,
     incomes,
@@ -153,193 +155,290 @@ const withChoice = (choices: Record<string, string>, txId: string, id: string | 
   return id === null ? rest : { ...rest, [txId]: id }
 }
 
+// Les curseurs de projection (taux annuel) émettent en continu : on regroupe uniquement ces patches.
+const PROJECTION_DEBOUNCE_MS = 300
+let projectionTimer: ReturnType<typeof setTimeout> | undefined
+let pendingProjection: Partial<Settings['projection']> | null = null
+
+function cancelPendingProjection(): void {
+  clearTimeout(projectionTimer)
+  projectionTimer = undefined
+  pendingProjection = null
+}
+
+function scheduleProjectionPatch(patch: Partial<Settings['projection']>): void {
+  pendingProjection = { ...pendingProjection, ...patch }
+  clearTimeout(projectionTimer)
+  projectionTimer = setTimeout(() => {
+    const toSend = pendingProjection
+    projectionTimer = undefined
+    pendingProjection = null
+    if (toSend) {
+      mutate(api.settings.setProjection, { patch: stripUndefined(toSend) }).catch(reportSyncError)
+    }
+  }, PROJECTION_DEBOUNCE_MS)
+}
+
 export const useSettings = create<SettingsState>()((set) => ({
-      ...DEFAULT_SETTINGS,
+  ...DEFAULT_SETTINGS,
 
-      // Les classements manuels vivent dans Convex : affichage immédiat, puis écriture serveur.
-      assign: (transactionId, categoryId, options) => {
-        set(({ assignments }) => ({ assignments: withChoice(assignments, transactionId, categoryId) }))
-        mutate(api.annotations.assign, { txId: transactionId, categoryId, fromAi: options?.fromAi })
-          .catch(reportSyncError)
-      },
-      smooth: (transactionId, months) => {
-        set(({ smoothing }) => {
-          const { [transactionId]: _, ...rest } = smoothing
-          return { smoothing: months === null ? rest : { ...rest, [transactionId]: months } }
-        })
-        mutate(api.annotations.setSmoothing, { txId: transactionId, months }).catch(reportSyncError)
-      },
-      linkPlanned: (transactionId, plannedId) => {
-        set(({ plannedLinks }) => ({ plannedLinks: withChoice(plannedLinks, transactionId, plannedId) }))
-        mutate(api.annotations.linkPlanned, { txId: transactionId, plannedId }).catch(reportSyncError)
-      },
+  // Les classements manuels vivent dans Convex : affichage immédiat, puis écriture serveur.
+  assign: (transactionId, categoryId, options) => {
+    set(({ assignments }) => ({ assignments: withChoice(assignments, transactionId, categoryId) }))
+    mutate(api.annotations.assign, { txId: transactionId, categoryId, fromAi: options?.fromAi }).catch(reportSyncError)
+  },
+  smooth: (transactionId, months) => {
+    set(({ smoothing }) => {
+      const { [transactionId]: _, ...rest } = smoothing
+      return { smoothing: months === null ? rest : { ...rest, [transactionId]: months } }
+    })
+    mutate(api.annotations.setSmoothing, { txId: transactionId, months }).catch(reportSyncError)
+  },
+  linkPlanned: (transactionId, plannedId) => {
+    set(({ plannedLinks }) => ({ plannedLinks: withChoice(plannedLinks, transactionId, plannedId) }))
+    mutate(api.annotations.linkPlanned, { txId: transactionId, plannedId }).catch(reportSyncError)
+  },
 
-      // Une règle créée par l'utilisateur passe devant les règles existantes.
-      addRule: (rule) => set(({ rules }) => ({ rules: [{ ...rule, id: uid() }, ...rules] })),
-      updateRule: (id, patch) =>
-        set(({ rules }) => ({ rules: rules.map((r) => (r.id === id ? { ...r, ...patch } : r)) })),
-      removeRule: (id) => set(({ rules }) => ({ rules: rules.filter((r) => r.id !== id) })),
+  // Une règle créée par l'utilisateur passe devant les règles existantes.
+  addRule: (rule) => {
+    const id = uid()
+    const clean = stripUndefined({ ...rule })
+    set(({ rules }) => ({ rules: [{ ...clean, id }, ...rules] }))
+    mutate(api.settings.addRule, { id, ...clean }).catch(reportSyncError)
+  },
+  updateRule: (id, patch) => {
+    let updated: Rule | undefined
+    set(({ rules }) => ({
+      rules: rules.map((r) => {
+        if (r.id !== id) return r
+        updated = stripUndefined({ ...r, ...patch })
+        return updated
+      }),
+    }))
+    if (updated) {
+      const { id: _id, ...fields } = updated
+      mutate(api.settings.updateRule, { id, rule: fields }).catch(reportSyncError)
+    }
+  },
+  removeRule: (id) => {
+    set(({ rules }) => ({ rules: rules.filter((r) => r.id !== id) }))
+    mutate(api.settings.removeRule, { id }).catch(reportSyncError)
+  },
 
-      addCategory: (name) => {
-        const id = uid()
-        // « Divers », catégorie de repli, reste en fin de liste ; une catégorie créée rejoint son
-        // enveloppe dans chaque budget tant qu'on ne lui en choisit pas une autre (`envelopeOf`).
-        set((state) => ({
-          categories: state.categories.toSpliced(
-            state.categories.findIndex((c) => c.id === FALLBACK),
-            0,
-            { id, name },
-          ),
-        }))
-        return id
-      },
-      updateCategory: (id, patch) =>
-        set(({ categories }) => ({
-          categories: categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-        })),
-      removeCategory: (id) => {
-        if (isRequiredCategory(id)) return
-        mutate(api.annotations.clearChoices, { field: 'category', id }).catch(reportSyncError)
-        set(({ categories, rules, assignments, targetHistory }) => ({
-          categories: categories.filter((c) => c.id !== id),
-          // Une règle qui rattache aussi à une dépense prévue garde ce rôle, en « Divers ».
-          rules: rules.flatMap((r) =>
-            r.categoryId !== id ? [r] : r.plannedId ? [{ ...r, categoryId: FALLBACK }] : [],
-          ),
-          assignments: without(assignments, id),
-          targetHistory: targetHistory.map((h) => {
-            const { [id]: _, ...parts } = h.targets.parts
-            return { ...h, targets: { ...h.targets, parts } }
-          }),
-        }))
-      },
+  addCategory: (name) => {
+    const id = uid()
+    // « Divers », catégorie de repli, reste en fin de liste ; une catégorie créée rejoint son
+    // enveloppe dans chaque budget tant qu'on ne lui en choisit pas une autre (`envelopeOf`).
+    set((state) => ({
+      categories: state.categories.toSpliced(
+        state.categories.findIndex((c) => c.id === FALLBACK),
+        0,
+        { id, name, nature: 'expense' },
+      ),
+    }))
+    mutate(api.settings.addCategory, { id, name }).catch(reportSyncError)
+    return id
+  },
+  updateCategory: (id, patch) => {
+    set(({ categories }) => ({
+      categories: categories.map((c) => (c.id === id ? stripUndefined({ ...c, ...patch }) : c)),
+    }))
+    const wire = {
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...('icon' in patch ? { icon: patch.icon ?? null } : {}),
+      ...('color' in patch ? { color: patch.color ?? null } : {}),
+      ...(patch.nature !== undefined ? { nature: patch.nature } : {}),
+    }
+    mutate(api.settings.updateCategory, { id, patch: wire }).catch(reportSyncError)
+  },
+  removeCategory: (id) => {
+    if (isRequiredCategory(id)) return
+    set(({ categories, rules, assignments, targetHistory }) => ({
+      categories: categories.filter((c) => c.id !== id),
+      // Une règle qui rattache aussi à une dépense prévue garde ce rôle, en « Divers ».
+      rules: rules.flatMap((r) => (r.categoryId !== id ? [r] : r.plannedId ? [{ ...r, categoryId: FALLBACK }] : [])),
+      assignments: without(assignments, id),
+      targetHistory: targetHistory.map((h) => {
+        const { [id]: _, ...parts } = h.targets.parts
+        return { ...h, targets: { ...h.targets, parts } }
+      }),
+    }))
+    mutate(api.settings.removeCategory, { id }).catch(reportSyncError)
+  },
 
-      addEnvelope: (name) => {
-        const id = uid()
-        set((state) => ({ envelopes: [...envelopesOf(state), { id, name }] }))
-        return id
-      },
-      renameEnvelope: (id, name) =>
-        set((state) => ({ envelopes: envelopesOf(state).map((e) => (e.id === id ? { ...e, name } : e)) })),
-      addIncome: (name) => {
-        const id = uid()
-        set((state) => ({ incomes: [...incomesOf(state), { id, name }] }))
-        return id
-      },
-      renameIncome: (id, name) =>
-        set((state) => ({ incomes: incomesOf(state).map((i) => (i.id === id ? { ...i, name } : i)) })),
-      setReferenceIncome: (referenceIncome) => set({ referenceIncome }),
+  addEnvelope: (name) => {
+    const id = uid()
+    set((state) => ({ envelopes: [...envelopesOf(state), { id, name }] }))
+    mutate(api.settings.addBudgetLine, { id, kind: 'envelope', name }).catch(reportSyncError)
+    return id
+  },
+  renameEnvelope: (id, name) => {
+    set((state) => ({ envelopes: envelopesOf(state).map((e) => (e.id === id ? { ...e, name } : e)) }))
+    mutate(api.settings.updateBudgetLine, { id, patch: { name } }).catch(reportSyncError)
+  },
+  addIncome: (name) => {
+    const id = uid()
+    set((state) => ({ incomes: [...incomesOf(state), { id, name }] }))
+    mutate(api.settings.addBudgetLine, { id, kind: 'income', name }).catch(reportSyncError)
+    return id
+  },
+  renameIncome: (id, name) => {
+    set((state) => ({ incomes: incomesOf(state).map((i) => (i.id === id ? { ...i, name } : i)) }))
+    mutate(api.settings.updateBudgetLine, { id, patch: { name } }).catch(reportSyncError)
+  },
+  setReferenceIncome: (referenceIncome) => {
+    set({ referenceIncome })
+    mutate(api.settings.setReferenceIncome, { referenceIncome }).catch(reportSyncError)
+  },
 
-      addPlanned: (name) => {
-        const id = uid()
-        set(({ planned }) => ({ planned: [...planned, { id, name }] }))
-        return id
-      },
-      updatePlanned: (id, patch) =>
-        set(({ planned }) => ({ planned: planned.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
-      setPlannedPeriod: (id, period) =>
-        set(({ planned, targetHistory }) => {
-          const current = planned.find((p) => p.id === id)
-          if (!current || (current.period ?? 'monthly') === period) return {}
-          const convert = (amount: number) => (period === 'yearly' ? amount * 12 : Math.round(amount / 12))
-          return {
-            planned: planned.map((p) => (p.id === id ? { ...p, period } : p)),
-            targetHistory: targetHistory.map((h) =>
-              h.targets.planned[id] === undefined
-                ? h
-                : { ...h, targets: { ...h.targets, planned: { ...h.targets.planned, [id]: convert(h.targets.planned[id]) } } },
-            ),
-          }
-        }),
+  addPlanned: (name) => {
+    const id = uid()
+    set(({ planned }) => ({ planned: [...planned, { id, name }] }))
+    mutate(api.settings.addBudgetLine, { id, kind: 'planned', name }).catch(reportSyncError)
+    return id
+  },
+  updatePlanned: (id, patch) => {
+    set(({ planned }) => ({ planned: planned.map((p) => (p.id === id ? stripUndefined({ ...p, ...patch }) : p)) }))
+    mutate(api.settings.updateBudgetLine, { id, patch: stripUndefined(patch) }).catch(reportSyncError)
+  },
+  setPlannedPeriod: (id, period) => {
+    let changed = false
+    set(({ planned, targetHistory }) => {
+      const current = planned.find((p) => p.id === id)
+      if (!current || (current.period ?? 'monthly') === period) return {}
+      changed = true
+      const convert = (amount: number) => (period === 'yearly' ? amount * 12 : Math.round(amount / 12))
+      return {
+        planned: planned.map((p) => (p.id === id ? { ...p, period } : p)),
+        targetHistory: targetHistory.map((h) =>
+          h.targets.planned[id] === undefined
+            ? h
+            : { ...h, targets: { ...h.targets, planned: { ...h.targets.planned, [id]: convert(h.targets.planned[id]) } } },
+        ),
+      }
+    })
+    if (changed) mutate(api.settings.setPlannedPeriod, { id, period }).catch(reportSyncError)
+  },
 
-      setTargets: (from, change) =>
-        set((state) => {
-          const targets = change(targetsFor(state, from))
-          const history = state.targetHistory.filter((h) => h.from !== from)
-          return {
-            targetHistory: [...history, { from, targets }].sort((a, b) => a.from.localeCompare(b.from)),
-          }
-        }),
+  setTargets: (from, change) => {
+    let nextTargets: Targets | undefined
+    set((state) => {
+      nextTargets = change(targetsFor(state, from))
+      const history = state.targetHistory.filter((h) => h.from !== from)
+      return {
+        targetHistory: [...history, { from, targets: nextTargets }].sort((a, b) => a.from.localeCompare(b.from)),
+      }
+    })
+    if (nextTargets) mutate(api.settings.setTargets, { from, targets: nextTargets }).catch(reportSyncError)
+  },
 
-      setProjection: (patch) => set(({ projection }) => ({ projection: { ...projection, ...patch } })),
-      setOwnerNames: (ownerNames) => set({ ownerNames }),
-      addAccount: (account) => {
-        const id = uid()
-        set(({ accounts = [] }) => ({ accounts: [...accounts, { id, ...account }] }))
-        return id
-      },
-      updateAccount: (id, patch) =>
-        set(({ accounts = [] }) => ({
-          accounts: accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
-        })),
-      removeAccount: (id) =>
-        set(({ accounts = [], rules, accountRules }) => ({
-          accounts: accounts.filter((a) => a.id !== id),
-          rules: rules.filter((r) => r.account !== id),
-          accountRules: accountRules?.filter((a) => a !== id),
-        })),
-      addGoal: (name, type) => {
-        const id = uid()
-        set((state) => ({ savingsGoals: [...goalsOf(state), { id, name, type }] }))
-        return id
-      },
-      updateGoal: (id, patch) =>
-        set((state) => ({ savingsGoals: goalsOf(state).map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
-      setLivretFloor: (livretFloor) => set({ livretFloor }),
-      addBudget: (from, copy) =>
-        set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from, copy) })),
-      moveBudget: (from, to) => set(({ targetHistory }) => ({ targetHistory: withMovedBudget(targetHistory, from, to) })),
-      removeBudget: (from) => {
-        set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) }))
-        prune()
-      },
-      removeLine: (kind, id, from) => {
-        const remove = (t: Targets) => (kind === 'envelopes' ? withoutEnvelope(t, id) : withoutLine(t, kind, id))
-        set(({ targetHistory }) => ({
-          targetHistory: targetHistory.map((h) => (h.from === from ? { ...h, targets: remove(h.targets) } : h)),
-        }))
-        prune()
-      },
-
+  setProjection: (patch) => {
+    set(({ projection }) => ({ projection: { ...projection, ...patch } }))
+    scheduleProjectionPatch(patch)
+  },
+  setOwnerNames: (ownerNames) => {
+    set({ ownerNames })
+    mutate(api.settings.setOwnerNames, { ownerNames }).catch(reportSyncError)
+  },
+  addAccount: (account) => {
+    const id = uid()
+    const clean = stripUndefined({ ...account })
+    set(({ accounts = [] }) => ({ accounts: [...accounts, { id, ...clean }] }))
+    mutate(api.settings.addAccount, { id, ...clean }).catch(reportSyncError)
+    return id
+  },
+  updateAccount: (id, patch) => {
+    set(({ accounts = [] }) => ({
+      accounts: accounts.map((a) => (a.id === id ? stripUndefined({ ...a, ...patch }) : a)),
+    }))
+    const wire = {
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.type !== undefined ? { type: patch.type } : {}),
+      ...('number' in patch ? { number: patch.number ?? null } : {}),
+      ...('goal' in patch ? { goal: patch.goal ?? null } : {}),
+    }
+    mutate(api.settings.updateAccount, { id, patch: wire }).catch(reportSyncError)
+  },
+  removeAccount: (id) => {
+    set(({ accounts = [], rules, accountRules }) => ({
+      accounts: accounts.filter((a) => a.id !== id),
+      rules: rules.filter((r) => r.account !== id),
+      accountRules: accountRules?.filter((a) => a !== id),
+    }))
+    mutate(api.settings.removeAccount, { id }).catch(reportSyncError)
+  },
+  addGoal: (name, type) => {
+    const id = uid()
+    set((state) => ({ savingsGoals: [...goalsOf(state), { id, name, type }] }))
+    mutate(api.settings.addBudgetLine, { id, kind: 'goal', name, goalType: type }).catch(reportSyncError)
+    return id
+  },
+  updateGoal: (id, patch) => {
+    set((state) => ({ savingsGoals: goalsOf(state).map((g) => (g.id === id ? { ...g, ...patch } : g)) }))
+    mutate(api.settings.updateBudgetLine, { id, patch: stripUndefined(patch) }).catch(reportSyncError)
+  },
+  setLivretFloor: (livretFloor) => {
+    set({ livretFloor })
+    mutate(api.settings.setLivretFloor, { amount: livretFloor }).catch(reportSyncError)
+  },
+  addBudget: (from, copy) => {
+    set(({ targetHistory }) => ({ targetHistory: withNewBudget(targetHistory, from, copy) }))
+    mutate(api.settings.addBudget, { from, ...(copy !== undefined ? { copy } : {}) }).catch(reportSyncError)
+  },
+  moveBudget: (from, to) => {
+    set(({ targetHistory }) => ({ targetHistory: withMovedBudget(targetHistory, from, to) }))
+    mutate(api.settings.moveBudget, { from, to }).catch(reportSyncError)
+  },
+  removeBudget: (from) => {
+    set(({ targetHistory }) => ({ targetHistory: withoutBudget(targetHistory, from) }))
+    pruneLocal()
+    mutate(api.settings.removeBudget, { from }).catch(reportSyncError)
+  },
+  removeLine: (kind, id, from) => {
+    const remove = (t: Targets) => (kind === 'envelopes' ? withoutEnvelope(t, id) : withoutLine(t, kind, id))
+    set(({ targetHistory }) => ({
+      targetHistory: targetHistory.map((h) => (h.from === from ? { ...h, targets: remove(h.targets) } : h)),
+    }))
+    pruneLocal()
+    mutate(api.settings.removeLine, { kind, id, from }).catch(reportSyncError)
+  },
 }))
 
 /** Les réglages synchronisés : tout sauf les choix faits sur les opérations, qui ont leur propre table. */
-type SyncedSettings = StoredSettings
-
-function syncedPart(state: Settings): SyncedSettings {
-  const {
-    startMonth,
-    livretFloor,
-    tranches,
-    savingsGoals,
-    categories,
-    planned,
-    rules,
-    targetHistory,
-    ownerNames,
-    accounts,
-    accountRules,
-    envelopes,
-    incomes,
-    referenceIncome,
-    projection,
-  } = state
+function syncedPart(state: Settings): StoredSettings {
   return {
-    startMonth,
-    livretFloor,
-    tranches,
-    savingsGoals,
-    categories,
-    planned,
-    rules,
-    targetHistory,
-    ownerNames,
-    accounts,
-    accountRules,
-    envelopes,
-    incomes,
-    referenceIncome,
-    projection,
+    livretFloor: state.livretFloor,
+    ownerNames: state.ownerNames ?? [],
+    accounts: state.accounts ?? [],
+    accountRules: state.accountRules ?? [],
+    categories: state.categories,
+    envelopes: envelopesOf(state),
+    incomes: incomesOf(state),
+    savingsGoals: goalsOf(state),
+    planned: state.planned,
+    ...(state.referenceIncome !== undefined ? { referenceIncome: state.referenceIncome } : {}),
+    rules: state.rules,
+    targetHistory: state.targetHistory,
+    projection: state.projection,
+  }
+}
+
+/** Forme stricte attendue par `api.settings.restore` (aucun champ `undefined`, natures explicites). */
+function toPersisted(stored: StoredSettings) {
+  return {
+    livretFloor: stored.livretFloor,
+    ownerNames: stored.ownerNames ?? [],
+    accounts: (stored.accounts ?? []).map((a) => stripUndefined({ ...a })),
+    accountRules: stored.accountRules ?? [],
+    categories: stored.categories.map((c) => stripUndefined({ ...c, nature: c.nature ?? ('expense' as const) })),
+    envelopes: envelopesOf(stored),
+    incomes: incomesOf(stored),
+    savingsGoals: goalsOf(stored),
+    planned: stored.planned.map((p) => stripUndefined({ ...p })),
+    ...(stored.referenceIncome !== undefined ? { referenceIncome: stored.referenceIncome } : {}),
+    rules: stored.rules.map((r) => stripUndefined({ ...r })),
+    targetHistory: stored.targetHistory,
+    projection: stored.projection,
   }
 }
 
@@ -360,13 +459,24 @@ export function snapshotSettings(): Settings {
  */
 export function restoreSettings(snapshot: Settings): void {
   const { assignments, plannedLinks } = useSettings.getState()
-  useSettings.setState(syncedPart(snapshot))
+  cancelPendingProjection()
+  const stored = syncedPart(snapshot)
+  useSettings.setState(stored)
+  mutate(api.settings.restore, { settings: toPersisted(stored) }).catch(reportSyncError)
   for (const [txId, categoryId] of Object.entries(snapshot.assignments)) {
     if (assignments[txId] !== categoryId) useSettings.getState().assign(txId, categoryId)
   }
   for (const [txId, plannedId] of Object.entries(snapshot.plannedLinks)) {
     if (plannedLinks[txId] !== plannedId) useSettings.getState().linkPlanned(txId, plannedId)
   }
+}
+
+/** Remplace les réglages (restauration d'une sauvegarde JSON) et attend l'écriture serveur. */
+export async function restoreStoredSettings(stored: StoredSettings): Promise<void> {
+  cancelPendingProjection()
+  const persisted = toPersisted(stored)
+  useSettings.setState(persisted)
+  await mutate(api.settings.restore, { settings: persisted })
 }
 
 /** Applique un changement des réglages et propose de revenir en arrière, plutôt que de demander confirmation. */
@@ -379,81 +489,14 @@ export function changeWithUndo(message: string, change: () => void): void {
 /** Supprime tout de suite et propose de revenir en arrière. */
 export const removeWithUndo = changeWithUndo
 
-// Synchronisation avec Convex. Une modification locale est envoyée après un court délai
-// (un curseur en produit des dizaines) ; tant qu'un envoi est en attente ou en cours, ce
-// qui arrive du serveur est mis de côté pour ne pas écraser la saisie.
-const PUSH_DELAY_MS = 400
-let applyingRemote = false
-let pushTimer: ReturnType<typeof setTimeout> | undefined
-let pushing = false
-let latestRemote: SavedSettings | null = null
-
-/**
- * Remise au propre des réglages reçus : format courant (`normalizeSettings`), identifiants de
- * règles en double (d'anciens réglages en contiennent).
- */
-function cleaned(settings: SavedSettings): SyncedSettings {
-  return withUniqueRuleIds(normalizeSettings(settings))
-}
-
-function withUniqueRuleIds(settings: SyncedSettings): SyncedSettings {
-  const seen = new Map<string, number>()
-  let changed = false
-  const rules = settings.rules.map((rule) => {
-    const count = seen.get(rule.id) ?? 0
-    seen.set(rule.id, count + 1)
-    if (count === 0) return rule
-    changed = true
-    return { ...rule, id: `${rule.id}-${count + 1}` }
-  })
-  return changed ? { ...settings, rules } : settings
-}
-
-function applyLatestRemote(): void {
-  const remote = latestRemote ?? syncedPart(DEFAULT_SETTINGS)
-  const next = cleaned(remote)
-  applyingRemote = true
-  useSettings.setState(next)
-  applyingRemote = false
-  // Des réglages enregistrés remis au propre sont réenregistrés tels quels, une fois.
-  if (latestRemote && next !== remote) schedulePush()
-}
-
 /** Reçoit les réglages du serveur ; `null` signifie qu'aucun n'a encore été enregistré. */
-export function receiveRemoteSettings(remote: SavedSettings | null): void {
-  latestRemote = remote
-  if (pushTimer === undefined && !pushing) applyLatestRemote()
-}
-
-async function push(): Promise<void> {
-  pushTimer = undefined
-  pushing = true
-  try {
-    // L'aller-retour JSON retire les champs `undefined`, que Convex n'accepte pas dans un tableau.
-    const settings = JSON.parse(JSON.stringify(syncedPart(useSettings.getState()))) as SyncedSettings
-    await mutate(api.settings.save, { settings })
-    // Le serveur contient désormais exactement ceci, même si la requête ne l'a pas encore renvoyé.
-    latestRemote = settings
-  } catch (error) {
-    reportSyncError(error)
-  } finally {
-    pushing = false
-    // Rien de nouveau entre-temps : on se réaligne sur le serveur.
-    if (pushTimer === undefined) applyLatestRemote()
+export function receiveRemoteSettings(remote: StoredSettings | null): void {
+  const next = remote ?? syncedPart(DEFAULT_SETTINGS)
+  if (pendingProjection) {
+    useSettings.setState({ ...next, projection: { ...next.projection, ...pendingProjection } })
+  } else {
+    useSettings.setState(next)
   }
-}
-
-useSettings.subscribe((state, previous) => {
-  if (applyingRemote) return
-  const before = syncedPart(previous)
-  const after = syncedPart(state)
-  const changed = (Object.keys(after) as (keyof SyncedSettings)[]).some((key) => after[key] !== before[key])
-  if (changed) schedulePush()
-})
-
-function schedulePush(): void {
-  clearTimeout(pushTimer)
-  pushTimer = setTimeout(() => void push(), PUSH_DELAY_MS)
 }
 
 /**
@@ -462,5 +505,7 @@ function schedulePush(): void {
  */
 export function ensureAccountRules(): void {
   const next = withAccountRules(useSettings.getState())
-  if (next) useSettings.setState(next)
+  if (!next) return
+  useSettings.setState(next)
+  mutate(api.settings.ensureAccountRules, {}).catch(reportSyncError)
 }

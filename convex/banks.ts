@@ -28,7 +28,7 @@ import { setBalances } from './ledger'
 import { allowedOrigins, firstUserId, ownerId, relyingParty, requireOwner } from './lib'
 import { scheduleNaming } from './naming'
 import { bank, transactionFields } from './schema'
-import { settingsDoc } from './settings'
+import { loadAccountDoc, loadAccounts } from './settings'
 
 /*
  * Banque reliée par Enable Banking. La lecture d'une banque ouvre une session, gardée dans
@@ -355,7 +355,7 @@ export const saveLink = internalMutation({
         .withIndex('by_user', (q) => q.eq('userId', userId))
         .collect()
     ).filter((old) => old.bank === link.bank)
-    const connected = ((await settingsDoc(ctx, userId))?.accounts ?? []).filter((a) => a.syncFrom && a.bank === link.bank)
+    const connected = (await loadAccounts(ctx, userId)).filter((a) => a.syncFrom && a.bank === link.bank)
     const missing = uncovered(connected, accounts)
     const now = new Date().toISOString()
     const live = previous.filter((old) => old.validUntil > now)
@@ -404,8 +404,17 @@ export const target = internalQuery({
 })
 
 async function findTarget(ctx: QueryCtx, userId: Id<'users'>, id: string): Promise<Infer<typeof syncTarget>> {
-  const account = (await settingsDoc(ctx, userId))?.accounts?.find((a) => a.id === id)
-  if (!account) throw new ConvexError('Compte introuvable.')
+  const accountDoc = await loadAccountDoc(ctx, userId, id)
+  if (!accountDoc) throw new ConvexError('Compte introuvable.')
+  const account = {
+    id: accountDoc.accountId,
+    bank: accountDoc.bank,
+    type: accountDoc.type,
+    name: accountDoc.name,
+    number: accountDoc.number,
+    goal: accountDoc.goal,
+    syncFrom: accountDoc.syncFrom,
+  }
   if (!hasConnector(account)) throw new ConvexError(`« ${account.name} » n'a pas de connecteur bancaire.`)
   const link = (
     await ctx.db
@@ -458,7 +467,7 @@ async function switchAccount(ctx: MutationCtx, userId: Id<'users'>, account: str
   if (found.syncFrom) return found.syncFrom
   const transactions = await ctx.db
     .query('transactions')
-    .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+    .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', account))
     .collect()
   let from: string
   try {
@@ -466,9 +475,9 @@ async function switchAccount(ctx: MutationCtx, userId: Id<'users'>, account: str
   } catch (error) {
     throw readable(error)
   }
-  const doc = await settingsDoc(ctx, userId)
-  if (!doc?.accounts) throw new ConvexError('Compte introuvable.')
-  await ctx.db.patch(doc._id, { accounts: doc.accounts.map((a) => (a.id === account ? { ...a, syncFrom: from } : a)) })
+  const doc = await loadAccountDoc(ctx, userId, account)
+  if (!doc) throw new ConvexError('Compte introuvable.')
+  await ctx.db.patch(doc._id, { syncFrom: from })
   return from
 }
 
@@ -527,7 +536,7 @@ export const connectedAccounts = internalQuery({
   handler: async (ctx) => {
     const userId = await firstUserId(ctx)
     if (!userId) return null
-    const accounts = (await settingsDoc(ctx, userId))?.accounts ?? []
+    const accounts = await loadAccounts(ctx, userId)
     return { userId, accounts: accounts.filter((a) => a.syncFrom && hasConnector(a)).map((a) => a.id) }
   },
 })

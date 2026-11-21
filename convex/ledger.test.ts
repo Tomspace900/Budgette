@@ -2,7 +2,6 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api } from './_generated/api'
 import schema from './schema'
@@ -100,13 +99,12 @@ describe('relevés', () => {
     await owner.mutation(api.ledger.importFile, file([out, inbound]))
     expect((await owner.query(api.ledger.transactions, {})).map((t) => t.flow)).toEqual(['external', 'external'])
 
-    const { assignments: _a, plannedLinks: _p, smoothing: _s, ...defaults } = DEFAULT_SETTINGS
-    await owner.mutation(api.settings.save, { settings: { ...defaults, ownerNames: ['Camille Dupont'] } })
+    await owner.mutation(api.settings.setOwnerNames, { ownerNames: ['Camille Dupont'] })
     const byId = new Map((await owner.query(api.ledger.transactions, {})).map((t) => [t.id, t]))
     expect(byId.get('b:2')).toMatchObject({ flow: 'internal', pairedWith: 'ce:2' })
     expect(byId.get('ce:2')).toMatchObject({ flow: 'internal', pairedWith: 'b:2' })
 
-    await owner.mutation(api.settings.save, { settings: defaults })
+    await owner.mutation(api.settings.setOwnerNames, { ownerNames: [] })
     expect((await owner.query(api.ledger.transactions, {})).map((t) => t.flow)).toEqual(['external', 'external'])
   })
 

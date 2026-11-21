@@ -20,7 +20,7 @@ import type { Transaction } from '@/domain/types'
 import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
-import { useSettings } from '@/store/settings'
+import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
 import { toastUndo } from '@/store/toast'
 
 /** Lignes montrées avant « Voir les autres ». */
@@ -101,7 +101,7 @@ export function Changes({ changes }: { changes: ChangeSet }) {
   const apply = () => {
     const state = () => useSettings.getState()
     const ledger = () => useLedger.getState()
-    const { rules, planned, targetHistory } = state()
+    const snapshot = snapshotSettings()
     const before = operations.map(({ t }) => ({
       id: t.id,
       assignment: state().assignments[t.id] ?? null,
@@ -145,7 +145,7 @@ export function Changes({ changes }: { changes: ChangeSet }) {
     haptic('success')
 
     toastUndo(`${changes.title} : appliqué`, () => {
-      useSettings.setState({ rules, planned, targetHistory })
+      restoreSettings(snapshot)
       for (const b of before) {
         if ((state().assignments[b.id] ?? null) !== b.assignment) state().assign(b.id, b.assignment)
         if ((state().plannedLinks[b.id] ?? null) !== b.planned) state().linkPlanned(b.id, b.planned)

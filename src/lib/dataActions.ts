@@ -3,7 +3,7 @@ import { buildTransactionsCsv } from '@/domain/exportCsv'
 import { todayIso } from '@/domain/pace'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
-import { useSettings } from '@/store/settings'
+import { restoreStoredSettings, useSettings } from '@/store/settings'
 import { downloadText } from './download'
 
 /** Télécharge les opérations classées ; `month` limite l'export à un mois budgétaire. */
@@ -24,7 +24,7 @@ export async function restoreBackup(file: File): Promise<number> {
   const { ledger, settings } = parseBackup(await file.text())
   const { assignments, plannedLinks, smoothing, ...rest } = settings
   await useLedger.getState().restore(ledger, { assignments, plannedLinks, smoothing })
-  useSettings.setState(rest)
+  await restoreStoredSettings(rest)
   useAi.getState().setSuggestions([])
   return ledger.transactions.length
 }

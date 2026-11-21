@@ -3,6 +3,7 @@ import { reconcile } from '../src/domain/reconcile'
 import type { Transaction } from '../src/domain/types'
 import type { Doc, Id } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
+import { loadAccounts, loadOwnerNames } from './settings'
 
 export function toDomain(doc: Doc<'transactions'>): Transaction {
   const { _id, _creationTime, userId: _owner, txId, ...rest } = doc
@@ -16,18 +17,15 @@ export function toDomain(doc: Doc<'transactions'>): Transaction {
  * tout l'historique, sans réimport.
  */
 export async function reconciledTransactions(ctx: QueryCtx, userId: Id<'users'>): Promise<Transaction[]> {
-  const [docs, settings] = await Promise.all([
+  const [docs, accounts, ownerNames] = await Promise.all([
     ctx.db
       .query('transactions')
       .withIndex('by_user_txId', (q) => q.eq('userId', userId))
       .collect(),
-    ctx.db
-      .query('settings')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .unique(),
+    loadAccounts(ctx, userId),
+    loadOwnerNames(ctx, userId),
   ])
-  const accounts = settings?.accounts ?? []
-  return reconcile(oneSourcePerAccount(docs.map(toDomain), accounts), settings?.ownerNames ?? [], accounts)
+  return reconcile(oneSourcePerAccount(docs.map(toDomain), accounts), ownerNames, accounts)
 }
 
 /**
