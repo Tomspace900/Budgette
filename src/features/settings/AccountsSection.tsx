@@ -8,11 +8,11 @@ import { Button } from '@/components/ui/button'
 import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME, hasConnector } from '@/domain/accounts'
 import { accessState } from '@/domain/enableBanking'
 import { goalOf, goalsOf } from '@/domain/settings'
-import type { AccountId, Bank, Transaction } from '@/domain/types'
+import type { AccountId, Bank } from '@/domain/types'
 import { errorMessage } from '@/features/copilot/errors'
 import { mutate } from '@/lib/convex'
 import { cn } from '@/lib/utils'
-import { type ImportRecord, useLedger } from '@/store/ledger'
+import { type AccountStat, type ImportRecord, useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
 import { api } from '../../../convex/_generated/api'
@@ -41,7 +41,7 @@ export type ImportStatement = (accountId: AccountId, file: File) => void
  */
 export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
   const accounts = useAccounts()
-  const transactions = useLedger((s) => s.transactions)
+  const accountStats = useLedger((s) => s.accountStats)
   const imports = useLedger((s) => s.imports)
   const status = useBankStatus()
   useBankReturn()
@@ -53,11 +53,6 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
   const [openId, setOpenId] = useState<AccountId | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const opened = accounts.find((a) => a.id === openId)
-  const byAccount = useMemo(() => {
-    const map = new Map<string, Transaction[]>()
-    for (const t of transactions) map.set(t.account, [...(map.get(t.account) ?? []), t])
-    return map
-  }, [transactions])
   // Les relevés les plus récents d'abord.
   const recent = useMemo(() => [...imports].sort((a, b) => b.to.localeCompare(a.to) || b.importedAt.localeCompare(a.importedAt)), [imports])
   const importsOf = (id: AccountId) => recent.filter((r) => r.accounts.includes(id))
@@ -74,7 +69,7 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
           key={account.id}
           account={account}
           connection={connection}
-          transactions={byAccount.get(account.id) ?? []}
+          stat={accountStats[account.id]}
           onImport={onImport}
           onOpen={() => {
             setOpenId(account.id)
@@ -173,18 +168,17 @@ const moment = (iso: string) =>
 function AccountRow({
   account,
   connection,
-  transactions,
+  stat,
   onImport,
   onOpen,
 }: {
   account: Account
   connection: Connection
-  transactions: Transaction[]
+  stat?: AccountStat
   onImport: ImportStatement
   onOpen: () => void
 }) {
   const picker = useRef<HTMLInputElement>(null)
-  const dates = transactions.map((t) => t.date).sort()
   const connectable = connection.kind === 'available' || connection.kind === 'ready'
   const pickFile = () => picker.current?.click()
 
@@ -209,7 +203,7 @@ function AccountRow({
               )}
             </span>
             <span className="block text-xs text-muted-foreground">
-              {dates.length > 0 ? `${longDate(dates[0])} → ${longDate(dates.at(-1)!)}` : 'Aucune opération'}
+              {stat ? `${longDate(stat.minDate)} → ${longDate(stat.maxDate)}` : 'Aucune opération'}
             </span>
           </span>
         </button>

@@ -12,7 +12,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useMutation, useQuery } from 'convex/react'
-import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type Command, CommandPalette } from '@/components/CommandPalette'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -20,10 +20,10 @@ import { Toaster } from '@/components/Toaster'
 import { TransactionSheet } from '@/components/TransactionSheet'
 import { AppLogo } from '@/components/AppLogo'
 import { Button } from '@/components/ui/button'
+import { useQuickSearch } from '@/data/ledger'
 import { formatMonth, shiftMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
-import { monthsOf } from '@/domain/months'
-import { searchTransactions, textWords } from '@/domain/search'
+import { textWords } from '@/domain/search'
 import { OverviewView } from '@/features/dashboard/OverviewView'
 import { CopilotButton } from '@/features/copilot/CopilotButton'
 import { CopilotPanel } from '@/features/copilot/CopilotPanel'
@@ -40,7 +40,6 @@ import { useIsDesktop } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { closeCopilot, openCopilot } from '@/store/copilot'
 import { useLedger } from '@/store/ledger'
-import { useSettings } from '@/store/settings'
 import { toast } from '@/store/toast'
 import { api } from '../convex/_generated/api'
 import { shownLabel } from '@/domain/labels'
@@ -59,7 +58,7 @@ const NAV: { view: View; label: string; icon: LucideIcon; desktopOnly?: boolean 
 
 
 export default function App() {
-  const transactions = useLedger((s) => s.transactions)
+  const monthSummaries = useLedger((s) => s.monthSummaries)
   const importFile = useLedger((s) => s.importFile)
   const [view, setViewState] = useState<View>(() => navigation.current())
   // Les changements d'écran passent par l'historique : le geste retour du téléphone les suit.
@@ -67,6 +66,7 @@ export default function App() {
   useEffect(() => navigation.onChange(setViewState), [])
   const [selectedMonth, setSelectedMonth] = useState<string>()
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [paletteQuery, setPaletteQuery] = useState('')
   const [txQuery, setTxQuery] = useState('')
   const [toClassify, setToClassify] = useState(false)
   const [autoClassify, setAutoClassify] = useState<{ id: number; months: string[] } | null>(null)
@@ -76,10 +76,11 @@ export default function App() {
   const requestNaming = useMutation(api.naming.request)
   const geminiAvailable = aiStatus?.configured === true
 
-  const months = monthsOf(transactions)
+  const months = useMemo(() => monthSummaries.map((s) => s.month), [monthSummaries])
   const month =
     selectedMonth && months.includes(selectedMonth) ? selectedMonth : (months[months.length - 1] ?? '')
-  const empty = transactions.length === 0
+  const empty = monthSummaries.length === 0
+  const quick = useQuickSearch(paletteQuery, paletteOpen && !empty)
   // Onglets de la barre. Sur ordinateur, Import y est seul tant qu'il n'y a rien, puis disparaît :
   // il reste accessible par la palette, le dépôt de fichiers et la touche I.
   const bar = isDesktop ? nav.filter((n) => (n.view === 'import') === empty) : nav
@@ -180,9 +181,8 @@ export default function App() {
 
   /** Dans la palette : le texte saisi sert aussi à retrouver des opérations. */
   const searchOperations = (query: string): Command[] => {
-    const found = searchTransactions(transactions, useSettings.getState(), query)
     // Rien trouvé : pas d'entrée « 0 résultat », la question peut aller au copilote.
-    if (found.length === 0) return []
+    if (quick.total === 0) return []
     const open = (next: string) => {
       setTxQuery(next)
       setView('transactions')
@@ -191,11 +191,11 @@ export default function App() {
       {
         id: 'search-all',
         label: `Rechercher « ${query.trim()} » dans les opérations`,
-        detail: `${found.length} résultat${found.length > 1 ? 's' : ''}`,
+        detail: `${quick.total} résultat${quick.total > 1 ? 's' : ''}`,
         icon: Search,
         run: () => open(query.trim()),
       },
-      ...found.slice(0, 6).map((t) => ({
+      ...quick.items.map((t) => ({
         id: `tx-${t.id}`,
         label: shownLabel(t),
         detail: `${t.date.slice(8, 10)}/${t.date.slice(5, 7)} · ${formatEur(t.amount)}`,
@@ -212,9 +212,9 @@ export default function App() {
     ...(empty
       ? []
       : [
-          { id: 'csv-month', label: `Exporter les opérations de ${formatMonth(month).toLowerCase()} en CSV`, keywords: 'tableur excel', icon: Download, run: () => exportTransactionsCsv(month) },
-          { id: 'csv-all', label: 'Exporter toutes les opérations en CSV', keywords: 'tableur excel', icon: Download, run: () => exportTransactionsCsv() },
-          { id: 'backup', label: 'Enregistrer une sauvegarde complète', keywords: 'json backup', icon: Save, run: saveBackup },
+          { id: 'csv-month', label: `Exporter les opérations de ${formatMonth(month).toLowerCase()} en CSV`, keywords: 'tableur excel', icon: Download, run: () => void exportTransactionsCsv(month) },
+          { id: 'csv-all', label: 'Exporter toutes les opérations en CSV', keywords: 'tableur excel', icon: Download, run: () => void exportTransactionsCsv() },
+          { id: 'backup', label: 'Enregistrer une sauvegarde complète', keywords: 'json backup', icon: Save, run: () => void saveBackup() },
         ]),
     ...(geminiAvailable && !empty
       ? [
@@ -348,6 +348,7 @@ export default function App() {
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
+        onQueryChange={setPaletteQuery}
         commands={commands}
         search={empty ? undefined : searchOperations}
         chat={

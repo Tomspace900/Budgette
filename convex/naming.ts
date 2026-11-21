@@ -4,14 +4,17 @@ import { generateJson } from '../src/domain/ai/gemini'
 import { buildNamingPrompt, NAMING_SCHEMA, NAMING_SYSTEM, namingCandidates, type NamingSuggestion, parseNaming } from '../src/domain/ai/naming'
 import type { Transaction } from '../src/domain/types'
 import { internal } from './_generated/api'
-import type { Id } from './_generated/dataModel'
+import type { Doc, Id } from './_generated/dataModel'
 import { internalAction, internalMutation, internalQuery, mutation, type MutationCtx, type QueryCtx } from './_generated/server'
-import { models, snapshot } from './ai'
+import { models } from './ai'
+import { applyNaming, buildSettingsFrom, loadAnnotationsFor, toDomain } from './flows'
 import { firstUserId, requireOwner } from './lib'
+import { loadStoredSettings } from './settings'
 
 /** Opérations par demande, et demandes par passage : le reste attend le passage suivant. */
 const BATCH_SIZE = 40
 const BATCHES_PER_RUN = 3
+const MAX_PER_RUN = BATCH_SIZE * BATCHES_PER_RUN
 
 interface Batch {
   candidates: Transaction[]
@@ -42,24 +45,69 @@ export const request = mutation({
   },
 })
 
-/** Demande pour une liste d'opérations, dans l'ordre où Gemini les lit. */
-async function batchOf(ctx: QueryCtx, ids: string[] | null): Promise<{ userId: Id<'users'>; all: Transaction[]; batches: Batch[] } | null> {
+/** Demande pour une liste d'opérations, dans l'ordre où Gemini les lit (lectures indexées). */
+async function batchOf(
+  ctx: QueryCtx,
+  ids: string[] | null,
+): Promise<{ userId: Id<'users'>; remaining: number; batches: Batch[] } | null> {
   const userId = await firstUserId(ctx)
-  const data = userId && (await snapshot(ctx, userId))
-  if (!userId || !data) return null
-  const exceptional = new Set(data.exceptionalIds)
-  const wanted = ids && new Set(ids)
-  // Les plus récentes d'abord : ce sont celles qu'on regarde.
-  const all = namingCandidates(data.transactions, data.settings, new Set(data.lookedIds))
-    .filter((t) => !wanted || wanted.has(t.id))
-    .sort((a, b) => b.date.localeCompare(a.date))
-  const batches: Batch[] = []
-  for (let i = 0; i < Math.min(all.length, BATCH_SIZE * BATCHES_PER_RUN); i += BATCH_SIZE) {
-    const candidates = classificationOrder(all.slice(i, i + BATCH_SIZE))
-    // Les demandes sont écrites ici, avec les réglages complets, qui ne quittent pas la requête.
-    batches.push({ candidates, prompt: buildNamingPrompt(candidates, data.settings, exceptional) })
+  if (!userId) return null
+  const saved = await loadStoredSettings(ctx, userId)
+
+  let collected: Transaction[] = []
+  let collectedAnns: Doc<'annotations'>[] = []
+  let hasMore = false
+
+  if (ids) {
+    const docs = (
+      await Promise.all(
+        ids.map((txId) =>
+          ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
+        ),
+      )
+    ).filter((d): d is Doc<'transactions'> => d !== null && !d.superseded)
+    const anns = await loadAnnotationsFor(ctx, userId, docs.map((d) => d.txId))
+    const { settings } = buildSettingsFrom(saved, anns)
+    const looked = new Set(anns.filter((a) => a.named).map((a) => a.txId))
+    collected = namingCandidates(applyNaming(docs.map(toDomain), anns), settings, looked).sort((a, b) =>
+      b.date.localeCompare(a.date),
+    )
+    collectedAnns = anns
+  } else {
+    // Parcours indexé du plus récent au plus ancien, arrêté dès qu'un passage complet (+1) est rempli.
+    const pickedDocs: Doc<'transactions'>[] = []
+    const pickedAnns: Doc<'annotations'>[] = []
+    for await (const doc of ctx.db
+      .query('transactions')
+      .withIndex('by_user_date', (q) => q.eq('userId', userId).eq('superseded', false))
+      .order('desc')) {
+      const ann = await ctx.db
+        .query('annotations')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', doc.txId))
+        .unique()
+      if (ann?.named || ann?.label || ann?.description) continue
+      const anns = ann ? [ann] : []
+      const { settings } = buildSettingsFrom(saved, anns)
+      const [candidate] = namingCandidates(applyNaming([toDomain(doc)], anns), settings, new Set())
+      if (!candidate) continue
+      if (pickedDocs.length >= MAX_PER_RUN) {
+        hasMore = true
+        break
+      }
+      pickedDocs.push(doc)
+      if (ann) pickedAnns.push(ann)
+    }
+    collected = applyNaming(pickedDocs.map(toDomain), pickedAnns)
+    collectedAnns = pickedAnns
   }
-  return { userId, all, batches }
+
+  const { settings, exceptionalIds } = buildSettingsFrom(saved, collectedAnns)
+  const batches: Batch[] = []
+  for (let i = 0; i < Math.min(collected.length, MAX_PER_RUN); i += BATCH_SIZE) {
+    const candidates = classificationOrder(collected.slice(i, i + BATCH_SIZE))
+    batches.push({ candidates, prompt: buildNamingPrompt(candidates, settings, exceptionalIds) })
+  }
+  return { userId, remaining: collected.length + (hasMore ? 1 : 0), batches }
 }
 
 /**
@@ -70,7 +118,7 @@ export const backlog = internalQuery({
   args: { ids: v.optional(v.array(v.string())) },
   handler: async (ctx, { ids }) => {
     const found = await batchOf(ctx, ids ?? null)
-    return found && { userId: found.userId, remaining: found.all.length, batches: found.batches }
+    return found && { userId: found.userId, remaining: found.remaining, batches: found.batches }
   },
 })
 

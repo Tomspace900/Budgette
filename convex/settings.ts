@@ -18,7 +18,9 @@ import {
 import type { Doc, Id } from './_generated/dataModel'
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server'
 import { clearAnnotationChoices } from './annotations'
+import { reconcileAll, recomputeBudgetMonthsAndSummaries } from './flows'
 import { requireOwner } from './lib'
+import { recomputeAllSummaries } from './summaries'
 import {
   accountType,
   bank,
@@ -333,6 +335,7 @@ export const setOwnerNames = mutation({
     const userId = await requireOwner(ctx)
     const prefs = await ensureSeeded(ctx, userId)
     await ctx.db.patch(prefs._id, { ownerNames })
+    await reconcileAll(ctx, userId)
     return null
   },
 })
@@ -344,6 +347,7 @@ export const setReferenceIncome = mutation({
     const userId = await requireOwner(ctx)
     const prefs = await ensureSeeded(ctx, userId)
     await ctx.db.patch(prefs._id, { referenceIncome })
+    await recomputeBudgetMonthsAndSummaries(ctx, userId)
     return null
   },
 })
@@ -412,6 +416,8 @@ export const updateAccount = mutation({
       ...(patch.number !== undefined ? { number: patch.number ?? undefined } : {}),
       ...(patch.goal !== undefined ? { goal: patch.goal ?? undefined } : {}),
     })
+    if (patch.type !== undefined || patch.number !== undefined) await reconcileAll(ctx, userId)
+    else if (patch.goal !== undefined) await recomputeAllSummaries(ctx, userId)
     return null
   },
 })
@@ -429,6 +435,7 @@ export const removeAccount = mutation({
       .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', id))
       .collect()
     for (const rule of accountRules) await ctx.db.delete(rule._id)
+    await reconcileAll(ctx, userId)
     return null
   },
 })
@@ -483,6 +490,7 @@ export const updateCategory = mutation({
       ...(patch.color !== undefined ? { color: patch.color ?? undefined } : {}),
       ...(patch.nature !== undefined && !isRequiredCategory(id) ? { nature: patch.nature } : {}),
     })
+    if (patch.nature !== undefined && !isRequiredCategory(id)) await recomputeBudgetMonthsAndSummaries(ctx, userId)
     return null
   },
 })
@@ -521,6 +529,7 @@ export const removeCategory = mutation({
     }
 
     await clearAnnotationChoices(ctx, userId, 'category', id)
+    await recomputeBudgetMonthsAndSummaries(ctx, userId)
     return null
   },
 })
@@ -579,6 +588,7 @@ export const updateBudgetLine = mutation({
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.period !== undefined ? { period: patch.period } : {}),
     })
+    if (patch.period !== undefined) await recomputeAllSummaries(ctx, userId)
     return null
   },
 })
@@ -604,6 +614,7 @@ export const setPlannedPeriod = mutation({
       if (b.planned[id] === undefined) continue
       await ctx.db.patch(b._id, { planned: { ...b.planned, [id]: convert(b.planned[id]) } })
     }
+    await recomputeAllSummaries(ctx, userId)
     return null
   },
 })
@@ -623,6 +634,7 @@ export const addRule = mutation({
     if (existing.some((r) => r.ruleId === id)) return null
     const minOrder = existing.reduce((min, r) => Math.min(min, r.order), 0)
     await ctx.db.insert('rules', { userId, ruleId: id, order: minOrder - 1, ...fields })
+    await recomputeBudgetMonthsAndSummaries(ctx, userId)
     return null
   },
 })
@@ -639,6 +651,7 @@ export const updateRule = mutation({
       .unique()
     if (!doc) return null
     await ctx.db.replace(doc._id, { userId, ruleId: id, order: doc.order, ...rule })
+    await recomputeBudgetMonthsAndSummaries(ctx, userId)
     return null
   },
 })
@@ -653,7 +666,10 @@ export const removeRule = mutation({
       .query('rules')
       .withIndex('by_user_key', (q) => q.eq('userId', userId).eq('ruleId', id))
       .unique()
-    if (doc) await ctx.db.delete(doc._id)
+    if (doc) {
+      await ctx.db.delete(doc._id)
+      await recomputeBudgetMonthsAndSummaries(ctx, userId)
+    }
     return null
   },
 })
@@ -690,6 +706,7 @@ export const ensureAccountRules = mutation({
         await ctx.db.patch(doc._id, { autoRuleCreated: true })
       }
     }
+    if (added.length > 0) await recomputeBudgetMonthsAndSummaries(ctx, userId)
     return null
   },
 })
@@ -708,6 +725,7 @@ export const setTargets = mutation({
       .unique()
     if (existing) await ctx.db.replace(existing._id, { userId, from, ...targets })
     else await ctx.db.insert('budgets', { userId, from, ...targets })
+    await recomputeAllSummaries(ctx, userId, from)
     return null
   },
 })
@@ -737,6 +755,7 @@ export const addBudget = mutation({
     const created = next.find((h) => h.from === from)
     if (created && !docs.some((d) => d.from === from)) {
       await ctx.db.insert('budgets', { userId, from, ...created.targets })
+      await recomputeAllSummaries(ctx, userId, from)
     }
     return null
   },
@@ -754,6 +773,7 @@ export const moveBudget = mutation({
     ])
     if (!source || dest) return null
     await ctx.db.patch(source._id, { from: to })
+    await recomputeAllSummaries(ctx, userId, from < to ? from : to)
     return null
   },
 })
@@ -770,6 +790,7 @@ export const removeBudget = mutation({
       .unique()
     if (doc) await ctx.db.delete(doc._id)
     await pruneUnusedLines(ctx, userId)
+    await recomputeAllSummaries(ctx, userId, from)
     return null
   },
 })
@@ -797,6 +818,7 @@ export const removeLine = mutation({
       await ctx.db.replace(doc._id, { userId, from, ...next })
     }
     await pruneUnusedLines(ctx, userId)
+    await recomputeAllSummaries(ctx, userId, from)
     return null
   },
 })
@@ -877,6 +899,7 @@ export const restore = mutation({
       await ctx.db.insert('rules', { userId, ruleId: id, order, ...fields })
     }
 
+    await reconcileAll(ctx, userId, { updateSuperseded: true, updateBudgetMonths: true })
     return null
   },
 })

@@ -7,7 +7,8 @@ import { CategoryPicker } from '@/components/CategoryPicker'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { PostePicker } from '@/components/PostePicker'
-import { classificationCandidates, type Suggestion } from '@/domain/ai/classify'
+import { useUnclassified } from '@/data/ledger'
+import { type Suggestion } from '@/domain/ai/classify'
 import { formatMonth } from '@/domain/budgetMonth'
 import { DESCRIPTION_MAX, LABEL_MAX, shownLabel } from '@/domain/labels'
 import {
@@ -84,7 +85,7 @@ export function Classifier({
   /** Analyse lancée d'office (après un import), sur ces mois ; l'identifiant évite de la rejouer. */
   autoRun?: { id: number; months: string[] } | null
 }) {
-  const transactions = useLedger((s) => s.transactions)
+  const { transactions: pending } = useUnclassified()
   const settings = useSettings()
   const ai = useAi()
   const classify = useAction(api.ai.classify)
@@ -93,7 +94,6 @@ export function Classifier({
   const [error, setError] = useState<string | null>(null)
 
   // Mois où il reste à classer, du plus récent au plus ancien, avec leur nombre d'opérations.
-  const pending = useMemo(() => classificationCandidates(transactions, undefined, settings), [transactions, settings])
   const months = useMemo(() => {
     const counts = new Map<string, number>()
     for (const t of pending) counts.set(t.budgetMonth, (counts.get(t.budgetMonth) ?? 0) + 1)
@@ -103,7 +103,7 @@ export function Classifier({
   // Un mois entièrement classé laisse la place au plus récent de ceux qui restent.
   const month = months.some(([m]) => m === chosen) ? chosen! : months[0]?.[0]
 
-  const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions])
+  const byId = useMemo(() => new Map(pending.map((t) => [t.id, t])), [pending])
   const suggestions = ai.suggestions.filter((s) => byId.has(s.transactionId))
 
   const currentOf = (s: Suggestion) => resolveCategory(byId.get(s.transactionId)!, settings)

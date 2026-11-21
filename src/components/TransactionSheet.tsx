@@ -27,6 +27,7 @@ import {
 } from '@/domain/settings'
 import { DESCRIPTION_MAX, LABEL_MAX, shownLabel } from '@/domain/labels'
 import type { Transaction } from '@/domain/types'
+import { useTransactionDetail } from '@/data/ledger'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
 import { restoreSettings, snapshotSettings, useSettings } from '@/store/settings'
@@ -45,7 +46,7 @@ const AUTO = '__auto'
  */
 export function TransactionSheet({ onSearch }: { onSearch: (query: string) => void }) {
   const { id, open } = useTransactionSheet()
-  const t = useLedger((s) => s.transactions.find((x) => x.id === id))
+  const { transaction: t } = useTransactionDetail(id)
   return (
     <Panel
       open={open && !!t}

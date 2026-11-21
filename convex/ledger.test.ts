@@ -2,6 +2,9 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test'
 import { describe, expect, it } from 'vitest'
+import { txRef } from '../src/domain/ai/refs'
+import { computeMonth } from '../src/domain/budget'
+import { DEFAULT_SETTINGS, EMPTY_TARGETS, type Settings, withAccountRules } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { api } from './_generated/api'
 import schema from './schema'
@@ -52,7 +55,7 @@ describe('relevés', () => {
     const { owner } = await setup()
     expect(await owner.mutation(api.ledger.importFile, file([tx('a'), tx('b')]))).toEqual({ added: 2, duplicates: 0 })
     expect(await owner.mutation(api.ledger.importFile, file([tx('b'), tx('c')]))).toEqual({ added: 1, duplicates: 1 })
-    const all = await owner.query(api.ledger.transactions, {})
+    const { transactions: all } = await owner.query(api.ledger.exportAll, {})
     expect(all.map((t) => t.id).sort()).toEqual(['a', 'b', 'c'])
     const meta = await owner.query(api.ledger.meta, {})
     expect(meta.imports).toHaveLength(2)
@@ -63,33 +66,31 @@ describe('relevés', () => {
     const { owner } = await setup()
     await owner.mutation(api.ledger.importFile, file([tx('a', { label: 'Ancien' })]))
     await owner.mutation(api.ledger.importFile, file([tx('a', { label: 'Nouveau' })]))
-    expect((await owner.query(api.ledger.transactions, {}))[0].label).toBe('Nouveau')
+    expect((await owner.query(api.ledger.exportAll, {})).transactions[0].label).toBe('Nouveau')
   })
 
-  it('requalifie les flux entre comptes à chaque import', async () => {
+  it('requalifie les flux entre comptes à chaque import (fenêtre ±3j)', async () => {
     const { owner } = await setup()
     const out = tx('b:1', { kind: 'transfer', amount: -30000, label: 'DUPONT Camille', rawLabel: 'VIR SEPA DUPONT Camille', accountNumber: '00012345678', bookedOn: '2026-09-02', date: '2026-09-02' })
     await owner.mutation(api.ledger.importFile, file([out]))
-    expect((await owner.query(api.ledger.transactions, {}))[0].flow).toBe('external')
+    expect((await owner.query(api.ledger.exportAll, {})).transactions[0].flow).toBe('external')
 
-    const inbound = tx('tr:1', { account: 'tr', kind: 'transfer', amount: 30000, bankType: 'TRANSFER_INBOUND', counterpartyName: 'M DUPONT CAMILLE', counterpartyIban: 'FR7612345000010001234567801', bookedOn: '2026-09-02', date: '2026-09-02' })
+    const inbound = tx('tr:1', { account: 'tr', kind: 'transfer', amount: 30000, bankType: 'TRANSFER_INBOUND', counterpartyName: 'M DUPONT CAMILLE', counterpartyIban: 'FR7612345000010001234567801', bookedOn: '2026-09-05', date: '2026-09-05' })
     await owner.mutation(api.ledger.importFile, { ...file([inbound], 'tr.csv'), bank: 'traderepublic', accounts: ['tr'], closingBalances: [] })
-    const byId = new Map((await owner.query(api.ledger.transactions, {})).map((t) => [t.id, t]))
+    const byId = new Map((await owner.query(api.ledger.exportAll, {})).transactions.map((t) => [t.id, t]))
     expect(byId.get('b:1')).toMatchObject({ flow: 'internal', pairedWith: 'tr:1' })
     expect(byId.get('tr:1')).toMatchObject({ flow: 'internal', pairedWith: 'b:1' })
   })
 
-  it('une opération enregistrée avec un flux périmé est requalifiée à la lecture', async () => {
-    const { t, owner } = await setup()
-    // Comme une opération rapprochée par une règle qui n'existe plus : rien à réimporter.
-    await owner.mutation(api.ledger.importFile, file([tx('a')]))
-    await t.run(async (ctx) => {
-      const doc = (await ctx.db.query('transactions').collect())[0]
-      await ctx.db.patch(doc._id, { flow: 'internal', pairedWith: 'disparu' })
-    })
-    const [a] = await owner.query(api.ledger.transactions, {})
-    expect(a.flow).toBe('external')
-    expect(a.pairedWith).toBeUndefined()
+  it('ne rapproche pas deux virements séparés de plus de 3 jours', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.settings.setOwnerNames, { ownerNames: ['Camille Dupont'] })
+    const out = tx('b:far', { kind: 'transfer', amount: -20000, label: 'DUPONT Camille', bookedOn: '2026-09-01', date: '2026-09-01' })
+    const inbound = tx('ce:far', { account: 'ce', kind: 'transfer', amount: 20000, label: 'VIREMENT', bookedOn: '2026-09-06', date: '2026-09-06' })
+    await owner.mutation(api.ledger.importFile, file([out, inbound]))
+    const byId = new Map((await owner.query(api.ledger.exportAll, {})).transactions.map((t) => [t.id, t]))
+    expect(byId.get('b:far')?.pairedWith).toBeUndefined()
+    expect(byId.get('ce:far')?.flow).toBe('external')
   })
 
   it('mes noms enregistrés requalifient les virements déjà importés', async () => {
@@ -97,15 +98,15 @@ describe('relevés', () => {
     const out = tx('b:2', { kind: 'transfer', amount: -15000, label: 'DUPONT Camille', bookedOn: '2026-09-10', date: '2026-09-10' })
     const inbound = tx('ce:2', { account: 'ce', kind: 'transfer', amount: 15000, label: 'M DUPONT CAMILLE', bookedOn: '2026-09-11', date: '2026-09-11' })
     await owner.mutation(api.ledger.importFile, file([out, inbound]))
-    expect((await owner.query(api.ledger.transactions, {})).map((t) => t.flow)).toEqual(['external', 'external'])
+    expect((await owner.query(api.ledger.exportAll, {})).transactions.map((t) => t.flow)).toEqual(['external', 'external'])
 
     await owner.mutation(api.settings.setOwnerNames, { ownerNames: ['Camille Dupont'] })
-    const byId = new Map((await owner.query(api.ledger.transactions, {})).map((t) => [t.id, t]))
+    const byId = new Map((await owner.query(api.ledger.exportAll, {})).transactions.map((t) => [t.id, t]))
     expect(byId.get('b:2')).toMatchObject({ flow: 'internal', pairedWith: 'ce:2' })
     expect(byId.get('ce:2')).toMatchObject({ flow: 'internal', pairedWith: 'b:2' })
 
     await owner.mutation(api.settings.setOwnerNames, { ownerNames: [] })
-    expect((await owner.query(api.ledger.transactions, {})).map((t) => t.flow)).toEqual(['external', 'external'])
+    expect((await owner.query(api.ledger.exportAll, {})).transactions.map((t) => t.flow)).toEqual(['external', 'external'])
   })
 
   it('un solde plus ancien ne remplace pas un solde plus récent', async () => {
@@ -219,7 +220,7 @@ describe('sauvegarde', () => {
       ],
       naming: [{ txId: 'b', label: 'Le Bistrot', description: 'restaurant' }],
     })
-    expect((await owner.query(api.ledger.transactions, {})).map((t) => t.id).sort()).toEqual(['a', 'b'])
+    expect((await owner.query(api.ledger.exportAll, {})).transactions.map((t) => t.id).sort()).toEqual(['a', 'b'])
     expect((await owner.query(api.ledger.meta, {})).imports).toEqual([])
     const annotations = await owner.query(api.annotations.list, {})
     expect(annotations.sort((x, y) => x.txId.localeCompare(y.txId))).toEqual([
@@ -246,14 +247,141 @@ describe('sauvegarde, libellés accentués', () => {
   })
 })
 
+describe('résumés mensuels et requêtes ciblées', () => {
+  it('monthSummaries correspond exactement à computeMonth (lissées, annuelles, exceptionnelles, saveback)', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.settings.addAccount, { id: 'bourso', bank: 'boursobank', type: 'current', name: 'Bourso' })
+    await owner.mutation(api.settings.addBudgetLine, { id: 'assurance', kind: 'planned', name: 'Assurance', period: 'yearly' })
+    await owner.mutation(api.settings.setTargets, {
+      from: '2026-01',
+      targets: {
+        ...EMPTY_TARGETS,
+        incomes: { salary: 250_000 },
+        envelopes: { essential: 30_000, pleasure: 20_000 },
+        goals: { livret: 25_000 },
+        planned: { assurance: 24_000 },
+        parts: DEFAULT_SETTINGS.targetHistory[0].targets.parts,
+        defaultEnvelope: 'pleasure',
+      },
+    })
+
+    const txs: Transaction[] = [
+      tx('sal-1', { date: '2026-01-28', bookedOn: '2026-01-28', budgetMonth: '2026-02', amount: 250_000, kind: 'transfer', label: 'ACME' }),
+      tx('assur', { date: '2026-01-10', bookedOn: '2026-01-10', budgetMonth: '2026-01', amount: -24_000, label: 'MAIF' }),
+      tx('ordi', { date: '2026-01-15', bookedOn: '2026-01-15', budgetMonth: '2026-01', amount: -120_000, label: 'APPLE' }),
+      tx('exc-1', { date: '2026-02-05', bookedOn: '2026-02-05', budgetMonth: '2026-02', amount: -50_000, label: 'CAUTION' }),
+      tx('food-2', { date: '2026-02-12', bookedOn: '2026-02-12', budgetMonth: '2026-02', amount: -4_500, label: 'CARREFOUR' }),
+      tx('sb-2', { date: '2026-02-20', bookedOn: '2026-02-20', budgetMonth: '2026-02', amount: 1_500, bankType: 'SAVEBACK', label: 'Saveback' }),
+    ]
+    await owner.mutation(api.ledger.importFile, file(txs))
+    await owner.mutation(api.annotations.assign, { txId: 'sal-1', categoryId: 'salary' })
+    await owner.mutation(api.annotations.linkPlanned, { txId: 'sal-1', plannedId: 'salary' })
+    await owner.mutation(api.annotations.assign, { txId: 'assur', categoryId: 'housing' })
+    await owner.mutation(api.annotations.linkPlanned, { txId: 'assur', plannedId: 'assurance' })
+    await owner.mutation(api.annotations.assign, { txId: 'ordi', categoryId: 'shopping' })
+    await owner.mutation(api.annotations.setSmoothing, { txId: 'ordi', months: 12 })
+    await owner.mutation(api.annotations.assign, { txId: 'exc-1', categoryId: 'housing' })
+    await owner.mutation(api.annotations.setExceptional, { txId: 'exc-1', exceptional: true })
+    await owner.mutation(api.annotations.assign, { txId: 'food-2', categoryId: 'groceries' })
+
+    const [meta, exported, stored] = await Promise.all([
+      owner.query(api.ledger.meta, {}),
+      owner.query(api.ledger.exportAll, {}),
+      owner.query(api.settings.get, {}),
+    ])
+    const settings: Settings = {
+      ...(stored ?? DEFAULT_SETTINGS),
+      ...withAccountRules(stored ?? DEFAULT_SETTINGS),
+      assignments: Object.fromEntries(exported.annotations.flatMap((a) => (a.assignment ? [[a.txId, a.assignment]] : []))),
+      plannedLinks: Object.fromEntries(exported.annotations.flatMap((a) => (a.planned !== undefined ? [[a.txId, a.planned]] : []))),
+      smoothing: Object.fromEntries(exported.annotations.flatMap((a) => (a.smoothMonths !== undefined ? [[a.txId, a.smoothMonths]] : []))),
+    }
+    const excSet = new Set(exported.annotations.filter((a) => a.exceptional).map((a) => a.txId))
+
+    expect(meta.monthSummaries.map((s) => s.month)).toEqual(['2026-01', '2026-02'])
+    for (const summary of meta.monthSummaries) {
+      const expected = computeMonth(exported.transactions, summary.month, settings, excSet)
+      const expLines = expected.lines.filter((l) => l.group === 'expense')
+      expect(summary.cushionLeft).toBe(expected.cushion.left)
+      expect(summary.spent).toBe(expLines.reduce((s, l) => s + l.actual, 0))
+      expect(summary.budget).toBe(expLines.reduce((s, l) => s + l.target, 0))
+      expect(summary.expectedIncome).toBe(expected.realSavings.expectedIncome)
+      expect(summary.otherIncomeTotal).toBe(expected.realSavings.otherIncome.total)
+      expect(summary.realSavingsNet).toBe(expected.realSavings.net)
+      expect(summary.exceptionalTotal).toBe(expected.exceptional.total)
+      expect(summary.saveback).toBe(expected.saveback)
+    }
+
+    // monthView de février inclut la lissée et l'annuelle de janvier + l'exceptionnelle YTD.
+    const feb = await owner.query(api.ledger.monthView, { month: '2026-02' })
+    const febIds = new Set(feb.transactions.map((t) => t.id))
+    expect(febIds.has('food-2')).toBe(true)
+    expect(febIds.has('ordi')).toBe(true)
+    expect(febIds.has('assur')).toBe(true)
+    expect(feb.ytdExceptional.map((t) => t.id)).toEqual(['exc-1'])
+  })
+
+  it('search et quickSearch préservent le DSL (accents, libellé choisi, montants, cat:, compte:, mois)', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.settings.addAccount, { id: 'bourso', bank: 'boursobank', type: 'current', name: 'Bourso' })
+    await owner.mutation(api.ledger.importFile, file([
+      tx('cafe', { date: '2026-03-10', bookedOn: '2026-03-10', budgetMonth: '2026-03', amount: -5500, label: 'CAFÉ DE FLORE', rawLabel: 'CARTE CAFE DE FLORE' }),
+      tx('loyer', { date: '2026-02-05', bookedOn: '2026-02-05', budgetMonth: '2026-02', amount: -80000, label: 'MARTIN IMMOBILIER', rawLabel: 'PRLV MARTIN' }),
+    ]))
+    await owner.mutation(api.annotations.assign, { txId: 'cafe', categoryId: 'outings' })
+    await owner.mutation(api.annotations.name, { txId: 'cafe', label: 'Brasserie Saint-Germain', description: 'déjeuner équipe' })
+
+    expect((await owner.query(api.ledger.search, { query: 'brasserie' })).transactions.map((t) => t.id)).toEqual(['cafe'])
+    expect((await owner.query(api.ledger.search, { query: 'dejeuner' })).transactions.map((t) => t.id)).toEqual(['cafe'])
+    expect((await owner.query(api.ledger.search, { query: '>100' })).transactions.map((t) => t.id)).toEqual(['loyer'])
+    expect((await owner.query(api.ledger.search, { query: '40-60' })).transactions.map((t) => t.id)).toEqual(['cafe'])
+    expect((await owner.query(api.ledger.search, { query: 'cat:sorties' })).transactions.map((t) => t.id)).toEqual(['cafe'])
+    expect((await owner.query(api.ledger.search, { query: 'mars 2026' })).transactions.map((t) => t.id)).toEqual(['cafe'])
+    const quick = await owner.query(api.ledger.quickSearch, { query: 'flore' })
+    expect(quick.total).toBe(1)
+    expect(quick.items[0].customLabel).toBe('Brasserie Saint-Germain')
+  })
+
+  it('savingsTransactions, byId, byRefs, unclassified et accountStats répondent de manière ciblée', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.settings.addAccount, { id: 'bourso', bank: 'boursobank', type: 'current', name: 'Bourso' })
+    await owner.mutation(api.settings.addAccount, { id: 'livret', bank: 'boursobank', type: 'savings', name: 'Livret A' })
+    await owner.mutation(api.ledger.importFile, file([
+      tx('cur-1', { account: 'bourso', date: '2026-03-01', bookedOn: '2026-03-01', budgetMonth: '2026-03', amount: -2000 }),
+      tx('sav-1', { account: 'livret', date: '2026-03-15', bookedOn: '2026-03-15', budgetMonth: '2026-03', amount: 50000, kind: 'transfer' }),
+    ]))
+
+    const savings = await owner.query(api.ledger.savingsTransactions, {})
+    expect(savings.map((t) => t.id)).toEqual(['sav-1'])
+
+    const detail = await owner.query(api.ledger.byId, { txId: 'cur-1' })
+    expect(detail?.transaction.id).toBe('cur-1')
+
+    const byRefs = await owner.query(api.ledger.byRefs, { refs: [txRef('cur-1')] })
+    expect(byRefs.transactions.map((t) => t.id)).toEqual(['cur-1'])
+
+    const unc = await owner.query(api.ledger.unclassified, {})
+    expect(unc.transactions.map((t) => t.id)).toContain('cur-1')
+
+    const meta = await owner.query(api.ledger.meta, {})
+    expect(meta.accountStats).toEqual(
+      expect.arrayContaining([
+        { account: 'bourso', minDate: '2026-03-01', maxDate: '2026-03-01' },
+        { account: 'livret', minDate: '2026-03-15', maxDate: '2026-03-15' },
+      ]),
+    )
+  })
+})
+
 describe('accès', () => {
   it('refuse un visiteur anonyme et tout compte autre que le propriétaire', async () => {
     const { t, owner, other } = await setup()
     await owner.mutation(api.ledger.importFile, file([tx('a')]))
-    await expect(t.query(api.ledger.transactions, {})).rejects.toThrow('Accès refusé')
-    await expect(other.query(api.ledger.transactions, {})).rejects.toThrow('Accès refusé')
+    await expect(t.query(api.ledger.exportAll, {})).rejects.toThrow('Accès refusé')
+    await expect(other.query(api.ledger.exportAll, {})).rejects.toThrow('Accès refusé')
+    await expect(other.query(api.ledger.monthView, { month: '2026-09' })).rejects.toThrow('Accès refusé')
     await expect(other.mutation(api.annotations.clearChoices, { field: 'category', id: 'x' })).rejects.toThrow('Accès refusé')
     await expect(other.mutation(api.annotations.assign, { txId: 'a', categoryId: 'x' })).rejects.toThrow('Accès refusé')
-    expect(await owner.query(api.ledger.transactions, {})).toHaveLength(1)
+    expect((await owner.query(api.ledger.exportAll, {})).transactions).toHaveLength(1)
   })
 })

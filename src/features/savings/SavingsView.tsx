@@ -2,6 +2,7 @@ import { TriangleAlert } from 'lucide-react'
 import { useMemo } from 'react'
 import { Amount } from '@/components/Amount'
 import { MoneyInput } from '@/components/MoneyInput'
+import { useSavingsData } from '@/data/ledger'
 import { formatMonth } from '@/domain/budgetMonth'
 import { todayIso } from '@/domain/pace'
 import { goalOf, goalsOf, goalTarget, targetsFor } from '@/domain/settings'
@@ -16,8 +17,9 @@ import { useProjection } from './useProjection'
 const HORIZONS = [5, 10, 20]
 
 export function SavingsView({ month }: { month: string }) {
-  const transactions = useLedger((s) => s.transactions)
+  const { transactions } = useSavingsData()
   const closingBalances = useLedger((s) => s.closingBalances)
+  const monthSummaries = useLedger((s) => s.monthSummaries)
   const settings = useSettings()
   // La projection regarde devant : elle suit le budget en vigueur aujourd'hui, pas celui du
   // dernier mois importé.
@@ -31,11 +33,8 @@ export function SavingsView({ month }: { month: string }) {
   const { invested, projection } = useProjection()
   const monthly = investmentGoals.reduce((s, g) => s + goalTarget(g.id, targets), 0)
   const saveback = useMemo(
-    () =>
-      transactions
-        .filter((t) => t.bankType?.includes('SAVEBACK'))
-        .reduce((s, t) => s + t.amount, 0),
-    [transactions],
+    () => monthSummaries.reduce((s, m) => s + m.saveback, 0),
+    [monthSummaries],
   )
 
   // Solde connu des livrets, par objectif : la somme des derniers soldes de leurs comptes.

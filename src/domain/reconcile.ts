@@ -30,9 +30,10 @@ export function reconcile(
   accounts: Account[] = [],
 ): Transaction[] {
   const account = (t: Transaction) => accountOf(t.account, accounts)
-  const ownNumbers = new Set(
-    transactions.flatMap((t) => (t.accountNumber ? [t.accountNumber] : [])),
-  )
+  const ownNumbers = new Set([
+    ...accounts.flatMap((a) => (a.number ? [a.number] : [])),
+    ...transactions.flatMap((t) => (t.accountNumber ? [t.accountNumber] : [])),
+  ])
   const fromOwnAccount = (t: Transaction) =>
     t.counterpartyIban !== undefined &&
     [...ownNumbers].some((n) => t.counterpartyIban!.includes(n))

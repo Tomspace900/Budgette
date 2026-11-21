@@ -23,7 +23,7 @@ import { internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { type ActionCtx, action, internalAction, internalMutation, internalQuery, type MutationCtx, mutation, type QueryCtx, query } from './_generated/server'
 import { BankApiError, bankApi, bankApiConfigured } from './bankApi'
-import { toDomain, upsertTransactions } from './flows'
+import { reconcileAll, toDomain, upsertTransactions } from './flows'
 import { setBalances } from './ledger'
 import { allowedOrigins, firstUserId, ownerId, relyingParty, requireOwner } from './lib'
 import { scheduleNaming } from './naming'
@@ -478,6 +478,7 @@ async function switchAccount(ctx: MutationCtx, userId: Id<'users'>, account: str
   const doc = await loadAccountDoc(ctx, userId, account)
   if (!doc) throw new ConvexError('Compte introuvable.')
   await ctx.db.patch(doc._id, { syncFrom: from })
+  await reconcileAll(ctx, userId, { updateSuperseded: true, updateBudgetMonths: true })
   return from
 }
 
