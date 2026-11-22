@@ -632,20 +632,38 @@ export const setPlannedPeriod = mutation({
 
 // --- Règles (rules) ---
 
+/** Insère une règle en tête pour `userId` et recalcule les mois budgétaires et résumés. */
+export async function insertRuleForUser(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  id: string,
+  fields: {
+    categoryId: string
+    plannedId?: string
+    contains?: string
+    amount?: number
+    mcc?: string[]
+    merchant?: string
+    account?: string
+  },
+): Promise<boolean> {
+  await ensureSeeded(ctx, userId)
+  const existing = await ctx.db
+    .query('rules')
+    .withIndex('by_user', (q) => q.eq('userId', userId))
+    .collect()
+  if (existing.some((r) => r.ruleId === id)) return false
+  const minOrder = existing.reduce((min, r) => Math.min(min, r.order), 0)
+  await ctx.db.insert('rules', { userId, ruleId: id, order: minOrder - 1, ...fields })
+  await recomputeBudgetMonthsAndSummaries(ctx, userId)
+  return true
+}
+
 export const addRule = mutation({
   args: { id: v.string(), ...ruleConditionFields },
   returns: v.null(),
   handler: async (ctx, { id, ...fields }) => {
-    const userId = await requireOwner(ctx)
-    await ensureSeeded(ctx, userId)
-    const existing = await ctx.db
-      .query('rules')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .collect()
-    if (existing.some((r) => r.ruleId === id)) return null
-    const minOrder = existing.reduce((min, r) => Math.min(min, r.order), 0)
-    await ctx.db.insert('rules', { userId, ruleId: id, order: minOrder - 1, ...fields })
-    await recomputeBudgetMonthsAndSummaries(ctx, userId)
+    await insertRuleForUser(ctx, await requireOwner(ctx), id, fields)
     return null
   },
 })

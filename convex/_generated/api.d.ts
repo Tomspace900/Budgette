@@ -25,6 +25,8 @@ import type * as llm_gemini from "../llm/gemini.js";
 import type * as llm_index from "../llm/index.js";
 import type * as llm_openaiCompat from "../llm/openaiCompat.js";
 import type * as llm_types from "../llm/types.js";
+import type * as mcp from "../mcp.js";
+import type * as mcpTokens from "../mcpTokens.js";
 import type * as naming from "../naming.js";
 import type * as passkeys from "../passkeys.js";
 import type * as settings from "../settings.js";
@@ -55,6 +57,8 @@ declare const fullApi: ApiFromModules<{
   "llm/index": typeof llm_index;
   "llm/openaiCompat": typeof llm_openaiCompat;
   "llm/types": typeof llm_types;
+  mcp: typeof mcp;
+  mcpTokens: typeof mcpTokens;
   naming: typeof naming;
   passkeys: typeof passkeys;
   settings: typeof settings;
