@@ -17,9 +17,11 @@ const t: Transaction = {
 }
 
 describe('libellés choisis', () => {
-  it('affiche le libellé choisi, sinon celui du relevé', () => {
-    expect(shownLabel(t)).toBe('PAYPAL *STEAMGAMES')
-    expect(shownLabel({ ...t, customLabel: 'Steam' })).toBe('Steam')
+  it('affiche le libellé choisi, sinon l’enseigne reconnue, sinon celui du relevé', () => {
+    const unknown = { ...t, label: 'CHEZ BARNABE', rawLabel: 'CARTE 09/09/26 CHEZ BARNABE' }
+    expect(shownLabel(unknown)).toBe('CHEZ BARNABE')
+    expect(shownLabel(t)).toBe('Steam')
+    expect(shownLabel({ ...t, customLabel: 'Jeux Steam' })).toBe('Jeux Steam')
   })
 
   it('pose libellés et descriptions sur les opérations annotées seulement', () => {

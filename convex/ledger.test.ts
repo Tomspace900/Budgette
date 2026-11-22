@@ -6,7 +6,7 @@ import { txRef } from '../src/domain/ai/refs'
 import { computeMonth } from '../src/domain/budget'
 import { DEFAULT_SETTINGS, EMPTY_TARGETS, type Settings, withAccountRules } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
-import { api } from './_generated/api'
+import { api, internal } from './_generated/api'
 import schema from './schema'
 
 const modules = import.meta.glob('./**/*.ts')
@@ -370,6 +370,42 @@ describe('résumés mensuels et requêtes ciblées', () => {
         { account: 'livret', minDate: '2026-03-15', maxDate: '2026-03-15' },
       ]),
     )
+  })
+
+  it('refreshDerived recalcule searchText (avec le nom canonique) et monthSummaries de façon idempotente', async () => {
+    const { t, owner } = await setup()
+    await owner.mutation(
+      api.ledger.importFile,
+      file([
+        tx('amzn', { label: 'AMZN Mktp FR', rawLabel: 'CARTE 10/09/26 AMZN Mktp FR', amount: -2500 }),
+        tx('crf', { label: 'CARREFOUR MARKET PARIS', rawLabel: 'CARTE 10/09/26 CARREFOUR MARKET PARIS', amount: -4000 }),
+      ]),
+    )
+    // Recherche par nom canonique dès l'import.
+    expect((await owner.query(api.ledger.search, { query: 'amazon' })).transactions.map((x) => x.id)).toEqual(['amzn'])
+
+    // Simule un ancien searchText sans nom canonique (avant enrichissement du catalogue).
+    await t.run(async (ctx) => {
+      const docs = await ctx.db.query('transactions').collect()
+      for (const doc of docs) {
+        if (doc.txId === 'amzn') await ctx.db.patch(doc._id, { searchText: 'amzn mktp fr' })
+      }
+    })
+    expect((await owner.query(api.ledger.search, { query: 'amazon' })).transactions).toEqual([])
+
+    const first = await t.mutation(internal.flows.refreshDerived, {})
+    expect(first).toEqual({ users: 2, patched: 1 })
+    expect((await owner.query(api.ledger.search, { query: 'amazon' })).transactions.map((x) => x.id)).toEqual(['amzn'])
+
+    // Second appel : idempotent, zéro document retouché.
+    const second = await t.mutation(internal.flows.refreshDerived, {})
+    expect(second).toEqual({ users: 2, patched: 0 })
+
+    // Le résumé mensuel reflète le classement par le catalogue (Carrefour classé, Amazon à classer).
+    const meta = await owner.query(api.ledger.meta, {})
+    const sept = meta.monthSummaries.find((m) => m.month === '2026-09')
+    expect(sept?.unclassifiedCount).toBe(1)
+    expect(sept?.categorySpent.daily).toBe(4000)
   })
 })
 

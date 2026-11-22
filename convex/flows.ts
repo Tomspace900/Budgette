@@ -3,13 +3,14 @@ import type { Account } from '../src/domain/accounts'
 import { budgetMonthOf, shiftMonth } from '../src/domain/budgetMonth'
 import { isSynced } from '../src/domain/enableBanking'
 import { type Naming, withNaming } from '../src/domain/labels'
+import { matchMerchant } from '../src/domain/merchants'
 import { reconcile } from '../src/domain/reconcile'
 import { withSalaries } from '../src/domain/salary'
 import { normalize } from '../src/domain/search'
 import { DEFAULT_SETTINGS, isReferenceIncome, type Settings, withAccountRules } from '../src/domain/settings'
-import type { Transaction } from '../src/domain/types'
+import type { Transaction, TxKind } from '../src/domain/types'
 import type { Doc, Id } from './_generated/dataModel'
-import type { MutationCtx, QueryCtx } from './_generated/server'
+import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server'
 import { loadAccounts, loadOwnerNames, loadStoredSettings } from './settings'
 import { recomputeAllSummaries, recomputeMonthSummaries } from './summaries'
 
@@ -55,10 +56,10 @@ export function toDomain(doc: Doc<'transactions'>): Transaction {
 
 /** Texte normalisé (sans accents ni casse) pour l'index de recherche plein texte. */
 export function buildSearchText(
-  t: { label: string; rawLabel: string },
+  t: { label: string; rawLabel: string; kind?: TxKind },
   naming?: { label?: string; description?: string } | null,
 ): string {
-  return normalize([t.label, naming?.label, naming?.description, t.rawLabel].filter(Boolean).join(' '))
+  return normalize([t.label, naming?.label, matchMerchant(t)?.name, naming?.description, t.rawLabel].filter(Boolean).join(' '))
 }
 
 /**
@@ -396,3 +397,41 @@ export async function recomputeBudgetMonthsAndSummaries(ctx: MutationCtx, userId
 
   await recomputeAllSummaries(ctx, userId)
 }
+
+/**
+ * Recalcule `searchText` et `monthSummaries` sur tout l'historique (idempotent).
+ * Exécutable une fois en production après enrichissement du catalogue d'enseignes :
+ * `pnpm exec convex run --prod flows:refreshDerived`.
+ */
+export const refreshDerived = internalMutation({
+  args: { userId: v.optional(v.id('users')) },
+  returns: v.object({ users: v.number(), patched: v.number() }),
+  handler: async (ctx, args) => {
+    const userIds = args.userId
+      ? [args.userId]
+      : (await ctx.db.query('users').collect()).map((u) => u._id)
+    let patched = 0
+    for (const userId of userIds) {
+      const [docs, annotations] = await Promise.all([
+        ctx.db
+          .query('transactions')
+          .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+          .collect(),
+        ctx.db
+          .query('annotations')
+          .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+          .collect(),
+      ])
+      const annByTxId = new Map(annotations.map((a) => [a.txId, a]))
+      for (const doc of docs) {
+        const searchText = buildSearchText(doc, annByTxId.get(doc.txId))
+        if (doc.searchText !== searchText) {
+          await ctx.db.patch(doc._id, { searchText })
+          patched++
+        }
+      }
+      await recomputeAllSummaries(ctx, userId)
+    }
+    return { users: userIds.length, patched }
+  },
+})

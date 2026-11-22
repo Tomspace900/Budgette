@@ -15,6 +15,7 @@ import {
   type Settings,
 } from '../settings'
 import { DESCRIPTION_MAX, LABEL_MAX } from '../labels'
+import { matchMerchant } from '../merchants'
 import type { Transaction } from '../types'
 
 /**
@@ -183,7 +184,7 @@ export function labelHistory(transactions: Transaction[], candidates: Transactio
     const key = merchantKey(t.label)
     if (!wanted.has(key)) continue
     const { categoryId, source } = resolveCategory(t, settings)
-    if (source === 'default' || !categories.has(categoryId)) continue
+    if (source === 'default' || source === 'merchant' || !categories.has(categoryId)) continue
     const counts = (history[key] ??= {})
     counts[categoryId] = (counts[categoryId] ?? 0) + 1
   }
@@ -232,13 +233,15 @@ export function buildClassifyPrompt(candidates: Transaction[], settings: Setting
 
 /**
  * Libellé lisible et description lus dans une réponse de Gemini : un libellé identique à celui du
- * relevé n'en est pas un, et ceux déjà posés sur l'opération (à la main) ne sont pas remplacés.
+ * relevé ou au nom canonique de l'enseigne reconnue n'en est pas un, et ceux déjà posés sur
+ * l'opération (à la main) ne sont pas remplacés.
  */
 export function readNaming(item: { nom?: string; description?: string }, t: Transaction): { label?: string; description?: string } {
   const label = String(item.nom ?? '').replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX)
   const description = String(item.description ?? '').replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_MAX)
+  const canonical = matchMerchant(t)?.name
   return {
-    ...(label && label !== t.label && !t.customLabel ? { label } : {}),
+    ...(label && label !== t.label && label !== canonical && !t.customLabel ? { label } : {}),
     ...(description && !t.description ? { description } : {}),
   }
 }

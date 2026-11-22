@@ -155,6 +155,21 @@ describe('nommage de fond', () => {
     expect(await scheduled()).toHaveLength(1)
   })
 
+  it('ignore les enseignes déjà reconnues par le catalogue intégré', async () => {
+    const { t, owner } = await setup()
+    await owner.mutation(
+      api.ledger.importFile,
+      file([tx('crf', { label: 'CARREFOUR MARKET PARIS', rawLabel: 'CARTE 10/09/26 CARREFOUR MARKET PARIS' })], 'crf.csv'),
+    )
+    const prompts = stubGemini([
+      { ref: 'o0', nom: 'Café Dupont', description: '' },
+      { ref: 'o1', nom: 'Kiosque Martin', description: 'marchand de journaux' },
+    ])
+    await t.action(internal.naming.autoName, {})
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).not.toContain('CARREFOUR')
+  })
+
   it('refuse un autre compte', async () => {
     const { other } = await setup()
     await expect(other.mutation(api.naming.request, {})).rejects.toThrow('Accès refusé')

@@ -1,7 +1,10 @@
+import { matchMerchant } from './merchants'
 import type { Transaction } from './types'
 
-/** Libellé affiché d'une opération : celui choisi, sinon celui du relevé. */
-export const shownLabel = (t: Pick<Transaction, 'label' | 'customLabel'>): string => t.customLabel || t.label
+/** Libellé affiché d'une opération : celui choisi, sinon l'enseigne reconnue, sinon celui du relevé. */
+export const shownLabel = (
+  t: Pick<Transaction, 'label' | 'customLabel'> & Partial<Pick<Transaction, 'rawLabel' | 'kind'>>,
+): string => t.customLabel || matchMerchant(t)?.name || t.label
 
 /** Longueurs maximales d'un libellé choisi et d'une description. */
 export const LABEL_MAX = 60
