@@ -1,5 +1,6 @@
 import { type Account, accountOf, accountType } from './accounts'
 import { shiftMonth } from './budgetMonth'
+import { matchMerchant } from './merchants'
 import type { AccountId, Transaction } from './types'
 
 /**
@@ -736,8 +737,9 @@ export interface Resolution {
   /** Poste prévu (dépense ou revenu prévu) auquel l'opération est rattachée, le cas échéant. */
   plannedId?: string
   /** D'où vient la catégorie ; `internal` : virement entre mes comptes (voir `reconcile`). */
-  source: 'manual' | 'internal' | 'rule' | 'default'
+  source: 'manual' | 'internal' | 'rule' | 'merchant' | 'default'
   ruleId?: string
+  merchantId?: string
 }
 
 /**
@@ -754,8 +756,9 @@ export function fallbackCategory(t: Transaction, settings: Pick<Settings, 'categ
 
 /**
  * Catégorie d'une opération : le choix manuel, sinon « Virement interne » pour un virement entre
- * mes comptes (hors livret), puis la règle la plus précise qui correspond (voir `rulesInOrder`), puis la
- * catégorie de repli. Le rattachement à une dépense prévue se résout à part.
+ * mes comptes (hors livret), puis la règle la plus précise qui correspond (voir `rulesInOrder`),
+ * puis l'enseigne reconnue du catalogue intégré, puis la catégorie de repli. Le rattachement à une
+ * dépense prévue se résout à part.
  */
 export function resolveCategory(t: Transaction, settings: Settings): Resolution {
   const usable = (id: string | undefined) => id !== undefined && settings.categories.some((c) => c.id === id)
@@ -770,6 +773,13 @@ export function resolveCategory(t: Transaction, settings: Settings): Resolution 
   }
   const rule = rulesInOrder(settings.rules).find((r) => usable(r.categoryId) && matchesRule(t, r))
   if (rule) return { categoryId: rule.categoryId, ...withPlanned, source: 'rule', ruleId: rule.id }
+  const merchant = matchMerchant(t)
+  if (merchant?.categoryId && usable(merchant.categoryId)) {
+    const nature = natureOf(merchant.categoryId, settings)
+    if (nature === 'expense' || (nature === 'income' && t.amount > 0)) {
+      return { categoryId: merchant.categoryId, ...withPlanned, source: 'merchant', merchantId: merchant.id }
+    }
+  }
   return { categoryId: fallbackCategory(t, settings), ...withPlanned, source: 'default' }
 }
 

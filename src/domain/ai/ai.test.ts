@@ -34,6 +34,7 @@ const all = [
   tx('cafe', { rawLabel: 'CARTE 03/09/26 SUMUP *CAFE DUPONT', label: 'Café Dupont', amount: -4689 }),
   tx('bouygues', { rawLabel: 'PRLV SEPA BOUYGUES TELECOM', label: 'Bouygues Telecom' }),
   tx('bar', { account: 'tr', label: 'LE COMPTOIR', rawLabel: 'LE COMPTOIR', mcc: '7399' }),
+  tx('epicerie', { account: 'tr', label: 'EPICERIE DU COIN', rawLabel: 'EPICERIE DU COIN', mcc: '5411' }),
   tx('carrefour', { account: 'tr', label: 'CARREFOUR', rawLabel: 'CARREFOUR', mcc: '5411' }),
   tx('salary', { rawLabel: 'VIR ACME', amount: 250000, kind: 'transfer' }),
   tx('internal', { flow: 'internal', kind: 'transfer' }),
@@ -42,10 +43,13 @@ const all = [
 describe('classification', () => {
   const candidates = classificationCandidates(all, '2026-09', TEST_SETTINGS)
 
-  it('ne retient que les opérations sans règle ni choix manuel', () => {
-    expect(candidates.map((t) => t.id)).toEqual(['cafe', 'bar', 'carrefour'])
+  it('ne retient que les opérations sans règle, sans enseigne reconnue ni choix manuel', () => {
+    expect(candidates.map((t) => t.id)).toEqual(['cafe', 'bar', 'epicerie'])
     const manual = { ...TEST_SETTINGS, assignments: { cafe: 'outings' } }
-    expect(classificationCandidates(all, '2026-09', manual).map((t) => t.id)).toEqual(['bar', 'carrefour'])
+    expect(classificationCandidates(all, '2026-09', manual).map((t) => t.id)).toEqual(['bar', 'epicerie'])
+    // Une enseigne multi-catégories (sans categoryId) reste candidate au classement.
+    const amazon = tx('amazon', { label: 'AMZN Mktp FR', rawLabel: 'AMZN Mktp FR' })
+    expect(classificationCandidates([amazon], '2026-09', TEST_SETTINGS).map((t) => t.id)).toEqual(['amazon'])
   })
 
   it('une dépense exceptionnelle garde sa catégorie dans le contexte du copilote', () => {
@@ -58,17 +62,18 @@ describe('classification', () => {
     expect(classificationOrder([all[0], all[2], again]).map((t) => t.id)).toEqual(['cafe2', 'cafe', 'bar'])
   })
 
-  it('retrouve comment les opérations au même libellé ont déjà été classées', () => {
+  it('retrouve comment les opérations au même libellé ont déjà été classées, hors catalogue', () => {
     const history = [
       ...all,
       tx('aout1', { budgetMonth: '2026-08', label: 'CAFÉ DUPONT' }),
       tx('aout2', { budgetMonth: '2026-08', label: 'Café Dupont' }),
       tx('juil', { budgetMonth: '2026-07', label: 'Café Dupont' }),
       tx('ailleurs', { label: 'Autre café' }),
+      tx('crf-aout', { budgetMonth: '2026-08', label: 'CARREFOUR' }),
     ]
     const settings = { ...TEST_SETTINGS, assignments: { aout1: 'outings', aout2: 'outings', juil: 'daily', ailleurs: 'outings' } }
-    // Les opérations encore à classer (comme celle de septembre) ne comptent pas.
-    expect(labelHistory(history, [all[0], all[2]], settings)).toEqual({ 'café dupont': { outings: 2, daily: 1 } })
+    // Les opérations encore à classer ou classées uniquement par le catalogue (source === 'merchant') ne comptent pas.
+    expect(labelHistory(history, [all[0], all[2], all[4]], settings)).toEqual({ 'café dupont': { outings: 2, daily: 1 } })
   })
 
   it('donne à Gemini les indices de chaque opération, son historique, les lignes du budget et les règles', () => {
@@ -101,7 +106,7 @@ describe('classification', () => {
     expect(parseClassification(raw, candidates, TEST_SETTINGS, true)).toEqual([
       { transactionId: 'cafe', categoryId: 'outings', reason: 'Café de quartier' },
       { transactionId: 'bar', categoryId: 'misc', confidence: 0, reason: "une dépense prévue n'est pas une catégorie" },
-      { transactionId: 'carrefour', categoryId: 'misc', confidence: 0, reason: "Gemini n'a pas répondu pour cette opération." },
+      { transactionId: 'epicerie', categoryId: 'misc', confidence: 0, reason: "Gemini n'a pas répondu pour cette opération." },
     ])
     expect(parseClassification({ oops: true }, candidates, TEST_SETTINGS, true).map((s) => s.categoryId)).toEqual(['misc', 'misc', 'misc'])
   })
@@ -172,13 +177,13 @@ describe('libellés proposés', () => {
     const raw = [
       { ref: 'o0', category: 'outings', line: 'none', nom: 'Café Dupont', description: 'café de quartier' },
       { ref: 'o1', category: 'none', line: 'none', nom: 'Le Comptoir', description: '', reason: 'bar ou épicerie' },
-      { ref: 'o2', category: 'daily', line: 'none', nom: 'CARREFOUR', description: 'supermarché' },
+      { ref: 'o2', category: 'daily', line: 'none', nom: 'EPICERIE DU COIN', description: 'épicerie' },
     ]
     expect(parseClassification(raw, candidates, TEST_SETTINGS, false)).toEqual([
       // Déjà lisible : pas de libellé proposé.
       { transactionId: 'cafe', categoryId: 'outings', description: 'café de quartier', reason: '' },
       { transactionId: 'bar', categoryId: 'misc', label: 'Le Comptoir', confidence: 0, reason: 'bar ou épicerie' },
-      { transactionId: 'carrefour', categoryId: 'daily', description: 'supermarché', reason: '' },
+      { transactionId: 'epicerie', categoryId: 'daily', description: 'épicerie', reason: '' },
     ])
   })
 
@@ -234,6 +239,7 @@ describe('contexte du copilote', () => {
     expect(context).toContain("Mois affiché dans l'application : Septembre 2026 (mois sans budget).")
     expect(context).toContain('2026-09-10 jeu | BoursoBank | Café Dupont | -46.89 | Divers (budget quotidien)\n')
     expect(context).toContain('Bouygues Telecom | -10.00 | Abonnements et télécoms (dépense prévue : Box et mobile)')
+    expect(context).toContain('Carrefour | -10.00 | Courses et quotidien (budget quotidien)')
     expect(context).toContain('- Divers : 66.89')
     expect(context).toContain('| Virement interne')
     expect(context).toContain('- Salaire : 2500.00 / 0.00')

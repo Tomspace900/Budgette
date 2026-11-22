@@ -20,7 +20,7 @@ const tx = (id: string, over: Partial<Transaction>): Transaction => ({
 })
 
 const transactions = [
-  tx('b', { label: 'Bouygues; "box"', rawLabel: 'PRLV SEPA BOUYGUES TELECOM', amount: -799, date: '2026-09-30' }),
+  tx('b', { label: 'Bouygues; "box"', rawLabel: 'PRLV SEPA BOUYGUES', amount: -799, date: '2026-09-30' }),
   tx('a', { label: 'IKEA', rawLabel: 'CARTE IKEA', amount: -7608 }),
   tx('s', { label: 'EMPLOYEUR', isSalary: true, amount: 250000, kind: 'transfer', date: '2026-09-01' }),
   tx('i', { label: '=SOMME(A1)', flow: 'internal', kind: 'transfer', amount: 25000, date: '2026-09-28' }),
@@ -44,7 +44,7 @@ describe('export CSV', () => {
   it('montre le libellé choisi, et à côté celui du relevé et la description', () => {
     const named = { ...transactions[1], customLabel: 'Ikea', description: 'meubles' }
     const [, row] = buildTransactionsCsv([named], TEST_SETTINGS, new Set()).split('\r\n')
-    expect(row).toBe('2026-09-10;2026-09;BoursoBank;Ikea;-76,08;Divers;;Externe;;IKEA;meubles')
+    expect(row).toBe('2026-09-10;2026-09;BoursoBank;Ikea;-76,08;Logement;;Externe;;IKEA;meubles')
   })
 })
 

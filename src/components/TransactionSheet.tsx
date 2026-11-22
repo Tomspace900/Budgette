@@ -158,9 +158,11 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
       ? ruleReason(settings.rules.find((r) => r.id === resolution.ruleId), t)
       : resolution.source === 'manual'
         ? 'choisie à la main'
-        : internalCategory
-          ? 'virement entre vos comptes'
-          : 'à classer'
+        : resolution.source === 'merchant'
+          ? 'enseigne reconnue'
+          : internalCategory
+            ? 'virement entre vos comptes'
+            : 'à classer'
 
   return (
     <div className="space-y-6 p-4">
@@ -280,7 +282,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
             </span>
           </Row>
           <Row label="Type">{internal ? `${KIND_LABEL[t.kind]} interne` : KIND_LABEL[t.kind]}</Row>
-          {t.customLabel && <Row label="Libellé du relevé">{t.label}</Row>}
+          {shownLabel(t) !== t.label && <Row label="Libellé du relevé">{t.label}</Row>}
           {t.rawLabel !== t.label && (
             <Row label="Libellé bancaire">
               <span className="num text-xs break-all">{t.rawLabel}</span>
@@ -331,7 +333,7 @@ function NamingFields({ t }: { t: Transaction }) {
           onChange={(e) => setLabel(e.target.value)}
           onBlur={save}
           onKeyDown={blurOnEnter}
-          placeholder={t.label}
+          placeholder={shownLabel({ ...t, customLabel: undefined })}
           maxLength={LABEL_MAX}
           className={cn(inputClass, 'h-10 w-full')}
         />

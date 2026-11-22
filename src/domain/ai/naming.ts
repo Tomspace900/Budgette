@@ -1,5 +1,6 @@
 import { KIND_LABEL } from '../accounts'
 import { smoothingOf } from '../budget'
+import { matchMerchant } from '../merchants'
 import { envelopeAt, natureOf, plannedPoste, resolveCategory, type Settings } from '../settings'
 import type { Transaction } from '../types'
 import { NAMING_RULES, readNaming } from './classify'
@@ -41,6 +42,7 @@ export function namingCandidates(
       !t.customLabel &&
       !t.description &&
       !looked.has(t.id) &&
+      !matchMerchant(t) &&
       resolveCategory(t, settings).source !== 'default',
   )
 }

@@ -74,6 +74,42 @@ describe('catégorie de chaque opération', () => {
     const t = tx({ account: 'tr', kind: 'card', rawLabel: 'EDF' })
     expect(resolveCategory(t, TEST_SETTINGS)).toMatchObject({ categoryId: 'housing', plannedId: 'gas' })
   })
+
+  it('classe les enseignes reconnues après les règles et avant le repli, en respectant les catégories présentes et la nature', () => {
+    const crf = tx({ kind: 'card', label: 'CARREFOUR MARKET PARIS', rawLabel: 'CARTE 10/09/26 CARREFOUR MARKET PARIS' })
+    expect(resolveCategory(crf, DEFAULT_SETTINGS)).toEqual({
+      categoryId: 'daily',
+      source: 'merchant',
+      merchantId: 'carrefour-market',
+    })
+    // Une règle passe avant le catalogue, un choix manuel passe avant tout.
+    const withRule: Settings = { ...DEFAULT_SETTINGS, rules: [{ id: 'r1', categoryId: 'shopping', contains: 'CARREFOUR' }] }
+    expect(resolveCategory(crf, withRule)).toMatchObject({ categoryId: 'shopping', source: 'rule', ruleId: 'r1' })
+    expect(resolveCategory(crf, { ...withRule, assignments: { x: 'outings' } })).toMatchObject({
+      categoryId: 'outings',
+      source: 'manual',
+    })
+    // Catégorie renommée : l'identifiant est conservé, le classement tient.
+    const renamed: Settings = {
+      ...DEFAULT_SETTINGS,
+      categories: DEFAULT_SETTINGS.categories.map((c) => (c.id === 'daily' ? { ...c, name: 'Supermarché' } : c)),
+    }
+    expect(resolveCategory(crf, renamed)).toMatchObject({ categoryId: 'daily', source: 'merchant' })
+    // Catégorie supprimée : repli propre sur Divers.
+    const deleted: Settings = {
+      ...DEFAULT_SETTINGS,
+      categories: DEFAULT_SETTINGS.categories.filter((c) => c.id !== 'daily'),
+    }
+    expect(resolveCategory(crf, deleted)).toMatchObject({ categoryId: 'misc', source: 'default' })
+    // Multi-catégories (Amazon) : pas de categoryId dans le catalogue → repli.
+    const amazon = tx({ kind: 'card', label: 'AMZN Mktp FR', rawLabel: 'CARTE AMZN Mktp FR' })
+    expect(resolveCategory(amazon, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'misc', source: 'default' })
+    // Cohérence de nature : un revenu (CAF) ne s'applique qu'aux montants positifs.
+    const cafPlus = tx({ kind: 'transfer', amount: 15000, label: 'CAF DE PARIS', rawLabel: 'VIR SEPA CAF DE PARIS' })
+    const cafMinus = tx({ kind: 'transfer', amount: -15000, label: 'CAF DE PARIS', rawLabel: 'VIR SEPA CAF DE PARIS' })
+    expect(resolveCategory(cafPlus, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'benefits', source: 'merchant', merchantId: 'caf' })
+    expect(resolveCategory(cafMinus, DEFAULT_SETTINGS)).toMatchObject({ categoryId: 'misc', source: 'default' })
+  })
 })
 
 describe('repli', () => {

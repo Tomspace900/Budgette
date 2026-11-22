@@ -193,28 +193,36 @@ Catégorie d'une opération, dans l'ordre :
 
 1. le **choix manuel** ;
 2. **Virement interne** pour un mouvement rapproché entre mes comptes (voir ci-dessous), hors
-   côté livret, seule catégorie que l'application donne d'elle-même ; le salaire reconnu par la banque, les intérêts,
+   côté livret ; le salaire reconnu par la banque, les intérêts,
    les ordres de bourse, les livrets et les placements passent par des règles ;
 3. la **règle** qui correspond, la plus précise d'abord (voir ci-dessous) ;
-4. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
+4. l'**enseigne reconnue** dans le catalogue intégré (`src/domain/merchants/`) : une base d'enseignes
+   françaises courantes qui classe dans les catégories standard présentes (sans forcer si la
+   catégorie a été supprimée) ; les enseignes multi-catégories (Amazon, Fnac, Cdiscount, PayPal…)
+   reçoivent seulement leur nom canonique et restent à classer ;
+5. la catégorie de **repli** : « Divers » pour une dépense, « Autres revenus » pour une rentrée
    d'argent (la catégorie de revenu de ce nom, à défaut « Divers »).
 
 Une opération a deux libellés : le **libellé brut** de la banque et le **libellé du relevé**,
-nettoyé à l'import (« CB SNCF CONNECT 04/10 » devient « SNCF CONNECT »). Il n'y a pas d'autre
-notion de marchand. Elle peut recevoir en plus un **libellé choisi** et une **description** («
+nettoyé à l'import (« CB SNCF CONNECT 04/10 » devient « SNCF CONNECT »). Quand son enseigne est
+reconnue par le catalogue intégré, son **nom canonique** s'affiche à la place du libellé du relevé
+(« AMZN Mktp FR » → « Amazon », « CARREFOUR MARKET PARIS » → « Carrefour Market »). Elle peut
+recevoir en plus un **libellé choisi** (prioritaire sur tout) et une **description** («
 salle d'escalade »), à la main dans sa fiche, ou proposés par Gemini : au classement, ou en
 arrière-plan pour les opérations classées autrement (par une règle, à la main). Le nommage de
 fond part après chaque import et chaque classement par Gemini, ou à la demande depuis la palette
-(⌘K ou la loupe : « Nommer les opérations ») ; il soumet les opérations classées qui n'ont ni
-libellé choisi ni description, hors virements internes, les plus récentes d'abord, par lots de
-40, avec leur catégorie et leur place dans le budget, et enregistre directement ses propositions
-sans remplacer ce qui a été posé à la main entre-temps. Chaque opération à laquelle Gemini
-répond est marquée regardée (`named` dans ses annotations), qu'il change son libellé ou non, et
-ne lui est plus soumise ; une opération oubliée est redemandée une fois, puis au passage
-suivant. Le classement redemande aussi une fois les opérations oubliées. Le libellé choisi
-s'affiche partout à la place de celui du relevé, suivi de la description dans la liste des
-opérations, la recherche lit les deux et la description. Les règles et l'historique du
-classement lisent toujours le libellé du relevé.
+(⌘K ou la loupe : « Nommer les opérations ») ; il soumet les opérations classées qui ne sont pas
+reconnues par le catalogue et n'ont ni libellé choisi ni description, hors virements internes, les
+plus récentes d'abord, par lots de 40, avec leur catégorie et leur place dans le budget, et
+enregistre directement ses propositions sans remplacer ce qui a été posé à la main entre-temps.
+Chaque opération à laquelle Gemini répond est marquée regardée (`named` dans ses annotations),
+qu'il change son libellé ou non, et ne lui est plus soumise ; une opération oubliée est redemandée
+une fois, puis au passage suivant. Le classement redemande aussi une fois les opérations oubliées.
+Le libellé choisi (sinon le nom canonique, sinon celui du relevé) s'affiche partout, suivi de la
+description dans la liste des opérations ; la recherche lit le libellé du relevé, le libellé
+choisi, le nom canonique, la description et le libellé brut. Les règles et l'historique du
+classement lisent toujours le libellé du relevé (et l'historique ignore les opérations classées
+uniquement par le catalogue).
 
 **Règles.** Une règle (Réglages → Règles) combine des conditions, toutes à remplir : libellé
 (qui **contient** un texte, cherché dans le libellé brut, le libellé affiché et la note, ou qui

@@ -1,4 +1,5 @@
 import { accountOf } from './accounts'
+import { matchMerchant } from './merchants'
 import { goalsOf, incomesOf, resolveCategory, type Settings } from './settings'
 import type { Transaction } from './types'
 
@@ -182,7 +183,9 @@ export function searchTransactions(
       const category = categories.get(resolution.categoryId)
       const line = resolution.plannedId ? planned.get(resolution.plannedId) : undefined
       if (!q.categories.every((value) => startsWord(category, value) || startsWord(line, value))) return false
-      const text = normalize([t.label, t.customLabel, t.description, t.rawLabel, account, category, line].join(' '))
+      const text = normalize(
+        [t.label, t.customLabel, matchMerchant(t)?.name, t.description, t.rawLabel, account, category, line].join(' '),
+      )
       const amount = Math.abs(t.amount)
       return (
         q.words.every((word) => text.includes(word)) &&
