@@ -76,11 +76,6 @@ const fold = (text: string) =>
     .replace(/\p{M}/gu, '')
     .toLowerCase()
 
-/** Banque Budgette d'une banque de l'API, d'après son nom ; absente, Budgette ne la lit pas encore. */
-export function bankOfAspsp(name: string): Bank | undefined {
-  return getBankAdapter(bankSlugOf(name))?.id
-}
-
 /**
  * Numéro de compte d'un IBAN français, tel que les relevés le donnent (11 caractères après les
  * codes banque et guichet) ; un IBAN étranger est gardé entier.

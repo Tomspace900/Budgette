@@ -25,7 +25,18 @@ function fakeApi(calls: { method: string; path: string; body?: unknown; authoriz
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 })
     if (url.pathname === '/application') return json({ redirect_urls: ['https://budgette.example/reglages/donnees/'] })
     if (url.pathname === '/auth') return json({ url: 'https://banque.example/auth' })
-    if (url.pathname === '/aspsps') return json({ aspsps: [{ name: 'Boursorama', country: 'FR', maximum_consent_validity: 15_552_000 }] })
+    if (url.pathname === '/aspsps') {
+      const country = url.searchParams.get('country')
+      if (country === 'DE') {
+        return json({ aspsps: [{ name: 'N26 Bank', country: 'DE', maximum_consent_validity: 7_776_000 }] })
+      }
+      return json({
+        aspsps: [
+          { name: 'Boursorama', country: 'FR', maximum_consent_validity: 15_552_000 },
+          { name: 'Crédit Agricole', country: 'FR', maximum_consent_validity: 7_776_000, beta: true },
+        ],
+      })
+    }
     if (url.pathname === '/sessions') {
       return json({ session_id: `sess-${++sessions}`, access: { valid_until: '2026-10-21T10:00:00Z' }, accounts: bank.accounts })
     }
@@ -50,6 +61,24 @@ function fakeApi(calls: { method: string; path: string; body?: unknown; authoriz
             status: 'PDNG',
             booking_date: '2026-10-19',
             remittance_information: ['CARTE 18/10/26 BOULANGERIE'],
+          },
+        ],
+      })
+    }
+    if (url.pathname === '/accounts/u-n26/balances') {
+      return json({ balances: [{ balance_amount: { currency: 'EUR', amount: '250.00' }, balance_type: 'CLBD', reference_date: '2026-10-20' }] })
+    }
+    if (url.pathname === '/accounts/u-n26/transactions') {
+      return json({
+        transactions: [
+          {
+            entry_reference: 'n26-ref-1',
+            transaction_amount: { currency: 'EUR', amount: '18.90' },
+            credit_debit_indicator: 'DBIT',
+            status: 'BOOK',
+            booking_date: '2026-10-18',
+            bank_transaction_code: { code: 'CCRD', sub_code: 'POSD' },
+            remittance_information: ['BIO C BON'],
           },
         ],
       })
@@ -409,6 +438,112 @@ describe('banque reliée, lecture seule', () => {
     })
     const userId = (await t.run((ctx) => ctx.db.query('users').first()))!._id
     await t.action(internal.banks.purgeAccount, { userId, account: 'perso', bank: 'boursobank' })
+    expect((await owner.query(api.banks.status, {})).links).toHaveLength(1)
+  })
+
+  it('connecte une banque DSP2 hors registre : available(country) → start → complete (auto-rattachement) → sync → purgeAccount', async () => {
+    const { t, owner } = await setup()
+
+    // 1. available : FR par défaut inclut les banques hors registre ; DE retourne N26 Bank.
+    expect(await owner.action(api.banks.available, {})).toEqual([
+      { name: 'Boursorama', country: 'FR', bank: 'boursobank', beta: false },
+      { name: 'Crédit Agricole', country: 'FR', bank: 'credit-agricole', beta: true },
+    ])
+    const deBanks = await owner.action(api.banks.available, { country: 'DE' })
+    expect(deBanks).toEqual([{ name: 'N26 Bank', country: 'DE', bank: 'n26-bank', beta: false }])
+    expect(calls.at(-1)!.path).toBe('/aspsps?country=DE&psu_type=personal')
+
+    // Déclaration d'un compte N26 sans numéro (aucun CSV préalable).
+    await owner.mutation(api.settings.addAccount, {
+      id: 'n26-perso',
+      bank: 'n26-bank',
+      bankName: 'N26 Bank',
+      aspsp: { name: 'N26 Bank', country: 'DE' },
+      type: 'current',
+      name: 'N26',
+    })
+
+    // 2. start : accepte toute banque DSP2 et lit maximum_consent_validity sur le pays fourni (90 j).
+    calls.length = 0
+    await owner.action(api.banks.start, { name: 'N26 Bank', country: 'DE', account: 'n26-perso' })
+    expect(calls.some((c) => c.path === '/aspsps?country=DE&psu_type=personal')).toBe(true)
+    const auth = calls.find((c) => c.path === '/auth')!.body as { state: string; access: { valid_until: string } }
+    expect(auth.access.valid_until).toBe('2027-01-19T09:00:00.000Z')
+
+    // 3. complete : 1 seul compte non-carte libre → auto-rattachement du numéro, bascule et première lecture.
+    bank.accounts = [
+      { uid: 'u-n26', account_id: { iban: 'DE89370400440532013000' }, name: 'M DUPONT', cash_account_type: 'CACC' },
+      { uid: 'u-n26-card', name: 'Mastercard', cash_account_type: 'CARD', identification_hash: 'h-n26' },
+    ]
+    const done = await owner.action(api.banks.complete, { code: 'code-n26', state: auth.state })
+    expect(done).toEqual({
+      name: 'N26 Bank',
+      validUntil: '2026-10-21T10:00:00Z',
+      missing: [],
+      connected: { account: 'n26-perso', from: '2026-07-24', added: 1 },
+    })
+
+    const savedAccount = await t.run(async (ctx) =>
+      (await ctx.db.query('accounts').collect()).find((a) => a.accountId === 'n26-perso'),
+    )
+    expect(savedAccount).toMatchObject({
+      bank: 'n26-bank',
+      bankName: 'N26 Bank',
+      aspsp: { name: 'N26 Bank', country: 'DE' },
+      number: 'DE89370400440532013000',
+      syncFrom: '2026-07-24',
+    })
+
+    // 4. Vérification de l'opération convertie via ISO 20022 et d'une seconde sync une heure plus tard.
+    const exported = await owner.query(api.ledger.exportAll, {})
+    expect(exported.transactions).toMatchObject([
+      { id: 'eb:n26-bank:DE89370400440532013000:n26-ref-1', kind: 'card', label: 'BIO C BON', amount: -1890 },
+    ])
+    expect((await owner.query(api.ledger.meta, {})).balances).toEqual([
+      { account: 'n26-perso', amount: 25000, asOf: '2026-10-20' },
+    ])
+
+    await t.run(async (ctx) => {
+      const link = (await ctx.db.query('bankLinks').first())!
+      await ctx.db.patch(link._id, { validUntil: '2026-10-22T00:00:00Z' })
+    })
+    vi.setSystemTime(new Date('2026-10-21T10:00:00Z'))
+    expect(await owner.action(api.banks.sync, { account: 'n26-perso' })).toEqual({ added: 0, read: 1 })
+
+    // 5. purgeAccount : efface les données du compte et révoque la session.
+    await dropAccount(t, 'n26-perso')
+    calls.length = 0
+    const userId = (await t.run((ctx) => ctx.db.query('users').first()))!._id
+    await t.action(internal.banks.purgeAccount, { userId, account: 'n26-perso', bank: 'n26-bank' })
+    expect(await t.run((ctx) => ctx.db.query('transactions').collect())).toEqual([])
+    expect(await t.run((ctx) => ctx.db.query('bankLinks').collect())).toEqual([])
+    expect(calls).toMatchObject([{ method: 'DELETE', path: '/sessions/sess-1' }])
+  })
+
+  it('ne choisit pas automatiquement un numéro quand la session expose plusieurs comptes libres', async () => {
+    const { t, owner } = await setup()
+    await owner.mutation(api.settings.addAccount, {
+      id: 'ca-perso',
+      bank: 'credit-agricole',
+      bankName: 'Crédit Agricole',
+      aspsp: { name: 'Crédit Agricole', country: 'FR' },
+      type: 'current',
+      name: 'CA Perso',
+    })
+    bank.accounts = [
+      { uid: 'u-ca-1', account_id: { iban: 'FR7630004000010001111111190' }, name: 'Compte 1', cash_account_type: 'CACC' },
+      { uid: 'u-ca-2', account_id: { iban: 'FR7630004000010002222222290' }, name: 'Compte 2', cash_account_type: 'CACC' },
+    ]
+    calls.length = 0
+    await owner.action(api.banks.start, { name: 'Crédit Agricole', country: 'FR', account: 'ca-perso' })
+    const { state } = calls.find((c) => c.path === '/auth')!.body as { state: string }
+    const done = await owner.action(api.banks.complete, { code: 'code-ca', state })
+    expect(done.connected).toEqual({ account: 'ca-perso', error: expect.stringMatching(/inconnu/) })
+    const savedAccount = await t.run(async (ctx) =>
+      (await ctx.db.query('accounts').collect()).find((a) => a.accountId === 'ca-perso'),
+    )
+    expect(savedAccount?.number).toBeUndefined()
+    expect(savedAccount?.syncFrom).toBeUndefined()
     expect((await owner.query(api.banks.status, {})).links).toHaveLength(1)
   })
 })
