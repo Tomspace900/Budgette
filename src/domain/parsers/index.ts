@@ -1,19 +1,20 @@
+import { BANK_ADAPTERS } from '../banks'
 import type { ParsedFile } from '../types'
-import { isBoursoCsv, parseBourso } from './bourso'
-import { isCaisseEpargneCsv, parseCaisseEpargne } from './caisseEpargne'
-import { isTradeRepublicCsv, parseTradeRepublic } from './tradeRepublic'
 
 /**
  * Reconnaît la banque à l'en-tête du fichier. Le nom du fichier porte le numéro de compte
  * Caisse d'Épargne. Formats décrits dans `docs/formats-exports.md`.
  */
 export function parseBankCsv(text: string, fileName?: string): ParsedFile {
-  if (isBoursoCsv(text)) return parseBourso(text)
-  if (isTradeRepublicCsv(text)) return parseTradeRepublic(text)
-  if (isCaisseEpargneCsv(text)) return parseCaisseEpargne(text, fileName)
-  throw new Error(
-    "Format non reconnu : seuls les exports BoursoBank, Trade Republic et Caisse d'Épargne sont pris en charge.",
-  )
+  for (const adapter of BANK_ADAPTERS) {
+    if (adapter.csv?.detect(text)) return adapter.csv.parse(text, fileName)
+  }
+  const supported = BANK_ADAPTERS.filter((a) => a.csv).map((a) => a.displayName)
+  const list =
+    supported.length > 1
+      ? `${supported.slice(0, -1).join(', ')} et ${supported.at(-1)}`
+      : (supported[0] ?? '')
+  throw new Error(`Format non reconnu : seuls les exports ${list} sont pris en charge.`)
 }
 
 /** Les exports sont en UTF-8 ; on retombe sur Windows-1252 pour les anciens fichiers. */

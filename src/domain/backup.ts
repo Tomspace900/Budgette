@@ -155,15 +155,24 @@ function cleanSettings(raw: Record<string, unknown>): Settings {
     : []
 
   const accounts: Account[] = Array.isArray(raw.accounts)
-    ? (raw.accounts as Record<string, unknown>[]).map((a) => ({
-        id: String(a.id),
-        bank: a.bank as Account['bank'],
-        type: a.type as Account['type'],
-        name: String(a.name),
-        ...(typeof a.number === 'string' ? { number: a.number } : {}),
-        ...(typeof a.goal === 'string' ? { goal: a.goal } : {}),
-        ...(typeof a.syncFrom === 'string' ? { syncFrom: a.syncFrom } : {}),
-      }))
+    ? (raw.accounts as Record<string, unknown>[]).map((a) => {
+        const rawAspsp = a.aspsp as Record<string, unknown> | undefined
+        const aspsp =
+          rawAspsp && typeof rawAspsp.name === 'string' && typeof rawAspsp.country === 'string'
+            ? { name: rawAspsp.name, country: rawAspsp.country }
+            : undefined
+        return {
+          id: String(a.id),
+          bank: String(a.bank),
+          type: a.type as Account['type'],
+          name: String(a.name),
+          ...(typeof a.bankName === 'string' ? { bankName: a.bankName } : {}),
+          ...(aspsp !== undefined ? { aspsp } : {}),
+          ...(typeof a.number === 'string' ? { number: a.number } : {}),
+          ...(typeof a.goal === 'string' ? { goal: a.goal } : {}),
+          ...(typeof a.syncFrom === 'string' ? { syncFrom: a.syncFrom } : {}),
+        }
+      })
     : []
 
   const targetHistory: { from: string; targets: Targets }[] = Array.isArray(raw.targetHistory)

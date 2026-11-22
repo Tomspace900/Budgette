@@ -5,7 +5,8 @@ import { Panel } from '@/components/Panel'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
-import { type Account, ACCOUNT_TYPE_LABEL, type AccountType, BANK_NAME, hasConnector } from '@/domain/accounts'
+import { type Account, ACCOUNT_TYPE_LABEL, type AccountType } from '@/domain/accounts'
+import { BANK_ADAPTERS, bankDisplayName, hasConnector } from '@/domain/banks'
 import { accessState } from '@/domain/enableBanking'
 import { goalOf, goalsOf } from '@/domain/settings'
 import type { AccountId, Bank } from '@/domain/types'
@@ -25,7 +26,7 @@ const TYPES = (Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map((type) => (
   value: type,
   label: ACCOUNT_TYPE_LABEL[type],
 }))
-const BANKS = (Object.keys(BANK_NAME) as Bank[]).map((bank) => ({ value: bank, label: BANK_NAME[bank] }))
+const BANKS = BANK_ADAPTERS.map((adapter) => ({ value: adapter.id, label: adapter.displayName }))
 
 const TYPE_ORDER: Record<AccountType, number> = { current: 0, investment: 1, savings: 2 }
 
@@ -194,7 +195,7 @@ function AccountRow({
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium">{account.name}</span>
             <span className="block text-xs text-muted-foreground">
-              {ACCOUNT_TYPE_LABEL[account.type]} · {BANK_NAME[account.bank]}
+              {ACCOUNT_TYPE_LABEL[account.type]} · {bankDisplayName(account.bank, account.bankName)}
               {account.number && (
                 <>
                   {' · n° '}
@@ -352,7 +353,7 @@ function AccountPanel({
       )}
       <Field label="Banque">
         <p>
-          {BANK_NAME[account.bank]}
+          {bankDisplayName(account.bank, account.bankName)}
           {account.number && (
             <>
               {' · n° '}

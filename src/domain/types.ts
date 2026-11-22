@@ -3,7 +3,8 @@ import type { StatementAccount } from './accounts'
 /** Identifiant d'un compte déclaré (voir `accounts.ts`). */
 export type AccountId = string
 
-export type Bank = 'boursobank' | 'traderepublic' | 'caisseepargne'
+/** Identifiant (slug) d'une banque : adaptateur du registre ou slug ASPSP. */
+export type Bank = string
 
 export type TxKind =
   | 'card'

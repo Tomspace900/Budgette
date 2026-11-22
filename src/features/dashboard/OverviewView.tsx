@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
 import { SwipeTabs } from '@/components/SwipeTabs'
-import { BANK_NAME } from '@/domain/accounts'
+import { bankDisplayName } from '@/domain/banks'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { computeBase, type LineResult, type MonthBudget } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
@@ -151,7 +151,7 @@ export function OverviewView({
           <div className="flex flex-wrap gap-2">
             {accesses.map((a) => (
               <Banner key={a.bank} icon={Link2} onClick={onImport}>
-                Accès {BANK_NAME[a.bank]} {a.access === 'expired' ? 'expiré' : `jusqu'au ${formatShortDate(a.validUntil.slice(0, 10))}`} · Renouveler
+                Accès {bankDisplayName(a.bank, a.name)} {a.access === 'expired' ? 'expiré' : `jusqu'au ${formatShortDate(a.validUntil.slice(0, 10))}`} · Renouveler
               </Banner>
             ))}
             {stale && (

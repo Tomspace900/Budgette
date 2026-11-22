@@ -1,7 +1,8 @@
 import { useQuery } from 'convex/react'
 import { useEffect } from 'react'
 import type { FunctionReturnType } from 'convex/server'
-import { type Account, hasConnector, sameNumber } from '@/domain/accounts'
+import { type Account, sameNumber } from '@/domain/accounts'
+import { hasConnector } from '@/domain/banks'
 import { accessState } from '@/domain/enableBanking'
 import { errorMessage } from '@/features/copilot/errors'
 import { isCancelled, takeBankReturn } from '@/lib/bankReturn'
@@ -67,7 +68,7 @@ export function accessAlerts(accounts: readonly Account[], status: Status | unde
   return (status?.links ?? []).flatMap((link) => {
     if (!accounts.some((a) => a.syncFrom && a.bank === link.bank)) return []
     const access = accessState(link.validUntil, now)
-    return access === 'valid' ? [] : [{ bank: link.bank, validUntil: link.validUntil, access }]
+    return access === 'valid' ? [] : [{ bank: link.bank, name: link.name, validUntil: link.validUntil, access }]
   })
 }
 

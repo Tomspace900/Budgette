@@ -4,7 +4,8 @@ import { v } from 'convex/values'
 
 /** Identifiant d'un compte déclaré dans les réglages (`accounts`). */
 const account = v.string()
-export const bank = v.union(v.literal('boursobank'), v.literal('traderepublic'), v.literal('caisseepargne'))
+export const bank = v.string()
+export const aspspValidator = v.object({ name: v.string(), country: v.string() })
 export const accountType = v.union(v.literal('current'), v.literal('savings'), v.literal('investment'))
 export const categoryNature = v.union(
   v.literal('expense'),
@@ -184,6 +185,8 @@ export default defineSchema({
     userId: v.id('users'),
     accountId: v.string(),
     bank,
+    bankName: v.optional(v.string()),
+    aspsp: v.optional(aspspValidator),
     type: accountType,
     name: v.string(),
     number: v.optional(v.string()),

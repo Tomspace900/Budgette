@@ -1,5 +1,5 @@
 import { type Account, accountOf } from './accounts'
-import { TR_INTERNAL_TYPES } from './parsers/tradeRepublic'
+import { isInternalBankType } from './banks'
 import type { Flow, Transaction } from './types'
 
 /** Écart maximal entre l'émission d'un virement et sa réception sur un autre de mes comptes. */
@@ -53,7 +53,7 @@ export function reconcile(
     const bank = account(t).bank
     const mine = isMine(t)
     let flow: Flow = 'external'
-    if (bank === 'traderepublic' && TR_INTERNAL_TYPES.includes(t.bankType ?? '')) {
+    if (isInternalBankType(bank, t.bankType)) {
       flow = 'internal'
     } else if (t.kind === 'transfer' && fromOwnAccount(t)) {
       flow = 'internal'
