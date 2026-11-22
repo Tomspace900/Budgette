@@ -9,6 +9,7 @@ import { computeBase, type LineResult, type MonthBudget } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
 import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
+import { buildMonthSankey, type SankeyMode } from '@/domain/sankey'
 import { trackingStart } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { useCoherence, useMonthView } from '@/data/ledger'
@@ -17,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { type Drill, DrillSheet } from './DrillSheet'
+import { FlowSankey } from './FlowSankey'
 import { PaceChart } from './PaceChart'
 import { TrendChart } from './TrendChart'
 
@@ -64,6 +66,7 @@ export function OverviewView({
   const [drillOpen, setDrillOpen] = useState(false)
   const [allCategories, setAllCategories] = useState(false)
   const [quietLines, setQuietLines] = useState(false)
+  const [sankeyMode, setSankeyMode] = useState<SankeyMode>('posts')
   const openDrill = (title: string, list: Transaction[]) => {
     setDrill({ title, transactions: list })
     setDrillOpen(true)
@@ -126,6 +129,7 @@ export function OverviewView({
     () => monthSummaries.slice(-TREND_MONTHS).map((s) => ({ month: s.month, spent: s.spent, budget: s.budget })),
     [monthSummaries],
   )
+  const sankey = useMemo(() => buildMonthSankey(b, settings, sankeyMode), [b, settings, sankeyMode])
   const averages = useMemo(() => {
     const previous = monthSummaries.filter((s) => s.month < displayMonth).slice(-3)
     if (previous.length === 0) return new Map<string, number>()
@@ -295,6 +299,33 @@ export function OverviewView({
             )}
           </Card>
         </div>
+
+        {sankey && (
+          <Card>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-medium">Flux du mois</h2>
+              <div role="group" aria-label="Vue des flux" className="inline-flex rounded-lg bg-secondary p-0.5 text-xs">
+                {(['posts', 'categories'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={sankeyMode === mode}
+                    onClick={() => setSankeyMode(mode)}
+                    className={cn(
+                      'rounded-md px-2.5 py-1 transition-colors',
+                      sankeyMode === mode
+                        ? 'bg-card text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {mode === 'posts' ? 'Postes' : 'Catégories'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <FlowSankey graph={sankey} onSelect={openDrill} />
+          </Card>
+        )}
 
         {trend.length >= 2 && (
           <Card>
