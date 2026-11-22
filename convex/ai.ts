@@ -13,57 +13,49 @@ import {
   type Suggestion,
 } from '../src/domain/ai/classify'
 import { buildChatContext, type ChatContext, HISTORY_MONTHS } from '../src/domain/ai/context'
-import { checkModel, generateJson } from '../src/domain/ai/gemini'
 import { smoothingOf } from '../src/domain/budget'
 import { shiftMonth } from '../src/domain/budgetMonth'
 import { DEFAULT_SETTINGS, fallbackCategory, merchantKey, type Settings } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
-import type { Doc } from './_generated/dataModel'
-import { api, internal } from './_generated/api'
+import { internal } from './_generated/api'
+import type { Doc, Id } from './_generated/dataModel'
 import { action, internalQuery, query } from './_generated/server'
+import { logAiCall } from './aiLogs'
 import { applyNaming, buildSettingsFrom, loadAnnotationsFor, toDomain } from './flows'
 import { ownerId, requireOwner } from './lib'
+import {
+  createLlmAdapter,
+  missingApiKeyMessage,
+  resolveLlmConfig,
+  resolveLlmConfigForModel,
+  resolveLlmStatus,
+  resolveModels,
+} from './llm'
+import { aiProvider } from './schema'
 import { loadStoredSettings } from './settings'
 
 /** Opérations par lot de classification : assez peu pour une réponse JSON fiable. */
 const BATCH_SIZE = 40
 
-/**
- * Modèles utilisés ; chacun se remplace par une variable d'environnement du déploiement. La
- * discussion prend Hydrogen, rapide en réponse ; le classement et le nommage, qui tournent en fond
- * par lots et veulent une température nulle (Hydrogen la fige à 1), restent sur Flash. Le petit
- * modèle ne sert que de secours quand la discussion est saturée.
- */
-export function models(): { chat: string; classify: string; fallback: string } {
-  return {
-    chat: process.env.GEMINI_CHAT_MODEL || 'gemini-4-hydrogen',
-    classify: process.env.GEMINI_CLASSIFY_MODEL || 'gemini-3.8-flash',
-    fallback: process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite',
-  }
-}
-
-/** Réflexion du copilote : « high » par défaut, la justesse des chiffres passant avant la vitesse. */
-export function chatThinking(): 'low' | 'medium' | 'high' {
-  const level = process.env.GEMINI_CHAT_THINKING
-  return level === 'low' || level === 'medium' ? level : 'high'
-}
-
-/** La clé ne quitte jamais le serveur : elle vit dans la variable `GEMINI_API_KEY`. */
-export function apiKey(): string {
-  const key = process.env.GEMINI_API_KEY
-  if (!key) throw new ConvexError("Gemini n'est pas configuré : la variable GEMINI_API_KEY manque.")
-  return key
-}
-
-/** État de la configuration Gemini, pour l'écran Copilote. La clé elle-même n'est jamais renvoyée. */
+/** État de la configuration IA, pour l'écran Réglages / Copilote. La clé elle-même n'est jamais renvoyée. */
 export const status = query({
   args: {},
-  returns: v.object({ configured: v.boolean(), chatModel: v.string(), classifyModel: v.string() }),
+  returns: v.object({
+    provider: aiProvider,
+    configured: v.boolean(),
+    chatModel: v.string(),
+    classifyModel: v.string(),
+  }),
   handler: async (ctx) => {
     await requireOwner(ctx)
-    const { chat, classify } = models()
-    return { configured: Boolean(process.env.GEMINI_API_KEY), chatModel: chat, classifyModel: classify }
+    return resolveLlmStatus()
   },
+})
+
+/** Identifiant du propriétaire connecté, pour les actions qui doivent vérifier l'accès et journaliser. */
+export const owner = internalQuery({
+  args: {},
+  handler: async (ctx) => requireOwner(ctx),
 })
 
 function monthsBetween(from: string, to: string): number {
@@ -91,7 +83,7 @@ export const classifyInput = internalQuery({
     const candidates = classificationCandidates(monthTxs, month, settings)
 
     if (candidates.length === 0) {
-      return { settings: withoutChoices(settings), candidates: [], history: [] as [string, [string, number][]][] }
+      return { userId, settings: withoutChoices(settings), candidates: [], history: [] as [string, [string, number][]][] }
     }
 
     // Historique récent (12 mois) pour les marchands déjà classés.
@@ -110,7 +102,7 @@ export const classifyInput = internalQuery({
     const history = Object.entries(labelHistory(historyTxs, candidates, historySettings)).map(
       ([label, counts]): [string, [string, number][]] => [label, Object.entries(counts)],
     )
-    return { settings: withoutChoices(settings), candidates, history }
+    return { userId, settings: withoutChoices(settings), candidates, history }
   },
 })
 
@@ -126,7 +118,7 @@ function withoutChoices(settings: Settings): Settings {
 /** Consigne du copilote : 12 derniers mois (+ lissées / annuelles actives), lus par index. */
 export const chatContext = internalQuery({
   args: { month: v.string(), today: v.string() },
-  handler: async (ctx, { month, today }): Promise<ChatContext | null> => {
+  handler: async (ctx, { month, today }): Promise<{ userId: Id<'users'>; context: ChatContext } | null> => {
     const userId = await ownerId(ctx)
     if (!userId) return null
 
@@ -184,12 +176,12 @@ export const chatContext = internalQuery({
     const annotations = await loadAnnotationsFor(ctx, userId, txById.keys())
     const { settings, exceptionalIds } = buildSettingsFrom(saved, annotations)
     const transactions = applyNaming([...txById.values()].map(toDomain), annotations)
-    return buildChatContext(transactions, month, settings, exceptionalIds, today)
+    return { userId, context: buildChatContext(transactions, month, settings, exceptionalIds, today) }
   },
 })
 
 /**
- * Soumet à Gemini les opérations du mois restées en repli et renvoie un avis par opération, y
+ * Soumet au modèle les opérations du mois restées en repli et renvoie un avis par opération, y
  * compris celles qu'il laisse en place.
  */
 export const classify = action({
@@ -211,29 +203,59 @@ export const classify = action({
     ),
   }),
   handler: async (ctx, { month, allowNewCategories }): Promise<{ suggestions: Suggestion[] }> => {
-    const input: { settings: Settings; candidates: Transaction[]; history: [string, [string, number][]][] } | null = await ctx.runQuery(
-      internal.ai.classifyInput,
-      { month },
-    )
+    const input: {
+      userId: Id<'users'>
+      settings: Settings
+      candidates: Transaction[]
+      history: [string, [string, number][]][]
+    } | null = await ctx.runQuery(internal.ai.classifyInput, { month })
     if (!input) throw new ConvexError('Accès refusé.')
-    const { settings } = input
+    const { userId, settings } = input
     const history: LabelHistory = Object.fromEntries(input.history.map(([label, counts]) => [label, Object.fromEntries(counts)]))
     const candidates = classificationOrder(input.candidates)
     if (candidates.length === 0) return { suggestions: [] }
 
-    const config = { apiKey: apiKey(), model: models().classify }
+    let config
+    try {
+      config = resolveLlmConfig('classify')
+    } catch (error) {
+      throw new ConvexError(error instanceof Error ? error.message : String(error))
+    }
+    const adapter = createLlmAdapter(config)
     const found: Suggestion[] = []
     for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
       const batch = candidates.slice(i, i + BATCH_SIZE)
       const ask = async (list: Transaction[]) => {
-        const raw = await generateJson<unknown>(config, {
-          system: classifySystem(allowNewCategories),
-          prompt: buildClassifyPrompt(list, settings, history),
-          schema: CLASSIFY_SCHEMA,
-        }).catch((error: unknown) => {
-          throw new ConvexError(error instanceof Error ? error.message : String(error))
-        })
-        return parseClassification(raw, list, settings, allowNewCategories)
+        const startedAt = Date.now()
+        try {
+          const { data, usage } = await adapter.completeJson<unknown>({
+            system: classifySystem(allowNewCategories),
+            prompt: buildClassifyPrompt(list, settings, history),
+            schema: CLASSIFY_SCHEMA,
+          })
+          await logAiCall(ctx, {
+            userId,
+            kind: 'classify',
+            provider: config.provider,
+            model: config.model,
+            status: 'ok',
+            durationMs: Date.now() - startedAt,
+            usage,
+          })
+          return parseClassification(data, list, settings, allowNewCategories)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          await logAiCall(ctx, {
+            userId,
+            kind: 'classify',
+            provider: config.provider,
+            model: config.model,
+            status: 'error',
+            durationMs: Date.now() - startedAt,
+            error: message,
+          })
+          throw new ConvexError(message)
+        }
       }
       const answers = await ask(batch)
       // Les opérations oubliées sont redemandées une fois, à part.
@@ -260,13 +282,38 @@ export const test = action({
   args: {},
   returns: v.object({ ok: v.boolean(), message: v.string() }),
   handler: async (ctx): Promise<{ ok: boolean; message: string }> => {
-    const allowed: { configured: boolean } = await ctx.runQuery(api.ai.status, {})
-    if (!allowed.configured) return { ok: false, message: 'La variable GEMINI_API_KEY manque sur le déploiement.' }
-    try {
-      for (const model of new Set(Object.values(models()))) await checkModel({ apiKey: apiKey(), model })
-      return { ok: true, message: 'Clé valide, les modèles répondent.' }
-    } catch (error) {
-      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    const userId: Id<'users'> = await ctx.runQuery(internal.ai.owner, {})
+    const currentStatus = resolveLlmStatus()
+    if (!currentStatus.configured) {
+      return { ok: false, message: missingApiKeyMessage(currentStatus.provider) }
     }
+    for (const model of new Set(Object.values(resolveModels()))) {
+      const startedAt = Date.now()
+      const config = resolveLlmConfigForModel(model)
+      try {
+        await createLlmAdapter(config).checkModel()
+        await logAiCall(ctx, {
+          userId,
+          kind: 'test',
+          provider: config.provider,
+          model,
+          status: 'ok',
+          durationMs: Date.now() - startedAt,
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        await logAiCall(ctx, {
+          userId,
+          kind: 'test',
+          provider: config.provider,
+          model,
+          status: 'error',
+          durationMs: Date.now() - startedAt,
+          error: message,
+        })
+        return { ok: false, message }
+      }
+    }
+    return { ok: true, message: 'Clé valide, les modèles répondent.' }
   },
 })

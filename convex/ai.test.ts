@@ -3,7 +3,8 @@
 import { convexTest } from 'convex-test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Transaction } from '../src/domain/types'
-import { api } from './_generated/api'
+import { api, internal } from './_generated/api'
+import { MAX_LOGS_PER_USER } from './aiLogs'
 import schema from './schema'
 import { TEST_SETTINGS } from '../src/domain/testSettings'
 
@@ -87,7 +88,12 @@ describe('configuration', () => {
   it('indique si la clé est posée, sans jamais la renvoyer', async () => {
     const { owner } = await setup()
     const status = await owner.query(api.ai.status, {})
-    expect(status).toEqual({ configured: true, chatModel: 'gemini-4-hydrogen', classifyModel: 'gemini-3.8-flash' })
+    expect(status).toEqual({
+      provider: 'gemini',
+      configured: true,
+      chatModel: 'gemini-4-hydrogen',
+      classifyModel: 'gemini-3.8-flash',
+    })
     expect(JSON.stringify(status)).not.toContain('cle-serveur')
     vi.stubEnv('GEMINI_API_KEY', '')
     expect((await owner.query(api.ai.status, {})).configured).toBe(false)
@@ -282,5 +288,142 @@ describe('copilote', () => {
     expect(www.headers.get('Access-Control-Allow-Origin')).toBe('https://www.budget.example.fr')
     const other = await from('https://ailleurs.example')
     expect(other.headers.get('Access-Control-Allow-Origin')).toBe('https://budget.example.fr')
+  })
+})
+
+describe('journal des appels IA (aiCallLogs)', () => {
+  it('enregistre les appels classify, test et chat (primaire + secours) avec tokens et erreurs', async () => {
+    const { owner, other } = await setup()
+
+    // 1. Classify avec usageMetadata
+    stubGemini(() =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify([
+                      { ref: 'o0', category: 'outings', line: 'none', reason: 'Café' },
+                      { ref: 'o1', category: 'shopping', line: 'none', reason: 'Kiosque' },
+                      { ref: 'o2', category: 'misc', line: 'none', reason: 'Retrait' },
+                    ]),
+                  },
+                ],
+              },
+            },
+          ],
+          usageMetadata: { promptTokenCount: 300, candidatesTokenCount: 40 },
+        }),
+      ),
+    )
+    await owner.action(api.ai.classify, { month: '2026-09', allowNewCategories: false })
+
+    // 2. Test connexion
+    stubGemini(() => new Response('{}', { status: 200 }))
+    const testRes = await owner.action(api.ai.test, {})
+    expect(testRes.ok).toBe(true)
+
+    // 3. Chat : primaire en erreur 503 puis secours ok
+    stubGemini((url) =>
+      url.includes('gemini-4-hydrogen:')
+        ? new Response(JSON.stringify({ error: { message: 'overloaded' } }), { status: 503 })
+        : new Response(
+            `data: ${JSON.stringify({
+              candidates: [{ content: { parts: [{ text: 'Secours' }] } }],
+              usageMetadata: { promptTokenCount: 150, candidatesTokenCount: 12 },
+            })}\r\n\r\n`,
+          ),
+    )
+    const chatRes = await owner.fetch('/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ question: 'Salut', month: '2026-09', today: '2026-09-30' }),
+      headers: { 'Content-Type': 'application/json' },
+    })
+    expect(await chatRes.text()).toBe('Secours')
+
+    await vi.waitFor(async () => {
+      const logs = await owner.query(api.aiLogs.list, { limit: 20 })
+      const summary = logs.map((l) => ({
+        kind: l.kind,
+        provider: l.provider,
+        model: l.model,
+        status: l.status,
+        inputTokens: l.inputTokens,
+        outputTokens: l.outputTokens,
+      }))
+      expect(summary).toContainEqual({
+        kind: 'classify',
+        provider: 'gemini',
+        model: 'gemini-3.8-flash',
+        status: 'ok',
+        inputTokens: 300,
+        outputTokens: 40,
+      })
+      expect(summary).toContainEqual({
+        kind: 'chat',
+        provider: 'gemini',
+        model: 'gemini-4-hydrogen',
+        status: 'error',
+        inputTokens: undefined,
+        outputTokens: undefined,
+      })
+      expect(summary).toContainEqual({
+        kind: 'chat',
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
+        status: 'ok',
+        inputTokens: 150,
+        outputTokens: 12,
+      })
+      expect(summary.filter((l) => l.kind === 'test')).toHaveLength(3)
+    })
+
+    // Un autre compte n'a pas accès au journal.
+    await expect(other.query(api.aiLogs.list, {})).rejects.toThrow('Accès refusé')
+  })
+
+  it('tronque et nettoie les erreurs et purge au-delà de 500 entrées par utilisateur', async () => {
+    const { t, owner } = await setup()
+    const userId = await t.run(async (ctx) => (await ctx.db.query('users').first())!._id)
+
+    // Pré-remplit 500 entrées anciennes puis insère 2 nouvelles dont une erreur avec secret et > 300 car.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MAX_LOGS_PER_USER; i++) {
+        await ctx.db.insert('aiCallLogs', {
+          userId,
+          kind: 'test',
+          provider: 'gemini',
+          model: 'm',
+          status: 'ok',
+          durationMs: 10,
+          createdAt: 1000 + i,
+        })
+      }
+    })
+
+    const longError = `Erreur Bearer secret-token-123 AIzaSyABCDEFGHIJKLMN ${'x'.repeat(400)}`
+    await t.mutation(internal.aiLogs.record, {
+      userId,
+      kind: 'chat',
+      provider: 'openai',
+      model: 'gpt-4.1-mini',
+      status: 'error',
+      durationMs: 42,
+      error: longError,
+      createdAt: 9000,
+    })
+
+    const total = await t.run(async (ctx) => (await ctx.db.query('aiCallLogs').collect()).length)
+    expect(total).toBe(MAX_LOGS_PER_USER)
+
+    const latest = await owner.query(api.aiLogs.list, { limit: 1 })
+    expect(latest).toHaveLength(1)
+    expect(latest[0].createdAt).toBe(9000)
+    expect(latest[0].error).toBeDefined()
+    expect(latest[0].error!.length).toBeLessThanOrEqual(300)
+    expect(latest[0].error).not.toContain('secret-token-123')
+    expect(latest[0].error).not.toContain('AIzaSyABCDEFGHIJKLMN')
   })
 })

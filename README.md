@@ -479,9 +479,13 @@ ne doivent pas écrire en production. Pour vérifier une branche, `pnpm dev` pui
 | --- | --- |
 | `SITE_URL` | Adresse du front. Les clés d'accès et la route de l'assistante y sont liées. |
 | `JWT_PRIVATE_KEY`, `JWKS` | Clés de session de Convex Auth. |
-| `GEMINI_API_KEY` | Clé Google AI Studio, gardée côté serveur. |
-| `GEMINI_CHAT_MODEL`, `GEMINI_CLASSIFY_MODEL`, `GEMINI_FALLBACK_MODEL` | Facultatives, pour changer de modèle (par défaut `gemini-4-hydrogen` pour la discussion, `gemini-3.8-flash` pour le classement et le nommage, `gemini-3.5-flash-lite` en secours quand la discussion est saturée). |
-| `GEMINI_CHAT_THINKING` | Facultative : niveau de réflexion de l'assistante (`low`, `medium`, `high` par défaut). |
+| `GEMINI_API_KEY` | Clé Google AI Studio, gardée côté serveur (fournisseur `gemini` par défaut). |
+| `GEMINI_CHAT_MODEL`, `GEMINI_CLASSIFY_MODEL`, `GEMINI_FALLBACK_MODEL` | Facultatives, pour changer de modèle Gemini (par défaut `gemini-4-hydrogen` pour la discussion, `gemini-3.8-flash` pour le classement et le nommage, `gemini-3.5-flash-lite` en secours quand la discussion est saturée). |
+| `GEMINI_CHAT_THINKING` | Facultative : niveau de réflexion de l'assistante sur Gemini (`low`, `medium`, `high` par défaut). |
+| `AI_PROVIDER` | Facultative : fournisseur IA (`gemini` par défaut, ou `openai` pour toute API compatible OpenAI : OpenAI, OpenRouter, Ollama, Mistral…). |
+| `AI_API_KEY` | Clé du fournisseur IA (requise quand `AI_PROVIDER=openai`, acceptée en secours sur Gemini). |
+| `AI_BASE_URL` | Facultative (`AI_PROVIDER=openai`) : URL de base de l'API compatible OpenAI (par défaut `https://api.openai.com/v1`, ex. `http://localhost:11434/v1` pour Ollama). |
+| `AI_CHAT_MODEL`, `AI_CLASSIFY_MODEL`, `AI_FALLBACK_MODEL` | Facultatives : noms des modèles pour la discussion, le classement/nommage et le secours (prioritaires sur `GEMINI_*_MODEL`). |
 | `ENABLE_BANKING_APP_ID` | Identifiant de l'application Enable Banking. |
 | `ENABLE_BANKING_PRIVATE_KEY` | Clé privée de cette application (PEM ; les retours à la ligne peuvent s'écrire `\n`). L'application doit déclarer l'adresse de retour `SITE_URL` + `/reglages/donnees`. |
 

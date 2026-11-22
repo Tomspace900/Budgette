@@ -10,7 +10,6 @@ import {
   parseClassification,
 } from './classify'
 import { buildChatContext } from './context'
-import { checkModel, generateJson, streamChat } from './gemini'
 import { indexByRef, parseChart, parseRefs, txRef } from './refs'
 import { selectionBlock, summarizeSelection } from './selection'
 import { TEST_SETTINGS } from '../testSettings'
@@ -311,98 +310,5 @@ describe('blocs du copilote', () => {
     expect(parseChart('{"type":"line","data":[{"label":"A","value":1}]}')).toBeNull()
     expect(parseChart('{"type":"bar","data":[]}')).toBeNull()
     expect(parseChart('{"type":"bar","data":[{"lab')).toBeNull()
-  })
-})
-
-describe('client Gemini', () => {
-  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
-
-  it('envoie la clé en en-tête et le schéma JSON', async () => {
-    let seen: { url: string; init: RequestInit } | undefined
-    const fetchMock: typeof fetch = async (url, init) => {
-      seen = { url: String(url), init: init! }
-      return ok({ candidates: [{ content: { parts: [{ text: '[{"ref":"t0"}]' }] } }] })
-    }
-    const result = await generateJson({ apiKey: 'k', model: 'gemini-3.5-flash-lite', fetch: fetchMock }, { system: 's', prompt: 'p', schema: { type: 'ARRAY' } })
-    expect(result).toEqual([{ ref: 't0' }])
-    expect(seen!.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent')
-    expect(seen!.url).not.toContain('k=')
-    expect((seen!.init.headers as Record<string, string>)['x-goog-api-key']).toBe('k')
-    expect(JSON.parse(seen!.init.body as string).generationConfig).toMatchObject({ responseMimeType: 'application/json', responseSchema: { type: 'ARRAY' } })
-  })
-
-  it('traduit les erreurs', async () => {
-    const failing = (status: number, message: string): typeof fetch => async () =>
-      new Response(JSON.stringify({ error: { message } }), { status })
-    await expect(checkModel({ apiKey: 'k', model: 'm', fetch: failing(404, 'not found') })).rejects.toThrow('Modèle « m » introuvable')
-    await expect(checkModel({ apiKey: 'k', model: 'm', fetch: failing(400, 'API key not valid') })).rejects.toThrow('Clé API Gemini invalide.')
-    await expect(checkModel({ apiKey: 'k', model: 'm', fetch: async () => { throw new TypeError('network') } })).rejects.toThrow('injoignable')
-    await expect(generateJson({ apiKey: 'k', model: 'm', fetch: async () => ok({ candidates: [{ content: { parts: [{ text: 'pas du json' }] } }] }) }, { system: '', prompt: '', schema: {} })).rejects.toThrow('JSON valide')
-  })
-
-  it('assemble un flux découpé au milieu des lignes', async () => {
-    const event = (text: string) => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] })}\r\n\r\n`
-    const payload = event('Bon') + event('jour') + event(' Camille')
-    const chunks = [payload.slice(0, 30), payload.slice(30, 95), payload.slice(95)]
-    const fetchMock: typeof fetch = async () =>
-      new Response(new ReadableStream({
-        start(controller) {
-          for (const c of chunks) controller.enqueue(new TextEncoder().encode(c))
-          controller.close()
-        },
-      }))
-    const deltas: string[] = []
-    const full = await streamChat({ apiKey: 'k', model: 'm', fetch: fetchMock }, { system: 's', messages: [{ role: 'user', text: 'salut' }] }, (d) => deltas.push(d))
-    expect(full).toBe('Bonjour Camille')
-    expect(deltas).toEqual(['Bon', 'jour', ' Camille'])
-  })
-
-  it('demande le niveau de réflexion, et s’en passe si le modèle le refuse', async () => {
-    const bodies: Record<string, unknown>[] = []
-    const fetchMock: typeof fetch = async (_url, init) => {
-      const body = JSON.parse(init!.body as string)
-      bodies.push(body)
-      if (body.generationConfig) return new Response(JSON.stringify({ error: { message: 'thinking_level is not supported' } }), { status: 400 })
-      return new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })}\n\n`)
-    }
-    const full = await streamChat({ apiKey: 'k', model: 'm', thinking: 'high', fetch: fetchMock }, { system: 's', messages: [{ role: 'user', text: 'q' }] }, () => {})
-    expect(full).toBe('ok')
-    expect(bodies[0].generationConfig).toEqual({ thinkingConfig: { thinkingLevel: 'high' } })
-    expect(bodies[1]).not.toHaveProperty('generationConfig')
-  })
-
-  it("exécute les appels d'outils et renvoie la signature de réflexion avec l'appel", async () => {
-    const sse = (parts: unknown[]) => new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts } }] })}\n\n`)
-    const bodies: { contents: { role: string; parts: Record<string, unknown>[] }[]; tools?: unknown }[] = []
-    const replies = [
-      sse([{ functionCall: { name: 'compter', args: { n: [1, 2] } }, thoughtSignature: 'sig' }]),
-      sse([{ text: 'Réflexion', thought: true }, { text: 'Total : 3' }]),
-    ]
-    const fetchMock: typeof fetch = async (_url, init) => {
-      bodies.push(JSON.parse(init!.body as string))
-      return replies.shift()!
-    }
-    const calls: unknown[] = []
-    const full = await streamChat(
-      { apiKey: 'k', model: 'm', fetch: fetchMock },
-      {
-        system: 's',
-        messages: [{ role: 'user', text: 'combien ?' }],
-        tools: [{ name: 'compter', description: 'd', parameters: {} }],
-        onToolCall: (call) => {
-          calls.push(call)
-          return { total: 3 }
-        },
-      },
-      () => {},
-    )
-    expect(full).toBe('Total : 3')
-    expect(bodies[0]).not.toHaveProperty('generationConfig')
-    expect(calls).toEqual([{ name: 'compter', args: { n: [1, 2] } }])
-    expect(bodies[0].tools).toEqual([{ functionDeclarations: [{ name: 'compter', description: 'd', parameters: {} }] }])
-    expect(bodies[1].contents.slice(1)).toEqual([
-      { role: 'model', parts: [{ functionCall: { name: 'compter', args: { n: [1, 2] } }, thoughtSignature: 'sig' }] },
-      { role: 'user', parts: [{ functionResponse: { name: 'compter', response: { resultat: { total: 3 } } } }] },
-    ])
   })
 })

@@ -21,6 +21,13 @@ export const budgetLineKind = v.union(
 )
 export const plannedPeriod = v.union(v.literal('monthly'), v.literal('yearly'))
 export const goalType = v.union(v.literal('savings'), v.literal('investment'))
+export const aiProvider = v.union(v.literal('gemini'), v.literal('openai'))
+export const aiCallKind = v.union(
+  v.literal('chat'),
+  v.literal('classify'),
+  v.literal('naming'),
+  v.literal('test'),
+)
 
 export const projectionValidator = v.object({
   annualRate: v.number(),
@@ -307,4 +314,18 @@ export default defineSchema({
     /** Conversation terminée par « Nouvelle conversation » : gardée, mais plus affichée ni envoyée. */
     archived: v.optional(v.boolean()),
   }).index('by_user', ['userId']),
+
+  // Journal des appels LLM : modèle, durée, jetons et statut (borné à 500 entrées par utilisateur).
+  aiCallLogs: defineTable({
+    userId: v.id('users'),
+    kind: aiCallKind,
+    provider: aiProvider,
+    model: v.string(),
+    status: v.union(v.literal('ok'), v.literal('error')),
+    durationMs: v.number(),
+    inputTokens: v.optional(v.number()),
+    outputTokens: v.optional(v.number()),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index('by_user_time', ['userId', 'createdAt']),
 })

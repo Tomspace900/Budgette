@@ -9,6 +9,7 @@
  */
 
 import type * as ai from "../ai.js";
+import type * as aiLogs from "../aiLogs.js";
 import type * as annotations from "../annotations.js";
 import type * as auth from "../auth.js";
 import type * as bankApi from "../bankApi.js";
@@ -19,9 +20,15 @@ import type * as flows from "../flows.js";
 import type * as http from "../http.js";
 import type * as ledger from "../ledger.js";
 import type * as lib from "../lib.js";
+import type * as llm_config from "../llm/config.js";
+import type * as llm_gemini from "../llm/gemini.js";
+import type * as llm_index from "../llm/index.js";
+import type * as llm_openaiCompat from "../llm/openaiCompat.js";
+import type * as llm_types from "../llm/types.js";
 import type * as naming from "../naming.js";
 import type * as passkeys from "../passkeys.js";
 import type * as settings from "../settings.js";
+import type * as summaries from "../summaries.js";
 import type * as users from "../users.js";
 
 import type {
@@ -32,6 +39,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   ai: typeof ai;
+  aiLogs: typeof aiLogs;
   annotations: typeof annotations;
   auth: typeof auth;
   bankApi: typeof bankApi;
@@ -42,9 +50,15 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   ledger: typeof ledger;
   lib: typeof lib;
+  "llm/config": typeof llm_config;
+  "llm/gemini": typeof llm_gemini;
+  "llm/index": typeof llm_index;
+  "llm/openaiCompat": typeof llm_openaiCompat;
+  "llm/types": typeof llm_types;
   naming: typeof naming;
   passkeys: typeof passkeys;
   settings: typeof settings;
+  summaries: typeof summaries;
   users: typeof users;
 }>;
 

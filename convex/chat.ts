@@ -1,13 +1,22 @@
 import { v } from 'convex/values'
 import { CHANGES_TOOL, type ChangeSet, changesBlock, summarizeChanges, validateChanges } from '../src/domain/ai/changes'
 import type { ChatContext } from '../src/domain/ai/context'
-import { type ChatMessage, streamChat, type ToolCall } from '../src/domain/ai/gemini'
 import { type Selection, SELECTION_TOOL, selectionBlock, summarizeSelection } from '../src/domain/ai/selection'
 import { internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { httpAction, internalMutation, mutation, query, type QueryCtx } from './_generated/server'
-import { apiKey, chatThinking, models } from './ai'
+import { logAiCall } from './aiLogs'
 import { allowedOrigins, requireOwner } from './lib'
+import {
+  type ChatMessage,
+  createLlmAdapter,
+  missingApiKeyMessage,
+  resolveChatThinking,
+  resolveLlmConfigForModel,
+  resolveLlmStatus,
+  resolveModels,
+  type ToolCall,
+} from './llm'
 
 const role = v.union(v.literal('user'), v.literal('model'))
 
@@ -84,22 +93,21 @@ export const ask = httpAction(async (ctx, request) => {
       return fail(400, 'Demande invalide.')
     }
 
-    const context: ChatContext | null = await ctx.runQuery(internal.ai.chatContext, { month, today })
-    if (context === null) return fail(403, 'Accès refusé.')
+    const loaded: { userId: Id<'users'>; context: ChatContext } | null = await ctx.runQuery(internal.ai.chatContext, { month, today })
+    if (loaded === null) return fail(403, 'Accès refusé.')
+    const { userId, context } = loaded
     const { system, rows, catalog } = context
-    let key: string
-    try {
-      key = apiKey()
-    } catch {
-      return fail(503, "Gemini n'est pas configuré sur le serveur.")
+    const llmStatus = resolveLlmStatus()
+    if (!llmStatus.configured) {
+      return fail(503, missingApiKeyMessage(llmStatus.provider))
     }
-    const { chat, fallback } = models()
+    const { chat, fallback } = resolveModels()
     const messages = await ctx.runMutation(internal.chat.append, { role: 'user', text: question })
 
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
     const writer = writable.getWriter()
     const encoder = new TextEncoder()
-    // La réponse part tout de suite ; le flux Gemini y est recopié au fil de l'eau.
+    // La réponse part tout de suite ; le flux du modèle y est recopié au fil de l'eau.
     void (async () => {
       let answer = ''
       const emit = (text: string) => {
@@ -135,8 +143,37 @@ export const ask = httpAction(async (ctx, request) => {
         selections.set(title, selection)
         return summarizeSelection(selection, unknown)
       }
-      const stream = (model: string) =>
-        streamChat({ apiKey: key, model, thinking: chatThinking() }, { system, messages, tools: [SELECTION_TOOL, CHANGES_TOOL], onToolCall }, emit)
+      const stream = async (model: string) => {
+        const startedAt = Date.now()
+        const config = resolveLlmConfigForModel(model, { thinking: resolveChatThinking() })
+        try {
+          const result = await createLlmAdapter(config).streamChat(
+            { system, messages, tools: [SELECTION_TOOL, CHANGES_TOOL], onToolCall },
+            emit,
+          )
+          await logAiCall(ctx, {
+            userId,
+            kind: 'chat',
+            provider: config.provider,
+            model,
+            status: 'ok',
+            durationMs: Date.now() - startedAt,
+            usage: result.usage,
+          })
+          return result
+        } catch (error) {
+          await logAiCall(ctx, {
+            userId,
+            kind: 'chat',
+            provider: config.provider,
+            model,
+            status: 'error',
+            durationMs: Date.now() - startedAt,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          throw error
+        }
+      }
       try {
         try {
           await stream(chat)
