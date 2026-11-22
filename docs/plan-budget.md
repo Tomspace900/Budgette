@@ -16,13 +16,6 @@ codée.
 | Q6 | Combien m'ont coûté les exceptionnelles cette année ? | Total et liste depuis janvier ; les grosses dépenses se lissent sur N mois, comme N petites dépenses |
 | Q7 | Où en est mon épargne (livrets, placements) ? | Écran Épargne, objectifs d'épargne |
 
-## Questions ouvertes
-
-- Contrôle de cohérence : sur une période, l'épargne réelle doit égaler la variation de la somme
-  des soldes des comptes, hors gains de marché du PEA. Un écart signalerait un relevé manquant
-  ou une opération mal classée. Possible seulement avec un solde connu en début et en fin de
-  période pour chaque compte.
-
 ## IA : le chat plutôt que des boutons
 
 Décision : plus de nouveaux boutons ni d'écrans IA. Le classement des opérations à classer reste

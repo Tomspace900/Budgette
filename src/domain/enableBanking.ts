@@ -277,7 +277,10 @@ export function toTransactions(
 const BALANCE_TYPES = ['CLBD', 'ITBD', 'XPCD', 'CLAV', 'ITAV', 'OPBD']
 
 /** Dernier solde comptable connu d'un compte, en centimes. */
-export function closingBalance(balances: readonly EbBalance[], today: string): { amount: number; asOf: string } | undefined {
+export function closingBalance(
+  balances: readonly EbBalance[],
+  today: string,
+): { amount: number; asOf: string; balanceType?: string } | undefined {
   const rank = (b: EbBalance) => {
     const i = BALANCE_TYPES.indexOf(b.balance_type ?? '')
     return i === -1 ? BALANCE_TYPES.length : i
@@ -287,7 +290,11 @@ export function closingBalance(balances: readonly EbBalance[], today: string): {
     .sort((a, b) => rank(a) - rank(b))[0]
   if (!best) return undefined
   const asOf = best.reference_date && ISO_DATE.test(best.reference_date) ? best.reference_date : today
-  return { amount: parseDecimalAmount(best.balance_amount.amount), asOf }
+  return {
+    amount: parseDecimalAmount(best.balance_amount.amount),
+    asOf,
+    ...(best.balance_type ? { balanceType: best.balance_type } : {}),
+  }
 }
 
 /** Compte de la banque, désigné par son numéro : il fait l'identifiant de ses opérations (`readTransactions`). */

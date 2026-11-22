@@ -24,7 +24,7 @@ import type { Id } from './_generated/dataModel'
 import { type ActionCtx, action, internalAction, internalMutation, internalQuery, type MutationCtx, mutation, type QueryCtx, query } from './_generated/server'
 import { BankApiError, bankApi, bankApiConfigured } from './bankApi'
 import { reconcileAll, toDomain, upsertTransactions } from './flows'
-import { setBalances } from './ledger'
+import { setBalances, upsertBalanceSnapshots } from './ledger'
 import { allowedOrigins, firstUserId, ownerId, relyingParty, requireOwner } from './lib'
 import { scheduleNaming } from './naming'
 import { bank, transactionFields } from './schema'
@@ -611,12 +611,30 @@ export const saveSync = internalMutation({
     sessionId: v.string(),
     uid: v.string(),
     transactions: v.array(transaction),
-    closing: v.optional(v.object({ account: v.string(), amount: v.number(), asOf: v.string() })),
+    closing: v.optional(
+      v.object({
+        account: v.string(),
+        amount: v.number(),
+        asOf: v.string(),
+        balanceType: v.optional(v.string()),
+      }),
+    ),
   },
   returns: v.number(),
   handler: async (ctx, { userId, sessionId, uid, transactions, closing }) => {
     const added = await upsertTransactions(ctx, userId, transactions)
-    if (closing) await setBalances(ctx, userId, [closing])
+    if (closing) {
+      await setBalances(ctx, userId, [{ account: closing.account, amount: closing.amount, asOf: closing.asOf }])
+      await upsertBalanceSnapshots(ctx, userId, [
+        {
+          account: closing.account,
+          asOf: closing.asOf,
+          amount: closing.amount,
+          source: 'bank',
+          ...(closing.balanceType !== undefined ? { balanceType: closing.balanceType } : {}),
+        },
+      ])
+    }
     await patchLinkAccount(ctx, userId, sessionId, uid, { syncedAt: new Date().toISOString() })
     if (added > 0) await scheduleNaming(ctx)
     return added

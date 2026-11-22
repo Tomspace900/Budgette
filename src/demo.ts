@@ -114,6 +114,9 @@ export function loadDemo(): void {
   useLedger.setState({
     loaded: true,
     transactions: initialTxs,
+    balanceSnapshots: files.flatMap((f) =>
+      (f.balanceSnapshots ?? []).map((s) => ({ ...s, source: 'csv' as const })),
+    ),
     ...initialMeta,
     imports: files.map((f, i) => ({
       id: `demo-${i}`,

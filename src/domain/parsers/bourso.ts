@@ -46,6 +46,7 @@ export function parseBourso(text: string): ParsedFile {
   const seen = new Map<string, number>()
   const accounts: StatementAccount[] = []
   const closingBalances: ParsedFile['closingBalances'] = {}
+  const dailyBalances = new Map<string, Map<string, number>>()
   const transactions = rows.map((row, i): Transaction => {
     if (row.length < EXPECTED_HEADER.length) {
       throw new Error(`Export BoursoBank : ligne ${i + 2} incomplète.`)
@@ -72,8 +73,17 @@ export function parseBourso(text: string): ParsedFile {
     seen.set(key, rank + 1)
 
     // Le fichier est trié du plus récent au plus ancien.
-    if (closingBalances[account] === undefined && row[COL.valueDate] === bookedOn) {
-      closingBalances[account] = parseDecimalAmount(row[COL.balance])
+    if (row[COL.valueDate] === bookedOn && row[COL.balance].trim() !== '') {
+      const bal = parseDecimalAmount(row[COL.balance])
+      if (closingBalances[account] === undefined) {
+        closingBalances[account] = bal
+      }
+      let days = dailyBalances.get(account)
+      if (!days) {
+        days = new Map()
+        dailyBalances.set(account, days)
+      }
+      if (!days.has(bookedOn)) days.set(bookedOn, bal)
     }
 
     return {
@@ -94,6 +104,19 @@ export function parseBourso(text: string): ParsedFile {
     }
   })
 
+  const balanceSnapshots: { account: string; asOf: string; amount: number }[] = []
+  for (const [account, days] of dailyBalances) {
+    const sorted = [...days.keys()].sort()
+    const first = sorted[0]
+    const last = sorted[sorted.length - 1]
+    if (first !== undefined) {
+      balanceSnapshots.push({ account, asOf: first, amount: days.get(first)! })
+    }
+    if (last !== undefined && last !== first) {
+      balanceSnapshots.push({ account, asOf: last, amount: days.get(last)! })
+    }
+  }
+
   const dates = transactions.map((t) => t.bookedOn).sort()
   return {
     bank: 'boursobank',
@@ -103,6 +126,7 @@ export function parseBourso(text: string): ParsedFile {
     to: dates[dates.length - 1] ?? '',
     balanceCheck: checkBalances(rows),
     closingBalances,
+    balanceSnapshots,
   }
 }
 

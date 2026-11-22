@@ -510,6 +510,98 @@ describe('previewRule', () => {
   })
 })
 
+describe('cohérence', () => {
+  it('enregistre balanceSnapshots à l’import et vérifie la cohérence compte par compte et le pont', async () => {
+    const { t, owner } = await setup()
+    await owner.mutation(api.settings.addAccount, {
+      id: 'bourso',
+      bank: 'boursobank',
+      type: 'current',
+      name: 'Perso',
+    })
+    await owner.mutation(api.ledger.importFile, {
+      ...file([
+        tx('t1', { bookedOn: '2026-09-05', date: '2026-09-05', amount: -4000 }),
+        tx('t2', { bookedOn: '2026-09-12', date: '2026-09-12', amount: -6000 }),
+      ]),
+      closingBalances: [{ account: 'bourso', amount: 90000, asOf: '2026-09-30' }],
+      balanceSnapshots: [
+        { account: 'bourso', amount: 100000, asOf: '2026-08-31' },
+        { account: 'bourso', amount: 90000, asOf: '2026-09-30' },
+      ],
+    })
+
+    const report = await owner.query(api.ledger.coherence, { today: '2026-10-01' })
+    expect(report.hasIssues).toBe(false)
+    expect(report.accounts[0]).toMatchObject({
+      account: 'bourso',
+      status: 'ok',
+      from: '2026-08-31',
+      to: '2026-09-30',
+      totalDiscrepancy: 0,
+    })
+    expect(report.bridge).toMatchObject({
+      from: '2026-08-31',
+      to: '2026-09-30',
+      cashDelta: -10000,
+      residual: 0,
+      realSavings: -10000,
+    })
+
+    // Un snapshot de fin incohérent déclenche un écart réel.
+    await owner.mutation(api.ledger.importFile, {
+      ...file([tx('t1', { bookedOn: '2026-09-05', date: '2026-09-05', amount: -4000 })]),
+      closingBalances: [{ account: 'bourso', amount: 85000, asOf: '2026-09-30' }],
+      balanceSnapshots: [{ account: 'bourso', amount: 85000, asOf: '2026-09-30' }],
+    })
+    const mismatch = await owner.query(api.ledger.coherence, { today: '2026-10-01' })
+    expect(mismatch.hasIssues).toBe(true)
+    expect(mismatch.accounts[0]).toMatchObject({ status: 'mismatch', totalDiscrepancy: -5000 })
+
+    // La purge du compte supprime aussi ses balanceSnapshots.
+    await owner.mutation(api.settings.removeAccount, { id: 'bourso' })
+    const userId = await t.run(async (ctx) => (await ctx.db.query('users').first())!._id)
+    await t.mutation(internal.ledger.purgeAccount, { userId, account: 'bourso', bank: 'boursobank' })
+    const remaining = await t.run(async (ctx) => ctx.db.query('balanceSnapshots').collect())
+    expect(remaining).toEqual([])
+  })
+
+  it('signale un virement interne orphelin avec son libellé choisi et refuse un accès étranger', async () => {
+    const { owner, other } = await setup()
+    await owner.mutation(api.settings.addAccount, { id: 'bourso', bank: 'boursobank', type: 'current', name: 'Perso' })
+    await owner.mutation(api.settings.setOwnerNames, { ownerNames: ['Camille Dupont'] })
+    await owner.mutation(
+      api.ledger.importFile,
+      file([
+        tx('o1', {
+          kind: 'transfer',
+          amount: -20000,
+          label: 'DUPONT Camille',
+          rawLabel: 'VIR SEPA DUPONT Camille',
+          bookedOn: '2026-09-10',
+          date: '2026-09-10',
+        }),
+      ]),
+    )
+    await owner.mutation(api.annotations.name, { txId: 'o1', label: 'Virement vers Livret' })
+
+    const report = await owner.query(api.ledger.coherence, { today: '2026-09-15' })
+    expect(report.hasIssues).toBe(true)
+    expect(report.orphans).toEqual([
+      {
+        txId: 'o1',
+        account: 'bourso',
+        date: '2026-09-10',
+        amount: -20000,
+        label: 'Virement vers Livret',
+        staleOtherAccount: false,
+      },
+    ])
+
+    await expect(other.query(api.ledger.coherence, {})).rejects.toThrow('Accès refusé')
+  })
+})
+
 describe('accès', () => {
   it('refuse un visiteur anonyme et tout compte autre que le propriétaire', async () => {
     const { t, owner, other } = await setup()

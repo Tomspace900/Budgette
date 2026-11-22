@@ -3,9 +3,11 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { accountType } from '@/domain/accounts'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { indexByRef } from '@/domain/ai/refs'
+import { computeCoherence, type CoherenceReport } from '@/domain/coherence'
+import { todayIso } from '@/domain/pace'
 import { searchTransactions } from '@/domain/search'
 import { isValidRule, resolveCategory, ruleMatches } from '@/domain/settings'
-import type { Transaction } from '@/domain/types'
+import type { BalanceSnapshot, Transaction } from '@/domain/types'
 import { isDemo } from '@/lib/convex'
 import { useAi } from '@/store/ai'
 import { useLedger } from '@/store/ledger'
@@ -407,6 +409,37 @@ export function useRulePreview(
   }, [enabled, valid, normalizedDraft, demoTxs, limit, key, debouncedKey, remote])
 }
 
+/** Rapport de cohérence comptable (serveur en Convex, mémoire en mode démo). */
+export function useCoherence(): { report: CoherenceReport | null; loading: boolean } {
+  const remote = useQuery(api.ledger.coherence, isDemo ? 'skip' : {})
+  const demoTxs = useLedger((s) => (isDemo ? s.transactions : EMPTY_TXS))
+  const demoSnapshots = useLedger((s) => (isDemo ? s.balanceSnapshots : EMPTY_SNAPSHOTS))
+  const demoImports = useLedger((s) => (isDemo ? s.imports : EMPTY_IMPORTS))
+  const demoExc = useLedger((s) => (isDemo ? s.exceptionalIds : EMPTY_STRS))
+  const settings = useSettings()
+
+  return useMemo(() => {
+    if (isDemo) {
+      return {
+        report: computeCoherence({
+          transactions: demoTxs,
+          accounts: settings.accounts ?? [],
+          snapshots: demoSnapshots,
+          imports: demoImports,
+          settings,
+          exceptionalIds: new Set(demoExc),
+          today: todayIso(),
+        }),
+        loading: false,
+      }
+    }
+    if (!remote) return { report: null, loading: true }
+    return { report: remote, loading: false }
+  }, [remote, demoTxs, demoSnapshots, demoImports, demoExc, settings])
+}
+
 const EMPTY_TXS: Transaction[] = []
 const EMPTY_STRS: string[] = []
 const EMPTY_ANNS: AnnotationItem[] = []
+const EMPTY_SNAPSHOTS: BalanceSnapshot[] = []
+const EMPTY_IMPORTS: { accounts: string[] }[] = []

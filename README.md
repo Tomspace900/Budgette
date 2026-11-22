@@ -412,6 +412,23 @@ suit donc plus exactement la variation des soldes.
   était investi avant le premier relevé, projetés avec les cibles des objectifs de placement et
   un rendement supposé.
 
+### Contrôle de cohérence
+
+Vérifie automatiquement l'intégrité des relevés sur trois niveaux (`src/domain/coherence.ts`,
+affiché dans Réglages → Données, avec une bannière dans l'Aperçu uniquement en cas d'écart réel) :
+
+1. **Par compte** : pour chaque compte disposant d'au moins deux soldes clôturés (`balanceSnapshots`,
+   extraits des exports CSV BoursoBank et des synchronisations Enable Banking), vérifie que la
+   variation de solde entre deux bornes égale exactement la somme des opérations comptabilisées sur
+   l'intervalle, et relève tout `balanceCheck.mismatches` signalé à l'import.
+2. **Virements internes orphelins** : recense les mouvements internes sans miroir (hors paires
+   internes Trade Republic), en distinguant ceux postérieurs au dernier mouvement connu d'un autre
+   compte déclaré (relevé en retard) des anomalies réelles.
+3. **Pont `Variation des soldes ↔ Épargne réelle`** : dès que tous les comptes courants et livrets
+   actifs couvrent une période commune par des soldes clôturés, décompose exactement l'écart entre
+   variation des soldes, achats nets sur placements, décalage de coupure (salaires ≥ 25, cartes
+   `date ≠ bookedOn`), effet du lissage et écart résiduel.
+
 ### Ce que les comptes déterminent encore
 
 Le classement et la marge ne dépendent que des catégories et des rattachements. Le type d'un

@@ -107,6 +107,9 @@ export function statementFor(parsed: ParsedFile, account: Account): { file: Pars
   const transactions = parsed.transactions.filter((t) => t.account === statement.key).map((t) => ({ ...t, account: account.id }))
   const dates = transactions.map((t) => t.bookedOn).sort()
   const balance = parsed.closingBalances[statement.key]
+  const balanceSnapshots = parsed.balanceSnapshots
+    ?.filter((s) => s.account === statement.key)
+    .map((s) => ({ ...s, account: account.id }))
   return {
     file: {
       ...parsed,
@@ -115,6 +118,7 @@ export function statementFor(parsed: ParsedFile, account: Account): { file: Pars
       from: dates[0] ?? '',
       to: dates.at(-1) ?? '',
       closingBalances: balance === undefined ? {} : { [account.id]: balance },
+      ...(balanceSnapshots && balanceSnapshots.length > 0 ? { balanceSnapshots } : {}),
     },
     number: account.number === undefined ? statement.number : undefined,
   }
