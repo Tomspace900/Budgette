@@ -28,13 +28,35 @@ const TYPES = (Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map((type) => (
   value: type,
   label: ACCOUNT_TYPE_LABEL[type],
 }))
-const BANKS = BANK_ADAPTERS.map((adapter) => ({ value: adapter.id, label: adapter.displayName }))
 const COUNTRIES = ['FR', 'DE', 'BE', 'ES', 'NL', 'LT', 'IT', 'LU', 'IE', 'AT', 'PT', 'FI', 'SE', 'DK', 'PL'] as const
 const COUNTRY_OPTIONS = COUNTRIES.map((code) => ({ value: code, label: code }))
-const SOURCE_EB = '__eb__'
-const SOURCE_MANUAL = '__manual__'
 
 type AvailableBank = FunctionReturnType<typeof api.banks.available>[number]
+
+interface BankChoice {
+  key: string
+  bank: Bank
+  label: string
+  bankName?: string
+  aspsp?: { name: string; country: string }
+  beta?: boolean
+}
+
+/** Banques du registre absentes d'Enable Banking (ex. Trade Republic, alimentée par CSV). */
+const CSV_ONLY_BANKS: BankChoice[] = BANK_ADAPTERS.filter(
+  (a) => !hasConnector({ bank: a.id, type: 'current' }) && !hasConnector({ bank: a.id, type: 'savings' }),
+).map((a) => ({
+  key: `adapter:${a.id}`,
+  bank: a.id,
+  label: a.displayName,
+}))
+
+/** Banques du registre (repli hors Enable Banking / mode démo). */
+const FALLBACK_BANKS: BankChoice[] = BANK_ADAPTERS.map((a) => ({
+  key: `adapter:${a.id}`,
+  bank: a.id,
+  label: a.displayName,
+}))
 
 const TYPE_ORDER: Record<AccountType, number> = { current: 0, investment: 1, savings: 2 }
 
@@ -126,30 +148,19 @@ function DeclareAccount({ connector, onDone }: { connector: boolean; onDone: () 
   const listBanks = useAction(api.banks.available)
   const canSearchEb = connector && !isDemo
 
-  const [choice, setChoice] = useState<string>('boursobank')
   const [country, setCountry] = useState<string>('FR')
   const [query, setQuery] = useState('')
   const [byCountry, setByCountry] = useState<Record<string, AvailableBank[]>>({})
   const [loadError, setLoadError] = useState<{ country: string; message: string } | null>(null)
-  const [selectedAspsp, setSelectedAspsp] = useState<AvailableBank | null>(null)
-  const [customBank, setCustomBank] = useState('')
+  const [selected, setSelected] = useState<BankChoice | null>(null)
   const [type, setType] = useState<AccountType>('current')
   const [name, setName] = useState('')
 
-  const bankOptions = useMemo(
-    () => [
-      ...BANKS,
-      ...(canSearchEb ? [{ value: SOURCE_EB, label: 'Enable Banking' }] : []),
-      { value: SOURCE_MANUAL, label: 'Autre banque' },
-    ],
-    [canSearchEb],
-  )
-
   const countryError = loadError?.country === country ? loadError.message : null
-  const loading = choice === SOURCE_EB && canSearchEb && byCountry[country] === undefined && countryError === null
+  const loading = canSearchEb && byCountry[country] === undefined && countryError === null
 
   useEffect(() => {
-    if (choice !== SOURCE_EB || !canSearchEb || byCountry[country] !== undefined) return
+    if (!canSearchEb || byCountry[country] !== undefined) return
     let cancelled = false
     listBanks({ country })
       .then((list) => {
@@ -163,49 +174,53 @@ function DeclareAccount({ connector, onDone }: { connector: boolean; onDone: () 
     return () => {
       cancelled = true
     }
-  }, [choice, canSearchEb, country, byCountry, listBanks])
+  }, [canSearchEb, country, byCountry, listBanks])
 
-  const filteredAspsps = useMemo(() => {
-    const list = byCountry[country] ?? []
-    const needle = fold(clean(query))
-    const matches = needle === '' ? list : list.filter((a) => fold(a.name).includes(needle))
-    return matches.slice(0, 60)
-  }, [byCountry, country, query])
-
-  let bank: Bank | undefined
-  let bankName: string | undefined
-  let aspsp: { name: string; country: string } | undefined
-  if (choice === SOURCE_EB) {
-    if (selectedAspsp) {
-      bank = selectedAspsp.bank
-      bankName = getBankAdapter(selectedAspsp.bank) ? undefined : selectedAspsp.name
-      aspsp = { name: selectedAspsp.name, country: selectedAspsp.country }
+  const options = useMemo((): BankChoice[] => {
+    const base: BankChoice[] = canSearchEb
+      ? [
+          ...(byCountry[country] ?? []).map((a) => ({
+            key: `aspsp:${a.name}:${a.country}`,
+            bank: a.bank,
+            label: a.name,
+            bankName: getBankAdapter(a.bank) ? undefined : a.name,
+            aspsp: { name: a.name, country: a.country },
+            beta: a.beta,
+          })),
+          ...CSV_ONLY_BANKS,
+        ]
+      : FALLBACK_BANKS
+    const cleaned = clean(query)
+    const needle = fold(cleaned)
+    const matches = (needle === '' ? base : base.filter((o) => fold(o.label).includes(needle))).slice(0, 60)
+    if (cleaned !== '' && !matches.some((o) => fold(o.label) === needle)) {
+      const slug = bankSlugOf(cleaned)
+      matches.push({
+        key: `custom:${slug}`,
+        bank: slug,
+        label: cleaned,
+        bankName: getBankAdapter(slug) ? undefined : cleaned,
+      })
     }
-  } else if (choice === SOURCE_MANUAL) {
-    const label = clean(customBank)
-    if (label !== '') {
-      bank = bankSlugOf(label)
-      bankName = getBankAdapter(bank) ? undefined : label
-    }
-  } else {
-    bank = choice
-  }
+    return matches
+  }, [canSearchEb, byCountry, country, query])
 
+  const bank = selected?.bank
   const previewBank = bank ?? 'boursobank'
   const direct = connector && bank !== undefined && hasConnector({ bank, type })
   const csv = bank !== undefined && supportsCsv(bank)
-  const canSubmit = bank !== undefined && clean(name) !== ''
+  const canSubmit = selected !== null && clean(name) !== ''
 
   return (
     <form
       className="space-y-5 p-4"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!bank || clean(name) === '') return
+        if (!selected || clean(name) === '') return
         addAccount({
-          bank,
-          ...(bankName ? { bankName } : {}),
-          ...(aspsp ? { aspsp } : {}),
+          bank: selected.bank,
+          ...(selected.bankName ? { bankName: selected.bankName } : {}),
+          ...(selected.aspsp ? { aspsp: selected.aspsp } : {}),
           type,
           name: clean(name),
         })
@@ -213,79 +228,63 @@ function DeclareAccount({ connector, onDone }: { connector: boolean; onDone: () 
       }}
     >
       <Field label="Banque">
-        <Picker
-          label="Banque"
-          value={choice}
-          onChange={(next) => {
-            setChoice(next)
-            setLoadError(null)
-          }}
-          options={bankOptions}
-          className="h-10 w-full"
-        />
-        {choice === SOURCE_EB && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            {canSearchEb && (
               <Picker
                 label="Pays"
                 value={country}
                 onChange={(next) => {
                   setCountry(next)
-                  setSelectedAspsp(null)
+                  setLoadError(null)
+                  if (selected?.aspsp) setSelected(null)
                 }}
                 options={COUNTRY_OPTIONS}
                 className="h-10 w-20 shrink-0"
               />
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <input
-                  aria-label="Rechercher une banque"
-                  placeholder="Rechercher…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className={cn(inputClass, 'h-10 w-full pl-8')}
-                />
-              </div>
-            </div>
-            {countryError && <p className="text-xs text-destructive">{countryError}</p>}
-            {loading && <p className="text-xs text-muted-foreground">Chargement…</p>}
-            {!loading && !countryError && byCountry[country] !== undefined && (
-              <div className="max-h-48 overflow-y-auto overscroll-contain rounded-lg border p-1">
-                {filteredAspsps.length === 0 ? (
-                  <p className="px-2 py-2 text-xs text-muted-foreground">Aucune banque</p>
-                ) : (
-                  filteredAspsps.map((a) => {
-                    const active = selectedAspsp?.name === a.name && selectedAspsp?.country === a.country
-                    return (
-                      <button
-                        key={`${a.name}:${a.country}`}
-                        type="button"
-                        onClick={() => setSelectedAspsp(a)}
-                        className={cn(
-                          'flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm transition-colors hover:bg-accent',
-                          active && 'bg-accent font-medium',
-                        )}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                        {a.beta && <span className="shrink-0 text-[11px] text-muted-foreground">bêta</span>}
-                        {active && <Check className="size-3.5 shrink-0" aria-hidden />}
-                      </button>
-                    )
-                  })
-                )}
-              </div>
             )}
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <input
+                aria-label="Rechercher une banque"
+                placeholder="Rechercher une banque…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className={cn(inputClass, 'h-10 w-full pl-8')}
+              />
+            </div>
           </div>
-        )}
-        {choice === SOURCE_MANUAL && (
-          <input
-            aria-label="Nom de la banque"
-            placeholder="Nom de la banque"
-            value={customBank}
-            onChange={(e) => setCustomBank(e.target.value)}
-            className={cn(inputClass, 'h-10 w-full')}
-          />
-        )}
+          {countryError && <p className="text-xs text-destructive">{countryError}</p>}
+          {loading && <p className="text-xs text-muted-foreground">Chargement…</p>}
+          {!loading && (
+            <div className="max-h-48 overflow-y-auto overscroll-contain rounded-lg border p-1">
+              {options.length === 0 ? (
+                <p className="px-2 py-2 text-xs text-muted-foreground">Aucune banque</p>
+              ) : (
+                options.map((o) => {
+                  const active = selected?.key === o.key
+                  return (
+                    <button
+                      key={o.key}
+                      type="button"
+                      onClick={() => setSelected(o)}
+                      className={cn(
+                        'flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm transition-colors hover:bg-accent',
+                        active && 'bg-accent font-medium',
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {o.key.startsWith('custom:') ? `Autre : ${o.label}` : o.label}
+                      </span>
+                      {o.beta && <span className="shrink-0 text-[11px] text-muted-foreground">bêta</span>}
+                      {active && <Check className="size-3.5 shrink-0" aria-hidden />}
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          )}
+        </div>
       </Field>
       <Field label="Type">
         <Picker
