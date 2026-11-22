@@ -59,6 +59,32 @@ describe('sauvegarde', () => {
     expect(restored.settings).toEqual(settings)
   })
 
+  it('préserve bankName et aspsp sur les comptes hors registre', () => {
+    const withCustomBank = {
+      ...settings,
+      accounts: [
+        ...(settings.accounts ?? []),
+        {
+          id: 'ca-1',
+          bank: 'credit-agricole',
+          bankName: 'Crédit Agricole',
+          aspsp: { name: 'Crédit Agricole', country: 'FR' },
+          type: 'current' as const,
+          name: 'Compte joint',
+        },
+      ],
+    }
+    const restored = parseBackup(JSON.stringify(buildBackup(ledger, withCustomBank, new Date('2026-09-30T12:00:00Z'))))
+    expect(restored.settings.accounts?.find((a) => a.id === 'ca-1')).toEqual({
+      id: 'ca-1',
+      bank: 'credit-agricole',
+      bankName: 'Crédit Agricole',
+      aspsp: { name: 'Crédit Agricole', country: 'FR' },
+      type: 'current',
+      name: 'Compte joint',
+    })
+  })
+
   it('sauvegarde les libellés choisis à part des opérations', () => {
     const named = { ...ledger, transactions: [{ ...transactions[1], customLabel: 'Ikea', description: 'meubles' }, transactions[0]] }
     const restored = parseBackup(JSON.stringify(buildBackup(named, settings, new Date())))

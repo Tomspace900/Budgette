@@ -1,9 +1,10 @@
-import { type Account, BANK_NAME, sameNumber } from './accounts'
+import { type Account, sameNumber } from './accounts'
+import { bankDisplayName, bankSlugOf, getBankAdapter } from './banks'
 import { budgetMonthOf } from './budgetMonth'
 import { parseDecimalAmount } from './money'
-import { readLabel } from './parsers/bourso'
-import { cleanLabel, kindOf } from './parsers/caisseEpargne'
 import type { AccountId, Bank, Transaction, TxKind } from './types'
+
+export { bankSlugOf }
 
 /*
  * Lecture des réponses de l'API Enable Banking (accès aux comptes DSP2), transformées en
@@ -77,11 +78,7 @@ const fold = (text: string) =>
 
 /** Banque Budgette d'une banque de l'API, d'après son nom ; absente, Budgette ne la lit pas encore. */
 export function bankOfAspsp(name: string): Bank | undefined {
-  const folded = fold(name)
-  if (folded.includes('bourso')) return 'boursobank'
-  if (/caisse d.?epargne/.test(folded)) return 'caisseepargne'
-  if (folded.includes('trade republic')) return 'traderepublic'
-  return undefined
+  return getBankAdapter(bankSlugOf(name))?.id
 }
 
 /**
@@ -95,21 +92,25 @@ export function accountNumberOf(iban: string | null | undefined): string | undef
 }
 
 /** Une carte : la banque la présente comme un compte à part (BoursoBank). */
-export const isCardAccount = (account: EbSessionAccount): boolean => account.cash_account_type === 'CARD'
+export const isCardAccount = (account: EbSessionAccount, bank?: Bank): boolean => {
+  const skip = bank !== undefined ? (getBankAdapter(bank)?.eb?.skipCardAccounts ?? true) : true
+  return skip && account.cash_account_type === 'CARD'
+}
 
 /**
  * Compte d'une session, en compte Budgette proposé : à rapprocher des comptes connus comme ceux
  * d'un relevé. Le `name` d'un compte courant est souvent le nom du titulaire : on ne le garde que
  * pour une carte (« Carte Visa Ultim - M. … » → « Carte Visa Ultim ») ou un livret.
  */
-export function sessionAccount(account: EbSessionAccount, bank: Bank): Account {
+export function sessionAccount(account: EbSessionAccount, bank: Bank, bankName?: string): Account {
   const number = accountNumberOf(account.account_id?.iban)
-  const card = isCardAccount(account)
+  const card = isCardAccount(account, bank)
   const given = account.name?.split(' - ')[0]?.trim() ?? ''
   const kind = fold(`${given} ${account.product ?? ''} ${account.details ?? ''}`)
   const type =
     account.cash_account_type === 'SVGS' || /livret|ldd|lep\b/.test(kind) ? 'savings' : /\bpea\b|titres/.test(kind) ? 'investment' : 'current'
-  const name = card ? (/carte|card/i.test(given) ? given : `Carte ${given}`.trim()) : type === 'current' ? BANK_NAME[bank] : given || BANK_NAME[bank]
+  const label = bankDisplayName(bank, bankName)
+  const name = card ? (/carte|card/i.test(given) ? given : `Carte ${given}`.trim()) : type === 'current' ? label : given || label
   // Sans IBAN (une carte), l'empreinte du compte le retrouve d'un accès à l'autre.
   const key = number ?? account.identification_hash ?? account.uid
   return { id: card ? `${bank}:carte:${key}` : `${bank}:${key}`, bank, type, name, number }
@@ -120,20 +121,42 @@ export function sessionAccount(account: EbSessionAccount, bank: Bank): Account {
  * ses paiements partent du compte courant, elle prend donc son numéro, et se rattache à lui comme
  * un relevé qui le nomme. Elle garde son propre identifiant, qui distingue ses opérations.
  */
-export function sessionAccounts(accounts: readonly EbSessionAccount[], bank: Bank): Account[] {
-  const proposed = accounts.map((a) => sessionAccount(a, bank))
-  const current = proposed.filter((p, i) => accounts[i].cash_account_type !== 'CARD' && p.type === 'current' && p.number)
+export function sessionAccounts(accounts: readonly EbSessionAccount[], bank: Bank, bankName?: string): Account[] {
+  const proposed = accounts.map((a) => sessionAccount(a, bank, bankName))
+  const current = proposed.filter((p, i) => !isCardAccount(accounts[i], bank) && p.type === 'current' && p.number)
   return proposed.map((p, i) =>
-    accounts[i].cash_account_type === 'CARD' && current.length === 1 ? { ...p, number: current[0].number } : p,
+    isCardAccount(accounts[i], bank) && current.length === 1 ? { ...p, number: current[0].number } : p,
   )
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
-/** « … FACT 120826 » : date d'achat d'une carte Caisse d'Épargne. */
-function factureDate(raw: string): string | undefined {
-  const match = /\bFACT (\d{2})(\d{2})(\d{2})$/.exec(raw)
-  return match ? `20${match[3]}-${match[2]}-${match[1]}` : undefined
+/** Correspondance entre codes famille / sous-famille ISO 20022 et nature Budgette. */
+const ISO_KINDS: Record<string, TxKind> = {
+  CCRD: 'card',
+  POSD: 'card',
+  POSC: 'card',
+  CWDL: 'withdrawal',
+  IDDT: 'directDebit',
+  RDDT: 'directDebit',
+  PMDD: 'directDebit',
+  ICDT: 'transfer',
+  RCDT: 'transfer',
+  SALA: 'transfer',
+  STDO: 'transfer',
+  INTR: 'interest',
+  SECU: 'trade',
+}
+
+function isoKindOf(bankCode?: EbTransaction['bank_transaction_code']): TxKind | undefined {
+  if (!bankCode) return undefined
+  const parts = [bankCode.sub_code, bankCode.code]
+    .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+    .flatMap((s) => s.toUpperCase().split(/[^A-Z0-9]+/).reverse())
+  for (const token of parts) {
+    if (token in ISO_KINDS) return ISO_KINDS[token]
+  }
+  return undefined
 }
 
 function genericLabel(raw: string): { kind: TxKind; name: string } {
@@ -147,16 +170,20 @@ function genericLabel(raw: string): { kind: TxKind; name: string } {
 /**
  * Nature, nom lisible et date d'achat, lus dans le libellé comme le fait le relevé de la même
  * banque : une opération reçue par l'API ressemble ainsi à celle du CSV, et les règles qui
- * lisent le libellé continuent de s'appliquer.
+ * lisent le libellé continuent de s'appliquer. Sans adaptateur dédié, les codes ISO 20022
+ * priment avant le repli sur le libellé générique.
  */
-function describe(bank: Bank, raw: string, bankType: string): { kind: TxKind; name: string; date?: string } {
-  if (bank === 'boursobank') return readLabel(raw)
-  if (bank === 'caisseepargne') {
-    // L'API ajoute le numéro de carte masqué (« … FACT 250826 344407******7 »), absent du relevé.
-    const text = raw.replace(/\s+\d+\*+\d*$/, '')
-    return { kind: kindOf(bankType, text), name: cleanLabel(text), date: factureDate(text) }
-  }
-  return genericLabel(raw)
+function describe(
+  bank: Bank,
+  raw: string,
+  bankType: string,
+  bankCode?: EbTransaction['bank_transaction_code'],
+): { kind: TxKind; name: string; date?: string } {
+  const adapter = getBankAdapter(bank)
+  if (adapter?.eb?.describe) return adapter.eb.describe(raw, bankType)
+  const generic = genericLabel(raw)
+  const isoKind = isoKindOf(bankCode)
+  return isoKind ? { ...generic, kind: isoKind } : generic
 }
 
 const isPending = (tx: EbTransaction): boolean => tx.status === 'PDNG'
@@ -199,7 +226,7 @@ export function readTransactions(
       counterparty ||
       bankType ||
       'Opération'
-    const read = describe(target.bank, rawLabel, bankType ?? '')
+    const read = describe(target.bank, rawLabel, bankType ?? '', tx.bank_transaction_code)
     // Un libellé que la banque n'a pas su découper : le nom du tiers, quand l'API le donne, est plus lisible.
     const label = read.kind === 'other' && read.name === rawLabel && counterparty ? counterparty : read.name
     // Virement reçu ou émis : la ligne suivante du motif est le nom de l'autre partie (BoursoBank).

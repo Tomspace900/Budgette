@@ -1,4 +1,7 @@
+import { bankDisplayName, hasConnector } from './banks'
 import type { AccountId, Bank, ParsedFile, Transaction } from './types'
+
+export { hasConnector }
 
 /**
  * - current    : compte courant (ou compte espèces) : les dépenses et les revenus y passent
@@ -15,6 +18,10 @@ export type AccountType = 'current' | 'savings' | 'investment'
 export interface Account {
   id: AccountId
   bank: Bank
+  /** Nom affiché de la banque quand elle n'a pas d'adaptateur dédié. */
+  bankName?: string
+  /** Identifiant Enable Banking de la banque (permet la connexion directe). */
+  aspsp?: { name: string; country: string }
   type: AccountType
   name: string
   /** Numéro tel que l'export le donne ; absent pour un compte que son relevé ne numérote pas (Trade Republic). */
@@ -26,30 +33,6 @@ export interface Account {
    * avant, des relevés. Absente, le compte ne vit que de ses relevés.
    */
   syncFrom?: string
-}
-
-export const BANK_NAME: Record<Bank, string> = {
-  boursobank: 'BoursoBank',
-  traderepublic: 'Trade Republic',
-  caisseepargne: "Caisse d'Épargne",
-}
-
-/** Compte qu'une banque reliée sait lire : le compte courant BoursoBank ou Caisse d'Épargne. */
-export const hasConnector = (account: Pick<Account, 'bank' | 'type'>): boolean =>
-  account.type === 'current' && (account.bank === 'boursobank' || account.bank === 'caisseepargne')
-
-/** Couleur de la banque, en point à droite d'une opération (rose BoursoBank, noir TR, rouge CE). */
-export const BANK_DOT: Record<Bank, string> = {
-  boursobank: 'bg-bourso',
-  traderepublic: 'bg-foreground',
-  caisseepargne: 'bg-caisse-epargne',
-}
-
-/** Même couleur, pour l'icône d'un compte. */
-export const BANK_TEXT: Record<Bank, string> = {
-  boursobank: 'text-bourso',
-  traderepublic: 'text-foreground',
-  caisseepargne: 'text-caisse-epargne',
 }
 
 export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {
@@ -100,7 +83,9 @@ export const sameNumber = (a: string | undefined, b: string | undefined): boolea
  */
 export function statementFor(parsed: ParsedFile, account: Account): { file: ParsedFile; number?: string } {
   if (parsed.bank !== account.bank) {
-    throw new Error(`Ce relevé est un export ${BANK_NAME[parsed.bank]}, pas ${BANK_NAME[account.bank]}.`)
+    throw new Error(
+      `Ce relevé est un export ${bankDisplayName(parsed.bank)}, pas ${bankDisplayName(account.bank, account.bankName)}.`,
+    )
   }
   if (parsed.accounts.length === 0) throw new Error('Ce relevé ne contient aucune opération.')
   let candidates = parsed.accounts

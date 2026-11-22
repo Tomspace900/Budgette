@@ -1,7 +1,8 @@
 import { CalendarClock, CalendarRange } from 'lucide-react'
 import { Amount } from '@/components/Amount'
 import { CategoryIcon } from '@/components/CategoryIcon'
-import { accountOf, BANK_DOT } from '@/domain/accounts'
+import { accountOf } from '@/domain/accounts'
+import { bankDotClass } from '@/domain/banks'
 import { FALLBACK, plannedPoste, resolveCategory } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
@@ -90,9 +91,9 @@ export function TransactionRow({ t, showDate }: { t: Transaction; showDate?: boo
           </span>
         </span>
         <Amount cents={t.amount} tone={internal ? 'muted' : 'auto'} sign className="text-sm" />
-        {/* Un point discret dit la banque : rose BoursoBank, noir Trade Republic, rouge Caisse d'Épargne. */}
+        {/* Un point discret dit la banque : couleur de son adaptateur ou teinte déterministe. */}
         <span
-          className={cn('size-1.5 shrink-0 rounded-full', BANK_DOT[account.bank])}
+          className={cn('size-1.5 shrink-0 rounded-full', bankDotClass(account.bank))}
           title={account.name}
           role="img"
           aria-label={account.name}

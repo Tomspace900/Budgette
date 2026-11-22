@@ -23,6 +23,7 @@ import { requireOwner } from './lib'
 import { recomputeAllSummaries } from './summaries'
 import {
   accountType,
+  aspspValidator,
   bank,
   budgetLineKind,
   categoryNature,
@@ -38,6 +39,8 @@ const targetsValidator = v.object(targetFields)
 const accountValidator = v.object({
   id: v.string(),
   bank,
+  bankName: v.optional(v.string()),
+  aspsp: v.optional(aspspValidator),
   type: accountType,
   name: v.string(),
   number: v.optional(v.string()),
@@ -93,6 +96,8 @@ function accountToDomain(doc: Doc<'accounts'>): Account {
     bank: doc.bank,
     type: doc.type,
     name: doc.name,
+    ...(doc.bankName !== undefined ? { bankName: doc.bankName } : {}),
+    ...(doc.aspsp !== undefined ? { aspsp: doc.aspsp } : {}),
     ...(doc.number !== undefined ? { number: doc.number } : {}),
     ...(doc.goal !== undefined ? { goal: doc.goal } : {}),
     ...(doc.syncFrom !== undefined ? { syncFrom: doc.syncFrom } : {}),
@@ -376,6 +381,8 @@ export const addAccount = mutation({
   args: {
     id: v.string(),
     bank,
+    bankName: v.optional(v.string()),
+    aspsp: v.optional(aspspValidator),
     type: accountType,
     name: v.string(),
     number: v.optional(v.string()),
@@ -400,6 +407,8 @@ export const updateAccount = mutation({
     patch: v.object({
       name: v.optional(v.string()),
       type: v.optional(accountType),
+      bankName: v.optional(v.union(v.string(), v.null())),
+      aspsp: v.optional(v.union(aspspValidator, v.null())),
       number: v.optional(v.union(v.string(), v.null())),
       goal: v.optional(v.union(v.string(), v.null())),
     }),
@@ -413,6 +422,8 @@ export const updateAccount = mutation({
     await ctx.db.patch(doc._id, {
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.type !== undefined ? { type: patch.type } : {}),
+      ...(patch.bankName !== undefined ? { bankName: patch.bankName ?? undefined } : {}),
+      ...(patch.aspsp !== undefined ? { aspsp: patch.aspsp ?? undefined } : {}),
       ...(patch.number !== undefined ? { number: patch.number ?? undefined } : {}),
       ...(patch.goal !== undefined ? { goal: patch.goal ?? undefined } : {}),
     })

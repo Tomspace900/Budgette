@@ -66,6 +66,14 @@ describe('banques et comptes', () => {
       type: 'current',
       name: "Caisse d'Épargne",
     })
+    expect(
+      sessionAccount({ uid: 'u3', account_id: { iban: 'FR7630004000010001234567890' }, name: 'M DUPONT', cash_account_type: 'CACC' }, 'credit-agricole', 'Crédit Agricole'),
+    ).toMatchObject({
+      id: 'credit-agricole:00012345678',
+      bank: 'credit-agricole',
+      type: 'current',
+      name: 'Crédit Agricole',
+    })
   })
 })
 
@@ -186,6 +194,36 @@ describe('opérations', () => {
     const ids = toTransactions(raw, BOURSO).map((t) => t.id)
     expect(new Set(ids).size).toBe(2)
     expect(toTransactions(raw, BOURSO).map((t) => t.id)).toEqual(ids)
+  })
+
+  it('classe une banque hors registre depuis les codes ISO 20022 avant le repli générique', () => {
+    const target = { account: 'ca:1', bank: 'credit-agricole' }
+    const cases: [EbTransaction['bank_transaction_code'], string, string][] = [
+      [{ code: 'CCRD', sub_code: 'POSD' }, 'BOULANGERIE', 'card'],
+      [{ code: 'CCRD', sub_code: 'POSC' }, 'REMBOURSEMENT', 'card'],
+      [{ code: 'CCRD', sub_code: 'CWDL' }, 'DAB PARIS', 'withdrawal'],
+      [{ code: 'IDDT', sub_code: 'PMDD' }, 'EDF', 'directDebit'],
+      [{ code: 'RDDT' }, 'IMPOTS', 'directDebit'],
+      [{ code: 'ICDT', sub_code: 'STDO' }, 'LOYER', 'transfer'],
+      [{ code: 'RCDT', sub_code: 'SALA' }, 'PAIE OCTOBRE', 'transfer'],
+      [{ code: 'PMNT-INTR' }, 'INTERETS LIVRET', 'interest'],
+      [{ code: 'SECU' }, 'ETF WORLD', 'trade'],
+    ]
+    for (const [bank_transaction_code, label, expectedKind] of cases) {
+      const [t] = toTransactions(
+        [tx({ remittance_information: [label], bank_transaction_code })],
+        target,
+      )
+      expect(t.kind).toBe(expectedKind)
+      expect(t.label).toBe(label)
+    }
+
+    // Sans code ISO 20022, le repli lit le préfixe générique du libellé.
+    const [fallbackCard] = toTransactions(
+      [tx({ remittance_information: ['CARTE BOULANGERIE'], bank_transaction_code: null })],
+      target,
+    )
+    expect(fallbackCard).toMatchObject({ kind: 'card', label: 'BOULANGERIE' })
   })
 })
 

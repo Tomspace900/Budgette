@@ -65,7 +65,7 @@ interface SettingsState extends Settings {
   /** Déclare un compte ; renvoie son identifiant. */
   addAccount: (account: Omit<Account, 'id'>) => string
   /** Renomme un compte, change son type ou son objectif, lui donne le numéro lu dans un relevé ; la banque reste. */
-  updateAccount: (id: string, patch: Partial<Pick<Account, 'name' | 'type' | 'number' | 'goal'>>) => void
+  updateAccount: (id: string, patch: Partial<Pick<Account, 'name' | 'type' | 'number' | 'goal' | 'bankName' | 'aspsp'>>) => void
   /** Retire un compte déclaré et ses règles « compte » ; ses opérations s'effacent côté serveur (`ledger.removeAccount`). */
   removeAccount: (id: string) => void
   /** Renvoie l'identifiant de l'objectif créé. */
@@ -354,6 +354,8 @@ export const useSettings = create<SettingsState>()((set) => ({
     const wire = {
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.type !== undefined ? { type: patch.type } : {}),
+      ...('bankName' in patch ? { bankName: patch.bankName ?? null } : {}),
+      ...('aspsp' in patch ? { aspsp: patch.aspsp ?? null } : {}),
       ...('number' in patch ? { number: patch.number ?? null } : {}),
       ...('goal' in patch ? { goal: patch.goal ?? null } : {}),
     }
