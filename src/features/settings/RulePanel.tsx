@@ -1,12 +1,16 @@
 import { Landmark, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { AccountIcon } from '@/components/AccountIcon'
+import { Amount } from '@/components/Amount'
 import { CategoryPicker } from '@/components/CategoryPicker'
 import { inputClass, MoneyInput } from '@/components/MoneyInput'
 import { Panel } from '@/components/Panel'
 import { Picker } from '@/components/Picker'
-import { Button } from '@/components/ui/button'
 import { PostePicker } from '@/components/PostePicker'
+import { Button } from '@/components/ui/button'
+import { useRulePreview } from '@/data/ledger'
+import { shownLabel } from '@/domain/labels'
+import { todayIso } from '@/domain/pace'
 import {
   envelopeAt,
   FALLBACK,
@@ -18,10 +22,11 @@ import {
   type Rule,
   ruleCondition,
 } from '@/domain/settings'
-import { todayIso } from '@/domain/pace'
+import type { Transaction } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { removeWithUndo, useSettings } from '@/store/settings'
 import { Field } from './parts'
+import { RuleWordPicker } from './RuleWordPicker'
 import { useAccounts } from './useAccounts'
 
 const accountIcon = <Landmark className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -35,12 +40,14 @@ export function RulePanel({
   open,
   rule,
   initial,
+  transaction,
   onClose,
   onSaved,
 }: {
   open: boolean
   rule: Rule | null
   initial?: Partial<Omit<Rule, 'id'>>
+  transaction?: Transaction
   onClose: () => void
   onSaved?: (rule: Omit<Rule, 'id'>) => void
 }) {
@@ -49,9 +56,11 @@ export function RulePanel({
     <Panel open={open} onClose={onClose} title={rule ? ruleCondition(rule, accounts) : 'Nouvelle règle'}>
       {/* La clé remet le formulaire à zéro pour chaque règle ouverte. */}
       <RuleForm
-        key={rule?.id ?? `new:${initial?.merchant ?? initial?.contains ?? ''}`}
+        key={rule?.id ?? `new:${transaction?.id ?? initial?.merchant ?? initial?.contains ?? ''}`}
+        open={open}
         rule={rule}
         initial={initial}
+        transaction={transaction}
         onDone={(saved) => {
           if (saved) onSaved?.(saved)
           onClose()
@@ -66,12 +75,16 @@ type LabelMode = 'contains' | 'exact'
 const ANY_ACCOUNT = ''
 
 function RuleForm({
+  open,
   rule,
   initial,
+  transaction,
   onDone,
 }: {
+  open: boolean
   rule: Rule | null
   initial?: Partial<Omit<Rule, 'id'>>
+  transaction?: Transaction
   onDone: (saved?: Omit<Rule, 'id'>) => void
 }) {
   const settings = useSettings()
@@ -106,6 +119,7 @@ function RuleForm({
     plannedId: keptPoste === NOT_PLANNED ? undefined : keptPoste,
   }
   const valid = isValidRule(draft) && (amountMode === 'any' || amount > 0)
+  const preview = useRulePreview(draft, open && valid)
   const save = () => {
     if (!valid) return
     if (rule) settings.updateRule(rule.id, draft)
@@ -145,6 +159,9 @@ function RuleForm({
             className={cn(inputClass, 'h-10 min-w-0 flex-1')}
           />
         </div>
+        {transaction && labelMode === 'contains' && (
+          <RuleWordPicker transaction={transaction} value={label} onChange={setLabel} />
+        )}
       </Field>
       <Field label="Montant">
         <div className="flex items-center gap-2">
@@ -188,6 +205,40 @@ function RuleForm({
             settings={settings}
           />
         </Field>
+      )}
+      {valid && (
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="text-muted-foreground">Aperçu</span>
+            <span className="num text-muted-foreground">
+              {preview.loading
+                ? '…'
+                : preview.total === 0
+                  ? 'Aucune opération concernée'
+                  : preview.total === 1
+                    ? '1 opération concernée'
+                    : `${preview.total} opérations concernées`}
+            </span>
+          </div>
+          {preview.sample.length > 0 && (
+            <ul className="divide-y rounded-lg border bg-card">
+              {preview.sample.map((t) => (
+                <li key={t.id} className="flex items-center gap-2.5 px-3 py-2 text-xs">
+                  <span className="num shrink-0 text-muted-foreground">
+                    {t.date.slice(8, 10)}/{t.date.slice(5, 7)}/{t.date.slice(2, 4)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{shownLabel(t)}</span>
+                  <Amount
+                    cents={t.amount}
+                    sign
+                    tone={t.flow === 'internal' ? 'muted' : 'auto'}
+                    className="shrink-0 text-xs"
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       <div className="flex flex-wrap items-center gap-2 pt-2">
         <Button type="submit" disabled={!valid}>

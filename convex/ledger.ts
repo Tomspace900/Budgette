@@ -4,7 +4,7 @@ import { txRef } from '../src/domain/ai/refs'
 import { smoothingOf } from '../src/domain/budget'
 import { shiftMonth } from '../src/domain/budgetMonth'
 import { normalize, parseQuery, searchTransactions } from '../src/domain/search'
-import { DEFAULT_SETTINGS, goalsOf, incomesOf, resolveCategory } from '../src/domain/settings'
+import { DEFAULT_SETTINGS, goalsOf, incomesOf, isValidRule, resolveCategory, ruleMatches } from '../src/domain/settings'
 import type { Transaction } from '../src/domain/types'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
@@ -391,6 +391,75 @@ export const quickSearch = query({
     if (!q.trim()) return { total: 0, items: [] }
     const { transactions } = await runServerSearch(ctx, userId, { query: q })
     return { total: transactions.length, items: transactions.slice(0, 6) }
+  },
+})
+
+/** Aperçu des opérations concernées par un brouillon de règle : compteur total + 5 exemples récents. */
+export const previewRule = query({
+  args: {
+    contains: v.optional(v.string()),
+    merchant: v.optional(v.string()),
+    amount: v.optional(v.number()),
+    account: v.optional(v.string()),
+    mcc: v.optional(v.array(v.string())),
+    limit: v.optional(v.number()),
+  },
+  returns: v.object({
+    total: v.number(),
+    sample: v.array(namedTransaction),
+  }),
+  handler: async (ctx, { limit, ...args }) => {
+    const userId = await requireOwner(ctx)
+    const rule = {
+      categoryId: '',
+      contains: args.contains?.trim() || undefined,
+      merchant: args.merchant?.trim() || undefined,
+      amount: args.amount,
+      account: args.account,
+      mcc: args.mcc && args.mcc.length > 0 ? args.mcc : undefined,
+    }
+    if (!isValidRule(rule)) return { total: 0, sample: [] }
+
+    const searchTerm = rule.merchant ?? (rule.contains && rule.contains.length >= 3 ? rule.contains : undefined)
+    const normalizedSearch = searchTerm ? normalize(searchTerm) : ''
+
+    let docs: Doc<'transactions'>[]
+    if (normalizedSearch) {
+      docs = await ctx.db
+        .query('transactions')
+        .withSearchIndex('search_text', (q) => {
+          let s = q.search('searchText', normalizedSearch).eq('userId', userId).eq('superseded', false)
+          if (rule.account) s = s.eq('account', rule.account)
+          return s
+        })
+        .take(1000)
+    } else if (rule.account) {
+      docs = (
+        await ctx.db
+          .query('transactions')
+          .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', rule.account!))
+          .collect()
+      ).filter((d) => !d.superseded)
+    } else {
+      docs = await ctx.db
+        .query('transactions')
+        .withIndex('by_user_date', (q) => q.eq('userId', userId).eq('superseded', false))
+        .order('desc')
+        .take(2000)
+    }
+
+    const matched = docs
+      .map(toDomain)
+      .filter((t) => ruleMatches(t, rule))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+
+    const maxSample = Math.max(0, Math.min(limit ?? 5, 20))
+    const top = matched.slice(0, maxSample)
+    const annotations = top.length > 0 ? await loadAnnotationsFor(ctx, userId, top.map((t) => t.id)) : []
+    return {
+      total: matched.length,
+      sample: applyNaming(top, annotations),
+    }
   },
 })
 

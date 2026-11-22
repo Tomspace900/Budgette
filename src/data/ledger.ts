@@ -4,7 +4,7 @@ import { accountType } from '@/domain/accounts'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { indexByRef } from '@/domain/ai/refs'
 import { searchTransactions } from '@/domain/search'
-import { resolveCategory } from '@/domain/settings'
+import { isValidRule, resolveCategory, ruleMatches } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { isDemo } from '@/lib/convex'
 import { useAi } from '@/store/ai'
@@ -322,6 +322,57 @@ export function useUnclassified(
     if (!remote) return { transactions: EMPTY_TXS, loading: true }
     return { transactions: remote.transactions, loading: false }
   }, [remote, demoTxs, settings, month, enabled])
+}
+
+/** Aperçu des opérations concernées par un brouillon de règle (serveur en Convex, mémoire en démo). */
+export interface RulePreviewDraft {
+  contains?: string
+  merchant?: string
+  amount?: number
+  account?: string
+  mcc?: string[]
+}
+
+export function useRulePreview(
+  draft: RulePreviewDraft,
+  enabled = true,
+  limit = 5,
+): { total: number; sample: Transaction[]; loading: boolean } {
+  const normalizedDraft = useMemo<RulePreviewDraft>(
+    () => ({
+      contains: draft.contains?.trim() || undefined,
+      merchant: draft.merchant?.trim() || undefined,
+      amount: draft.amount,
+      account: draft.account,
+      mcc: draft.mcc && draft.mcc.length > 0 ? draft.mcc : undefined,
+    }),
+    [draft.contains, draft.merchant, draft.amount, draft.account, draft.mcc],
+  )
+  const valid = isValidRule({ categoryId: '', ...normalizedDraft })
+  const key = enabled && valid ? JSON.stringify(normalizedDraft) : ''
+  const debouncedKey = useDebounced(key, 200)
+  const queryArgs = useMemo(() => {
+    if (isDemo || !debouncedKey) return 'skip' as const
+    const parsed = JSON.parse(debouncedKey) as RulePreviewDraft
+    return limit === 5 ? parsed : { ...parsed, limit }
+  }, [debouncedKey, limit])
+
+  const remote = useQuery(api.ledger.previewRule, queryArgs)
+  const demoTxs = useLedger((s) => (isDemo ? s.transactions : EMPTY_TXS))
+
+  return useMemo(() => {
+    if (!enabled || !valid) return { total: 0, sample: EMPTY_TXS, loading: false }
+    if (isDemo) {
+      const rule = { categoryId: '', ...normalizedDraft }
+      const matched = demoTxs
+        .filter((t) => ruleMatches(t, rule))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+      return { total: matched.length, sample: matched.slice(0, limit), loading: false }
+    }
+    const loading = key !== debouncedKey || remote === undefined
+    if (!remote) return { total: 0, sample: EMPTY_TXS, loading: true }
+    return { total: remote.total, sample: remote.sample, loading }
+  }, [enabled, valid, normalizedDraft, demoTxs, limit, key, debouncedKey, remote])
 }
 
 const EMPTY_TXS: Transaction[] = []

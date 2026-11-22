@@ -266,6 +266,7 @@ function Detail({ t, onSearch }: { t: Transaction; onSearch: (query: string) => 
       <RulePanel
         open={ruleOpen}
         rule={ruleEdit}
+        transaction={t}
         initial={ruleEdit ? undefined : { contains: t.label, categoryId: resolution.categoryId, plannedId: resolution.plannedId }}
         onClose={() => setRuleOpen(false)}
         onSaved={ruleEdit ? undefined : handOverToRule}

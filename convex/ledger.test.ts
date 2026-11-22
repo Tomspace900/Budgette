@@ -409,6 +409,107 @@ describe('résumés mensuels et requêtes ciblées', () => {
   })
 })
 
+describe('previewRule', () => {
+  it('filtre par contains, merchant, amount, account et mcc avec tri date desc et nommage', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.settings.addAccount, { id: 'bourso', bank: 'boursobank', type: 'current', name: 'Bourso' })
+    await owner.mutation(api.settings.addAccount, { id: 'tr', bank: 'traderepublic', type: 'current', name: 'TR' })
+    await owner.mutation(
+      api.ledger.importFile,
+      file([
+        tx('c1', { date: '2026-09-01', bookedOn: '2026-09-01', label: 'CARREFOUR MARKET PARIS', rawLabel: 'CARTE CARREFOUR MARKET PARIS', amount: -4200, account: 'bourso', mcc: '5411' }),
+        tx('c2', { date: '2026-09-05', bookedOn: '2026-09-05', label: 'CARREFOUR CITY LYON', rawLabel: 'CARTE CARREFOUR CITY LYON', amount: -1800, account: 'bourso', mcc: '5411' }),
+        tx('c3', { date: '2026-09-08', bookedOn: '2026-09-08', label: 'CARREFOUR MARKET PARIS', rawLabel: 'CARTE CARREFOUR MARKET PARIS', amount: -4200, account: 'tr', mcc: '5411' }),
+        tx('c4', { date: '2026-09-12', bookedOn: '2026-09-12', label: 'CARREFOUR EXPRESS', rawLabel: 'CARTE CARREFOUR EXPRESS', amount: -900, account: 'bourso' }),
+        tx('c5', { date: '2026-09-15', bookedOn: '2026-09-15', label: 'CARREFOUR DRIVE', rawLabel: 'CARTE CARREFOUR DRIVE', amount: -6500, account: 'bourso' }),
+        tx('c6', { date: '2026-09-20', bookedOn: '2026-09-20', label: 'CARREFOUR BIO', rawLabel: 'CARTE CARREFOUR BIO', amount: -3100, account: 'bourso' }),
+        tx('short', { date: '2026-09-18', bookedOn: '2026-09-18', label: 'BP STATION', rawLabel: 'CARTE BP STATION', amount: -5000, account: 'bourso', mcc: '5541' }),
+      ]),
+    )
+    await owner.mutation(api.annotations.name, { txId: 'c6', label: 'Courses Bio', description: 'fruits et légumes' })
+
+    // contains (≥ 3 car.) : 6 opérations, 5 dans sample par défaut, triées par date desc, avec nommage.
+    const byContains = await owner.query(api.ledger.previewRule, { contains: 'carrefour' })
+    expect(byContains.total).toBe(6)
+    expect(byContains.sample.map((x) => x.id)).toEqual(['c6', 'c5', 'c4', 'c3', 'c2'])
+    expect(byContains.sample[0].customLabel).toBe('Courses Bio')
+    expect(byContains.sample[0].description).toBe('fruits et légumes')
+
+    // limit personnalisé.
+    const limited = await owner.query(api.ledger.previewRule, { contains: 'carrefour', limit: 2 })
+    expect(limited.total).toBe(6)
+    expect(limited.sample.map((x) => x.id)).toEqual(['c6', 'c5'])
+
+    // contains (< 3 car.) : passe par l'index par date.
+    const shortContains = await owner.query(api.ledger.previewRule, { contains: 'BP' })
+    expect(shortContains.total).toBe(1)
+    expect(shortContains.sample.map((x) => x.id)).toEqual(['short'])
+
+    // merchant (libellé exact, insensible à la casse et aux espaces multiples).
+    const byMerchant = await owner.query(api.ledger.previewRule, { merchant: '  carrefour   market paris ' })
+    expect(byMerchant.total).toBe(2)
+    expect(byMerchant.sample.map((x) => x.id)).toEqual(['c3', 'c1'])
+
+    // contains + amount.
+    const byAmount = await owner.query(api.ledger.previewRule, { contains: 'carrefour', amount: -4200 })
+    expect(byAmount.total).toBe(2)
+    expect(byAmount.sample.map((x) => x.id)).toEqual(['c3', 'c1'])
+
+    // account seul et combiné avec contains.
+    const byAccountOnly = await owner.query(api.ledger.previewRule, { account: 'tr' })
+    expect(byAccountOnly.total).toBe(1)
+    expect(byAccountOnly.sample.map((x) => x.id)).toEqual(['c3'])
+
+    const byContainsAccount = await owner.query(api.ledger.previewRule, { contains: 'carrefour', account: 'tr' })
+    expect(byContainsAccount.total).toBe(1)
+    expect(byContainsAccount.sample.map((x) => x.id)).toEqual(['c3'])
+
+    // mcc.
+    const byMcc = await owner.query(api.ledger.previewRule, { mcc: ['5541'] })
+    expect(byMcc.total).toBe(1)
+    expect(byMcc.sample.map((x) => x.id)).toEqual(['short'])
+  })
+
+  it('renvoie vide pour une règle invalide', async () => {
+    const { owner } = await setup()
+    await owner.mutation(api.ledger.importFile, file([tx('a', { label: 'CARREFOUR', amount: -1000 })]))
+
+    expect(await owner.query(api.ledger.previewRule, {})).toEqual({ total: 0, sample: [] })
+    expect(await owner.query(api.ledger.previewRule, { amount: -1000 })).toEqual({ total: 0, sample: [] })
+    expect(await owner.query(api.ledger.previewRule, { contains: '   ' })).toEqual({ total: 0, sample: [] })
+    expect(await owner.query(api.ledger.previewRule, { merchant: '   ' })).toEqual({ total: 0, sample: [] })
+  })
+
+  it('exclut les opérations superseded et isole chaque utilisateur', async () => {
+    const { t, owner, other } = await setup()
+    await owner.mutation(
+      api.ledger.importFile,
+      file([
+        tx('active', { date: '2026-09-10', label: 'CARREFOUR ACTIF', rawLabel: 'CARTE CARREFOUR ACTIF' }),
+        tx('old', { date: '2026-09-11', label: 'CARREFOUR SUP', rawLabel: 'CARTE CARREFOUR SUP' }),
+      ]),
+    )
+    // Marque 'old' comme superseded en base.
+    await t.run(async (ctx) => {
+      const docs = await ctx.db.query('transactions').collect()
+      for (const doc of docs) {
+        if (doc.txId === 'old') await ctx.db.patch(doc._id, { superseded: true })
+      }
+    })
+
+    const res = await owner.query(api.ledger.previewRule, { contains: 'carrefour' })
+    expect(res.total).toBe(1)
+    expect(res.sample.map((x) => x.id)).toEqual(['active'])
+
+    const byAccount = await owner.query(api.ledger.previewRule, { account: 'bourso' })
+    expect(byAccount.total).toBe(1)
+    expect(byAccount.sample.map((x) => x.id)).toEqual(['active'])
+
+    await expect(t.query(api.ledger.previewRule, { contains: 'carrefour' })).rejects.toThrow('Accès refusé')
+    await expect(other.query(api.ledger.previewRule, { contains: 'carrefour' })).rejects.toThrow('Accès refusé')
+  })
+})
+
 describe('accès', () => {
   it('refuse un visiteur anonyme et tout compte autre que le propriétaire', async () => {
     const { t, owner, other } = await setup()
