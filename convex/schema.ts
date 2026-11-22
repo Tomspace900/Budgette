@@ -28,6 +28,7 @@ export const aiCallKind = v.union(
   v.literal('naming'),
   v.literal('test'),
 )
+export const mcpScope = v.union(v.literal('read'), v.literal('write'))
 
 export const projectionValidator = v.object({
   annualRate: v.number(),
@@ -328,4 +329,18 @@ export default defineSchema({
     error: v.optional(v.string()),
     createdAt: v.number(),
   }).index('by_user_time', ['userId', 'createdAt']),
+
+  // Jetons d'accès MCP : secret jamais stocké en clair (SHA-256 hex uniquement).
+  mcpTokens: defineTable({
+    userId: v.id('users'),
+    name: v.string(),
+    prefix: v.string(),
+    tokenHash: v.string(),
+    scope: mcpScope,
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  })
+    .index('by_hash', ['tokenHash'])
+    .index('by_user', ['userId']),
 })

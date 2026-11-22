@@ -440,6 +440,17 @@ de la requête doit correspondre :
 
 Ce qui ne se lit pas ainsi (`>abc`, `foo:bar`) est cherché comme un mot.
 
+## Serveur MCP (`/api/mcp`)
+
+Le déploiement Convex expose un serveur MCP (Streamable HTTP, JSON-RPC 2.0 `2025-03-26`) sur
+`https://<deploiement>.convex.site/api/mcp`, authentifié par `Authorization: Bearer bdg_…`.
+
+- Les jetons se créent et se révoquent dans **Réglages → Compte → Accès MCP** (hors mode `/?demo`),
+  avec une portée `Lecture` ou `Lecture + écriture`. Seule leur empreinte SHA-256 est stockée.
+- **Lecture** (`read` ou `write`) : `get_month_summary`, `list_month_summaries`, `search_transactions`,
+  `get_transaction`, `get_settings`, `list_unclassified`, `get_savings_overview`.
+- **Écriture** (`write` uniquement) : `annotate_transaction`, `create_rule`.
+
 ## Données personnelles
 
 Rien de personnel n'est versionné. Sont ignorés par git :

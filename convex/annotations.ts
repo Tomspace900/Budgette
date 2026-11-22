@@ -114,7 +114,7 @@ export const nameMany = mutation({
   },
 })
 
-async function rename(
+export async function rename(
   ctx: MutationCtx,
   userId: Id<'users'>,
   { txId, label, description, named }: { txId: string; label?: string | null; description?: string | null; named?: boolean },
@@ -258,7 +258,7 @@ export const clearChoices = mutation({
  * Après un changement de catégorie ou de ligne prévue sur `txId` : recalcule `budgetMonth`
  * (si jour >= 25 et revenu de référence) et met à jour les résumés mensuels touchés.
  */
-async function refreshAfterClassification(ctx: MutationCtx, userId: Id<'users'>, txId: string): Promise<void> {
+export async function refreshAfterClassification(ctx: MutationCtx, userId: Id<'users'>, txId: string): Promise<void> {
   const [tx, ann, saved] = await Promise.all([
     ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
     ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
@@ -289,7 +289,7 @@ async function refreshAfterClassification(ctx: MutationCtx, userId: Id<'users'>,
   await recomputeMonthSummaries(ctx, userId, months)
 }
 
-async function patch(ctx: MutationCtx, userId: Id<'users'>, txId: string, change: Patch): Promise<void> {
+export async function patchAnnotation(ctx: MutationCtx, userId: Id<'users'>, txId: string, change: Patch): Promise<void> {
   const doc = await ctx.db
     .query('annotations')
     .withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId))
@@ -299,6 +299,8 @@ async function patch(ctx: MutationCtx, userId: Id<'users'>, txId: string, change
     await ctx.db.insert('annotations', { userId, txId, ...change })
   }
 }
+
+const patch = patchAnnotation
 
 /** Applique le changement ; une annotation devenue vide est supprimée. */
 async function write(ctx: MutationCtx, doc: Doc<'annotations'>, change: Patch): Promise<void> {

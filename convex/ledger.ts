@@ -236,7 +236,7 @@ export const listByMonths = query({
   },
 })
 
-async function runServerSearch(
+export async function runServerSearch(
   ctx: QueryCtx,
   userId: Id<'users'>,
   args: {
@@ -463,27 +463,44 @@ export const previewRule = query({
   },
 })
 
+/** Opérations actives des comptes d'épargne (`savings`) et de placement (`investment`) d'un utilisateur. */
+export async function loadSavingsTransactionsForUser(ctx: QueryCtx, userId: Id<'users'>): Promise<Transaction[]> {
+  const accounts = (await loadAccounts(ctx, userId)).filter((a) => a.type === 'savings' || a.type === 'investment')
+  const groups = await Promise.all(
+    accounts.map((acc) =>
+      ctx.db
+        .query('transactions')
+        .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', acc.id))
+        .collect(),
+    ),
+  )
+  return groups
+    .flat()
+    .filter((d) => !d.superseded)
+    .map(toDomain)
+}
+
 /** Opérations actives des comptes d'épargne (`savings`) et de placement (`investment`). */
 export const savingsTransactions = query({
   args: {},
   returns: v.array(transaction),
-  handler: async (ctx) => {
-    const userId = await requireOwner(ctx)
-    const accounts = (await loadAccounts(ctx, userId)).filter((a) => a.type === 'savings' || a.type === 'investment')
-    const groups = await Promise.all(
-      accounts.map((acc) =>
-        ctx.db
-          .query('transactions')
-          .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', acc.id))
-          .collect(),
-      ),
-    )
-    return groups
-      .flat()
-      .filter((d) => !d.superseded)
-      .map(toDomain)
-  },
+  handler: async (ctx) => loadSavingsTransactionsForUser(ctx, await requireOwner(ctx)),
 })
+
+/** Lecture unitaire d'une opération et de son annotation pour un utilisateur. */
+export async function loadTransactionById(
+  ctx: QueryCtx,
+  userId: Id<'users'>,
+  txId: string,
+): Promise<{ transaction: Transaction; annotation: Doc<'annotations'> | null } | null> {
+  const [doc, ann] = await Promise.all([
+    ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
+    ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
+  ])
+  if (!doc) return null
+  const [named] = applyNaming([toDomain(doc)], ann ? [ann] : [])
+  return { transaction: named, annotation: ann }
+}
 
 /** Lecture unitaire d'une opération et de son annotation (`TransactionSheet`). */
 export const byId = query({
@@ -496,14 +513,9 @@ export const byId = query({
     v.null(),
   ),
   handler: async (ctx, { txId }) => {
-    const userId = await requireOwner(ctx)
-    const [doc, ann] = await Promise.all([
-      ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
-      ctx.db.query('annotations').withIndex('by_user_txId', (q) => q.eq('userId', userId).eq('txId', txId)).unique(),
-    ])
-    if (!doc) return null
-    const [named] = applyNaming([toDomain(doc)], ann ? [ann] : [])
-    return { transaction: named, annotation: ann ? toAnnotationItem(ann) : null }
+    const result = await loadTransactionById(ctx, await requireOwner(ctx), txId)
+    if (!result) return null
+    return { transaction: result.transaction, annotation: result.annotation ? toAnnotationItem(result.annotation) : null }
   },
 })
 
@@ -540,6 +552,45 @@ export const byRefs = query({
   },
 })
 
+/** Opérations à classer d'un utilisateur : pour un mois donné, ou les mois où `unclassifiedCount > 0`. */
+export async function loadUnclassifiedForUser(
+  ctx: QueryCtx,
+  userId: Id<'users'>,
+  month?: string,
+): Promise<{ transactions: Transaction[]; annotations: Doc<'annotations'>[] }> {
+  const saved = await loadStoredSettings(ctx, userId)
+  let months: string[]
+  if (month) {
+    months = [month]
+  } else {
+    const summaries = await ctx.db
+      .query('monthSummaries')
+      .withIndex('by_user_month', (q) => q.eq('userId', userId))
+      .collect()
+    months = summaries.filter((s) => s.unclassifiedCount > 0).map((s) => s.month)
+  }
+  if (months.length === 0) return { transactions: [], annotations: [] }
+
+  const groups = await Promise.all(
+    months.map((m) =>
+      ctx.db
+        .query('transactions')
+        .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false).eq('budgetMonth', m))
+        .collect(),
+    ),
+  )
+  const docs = groups.flat()
+  const annotations = await loadAnnotationsFor(ctx, userId, docs.map((d) => d.txId))
+  const { settings } = buildSettingsFrom(saved, annotations)
+  const candidates = classificationCandidates(docs.map(toDomain), month, settings)
+  const candidateIds = new Set(candidates.map((t) => t.id))
+  const candidateAnns = annotations.filter((a) => candidateIds.has(a.txId))
+  return {
+    transactions: applyNaming(candidates, candidateAnns),
+    annotations: candidateAnns,
+  }
+}
+
 /** Opérations à classer : pour un mois donné, ou uniquement les mois où `unclassifiedCount > 0`. */
 export const unclassified = query({
   args: { month: v.optional(v.string()) },
@@ -548,38 +599,8 @@ export const unclassified = query({
     annotations: v.array(annotationItemValidator),
   }),
   handler: async (ctx, { month }) => {
-    const userId = await requireOwner(ctx)
-    const saved = await loadStoredSettings(ctx, userId)
-    let months: string[]
-    if (month) {
-      months = [month]
-    } else {
-      const summaries = await ctx.db
-        .query('monthSummaries')
-        .withIndex('by_user_month', (q) => q.eq('userId', userId))
-        .collect()
-      months = summaries.filter((s) => s.unclassifiedCount > 0).map((s) => s.month)
-    }
-    if (months.length === 0) return { transactions: [], annotations: [] }
-
-    const groups = await Promise.all(
-      months.map((m) =>
-        ctx.db
-          .query('transactions')
-          .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false).eq('budgetMonth', m))
-          .collect(),
-      ),
-    )
-    const docs = groups.flat()
-    const annotations = await loadAnnotationsFor(ctx, userId, docs.map((d) => d.txId))
-    const { settings } = buildSettingsFrom(saved, annotations)
-    const candidates = classificationCandidates(docs.map(toDomain), month, settings)
-    const candidateIds = new Set(candidates.map((t) => t.id))
-    const candidateAnns = annotations.filter((a) => candidateIds.has(a.txId))
-    return {
-      transactions: applyNaming(candidates, candidateAnns),
-      annotations: candidateAnns.map(toAnnotationItem),
-    }
+    const { transactions, annotations } = await loadUnclassifiedForUser(ctx, await requireOwner(ctx), month)
+    return { transactions, annotations: annotations.map(toAnnotationItem) }
   },
 })
 

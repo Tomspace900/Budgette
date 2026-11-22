@@ -15,6 +15,7 @@ import { checkForUpdate, restart, useUpdate } from '@/store/update'
 import { AccountsSection, type ImportStatement } from './AccountsSection'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
+import { McpTokensSection } from './McpTokensSection'
 import { Section } from './parts'
 import { RulesTab } from './RulesTab'
 
@@ -83,6 +84,7 @@ function AccountTab() {
     <div className="space-y-8">
       {!isDemo && <PasskeySection />}
       {!isDemo && <GeminiConnection />}
+      {!isDemo && <McpTokensSection />}
       <Section title="Cet appareil">
         <label className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
           <span>
