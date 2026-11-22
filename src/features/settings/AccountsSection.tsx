@@ -1,17 +1,19 @@
-import { CircleAlert, FileUp, Link2, Trash2 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useAction } from 'convex/react'
+import type { FunctionReturnType } from 'convex/server'
+import { Check, CircleAlert, FileUp, Link2, Search, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccountIcon } from '@/components/AccountIcon'
 import { Panel } from '@/components/Panel'
 import { inputClass } from '@/components/MoneyInput'
 import { Picker } from '@/components/Picker'
 import { Button } from '@/components/ui/button'
 import { type Account, ACCOUNT_TYPE_LABEL, type AccountType } from '@/domain/accounts'
-import { BANK_ADAPTERS, bankDisplayName, hasConnector } from '@/domain/banks'
+import { BANK_ADAPTERS, bankDisplayName, bankSlugOf, getBankAdapter, hasConnector, supportsCsv } from '@/domain/banks'
 import { accessState } from '@/domain/enableBanking'
 import { goalOf, goalsOf } from '@/domain/settings'
 import type { AccountId, Bank } from '@/domain/types'
 import { errorMessage } from '@/features/copilot/errors'
-import { mutate } from '@/lib/convex'
+import { isDemo, mutate } from '@/lib/convex'
 import { cn } from '@/lib/utils'
 import { type AccountStat, type ImportRecord, useLedger } from '@/store/ledger'
 import { removeWithUndo, useSettings } from '@/store/settings'
@@ -27,10 +29,21 @@ const TYPES = (Object.keys(ACCOUNT_TYPE_LABEL) as AccountType[]).map((type) => (
   label: ACCOUNT_TYPE_LABEL[type],
 }))
 const BANKS = BANK_ADAPTERS.map((adapter) => ({ value: adapter.id, label: adapter.displayName }))
+const COUNTRIES = ['FR', 'DE', 'BE', 'ES', 'NL', 'LT', 'IT', 'LU', 'IE', 'AT', 'PT', 'FI', 'SE', 'DK', 'PL'] as const
+const COUNTRY_OPTIONS = COUNTRIES.map((code) => ({ value: code, label: code }))
+const SOURCE_EB = '__eb__'
+const SOURCE_MANUAL = '__manual__'
+
+type AvailableBank = FunctionReturnType<typeof api.banks.available>[number]
 
 const TYPE_ORDER: Record<AccountType, number> = { current: 0, investment: 1, savings: 2 }
 
 const clean = (text: string) => text.trim().replace(/\s+/g, ' ')
+const fold = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
 
 /** Import d'un relevé CSV dans un compte choisi. */
 export type ImportStatement = (accountId: AccountId, file: File) => void
@@ -110,36 +123,195 @@ export function AccountsSection({ onImport }: { onImport: ImportStatement }) {
  */
 function DeclareAccount({ connector, onDone }: { connector: boolean; onDone: () => void }) {
   const addAccount = useSettings((s) => s.addAccount)
-  const [bank, setBank] = useState<Bank>('boursobank')
+  const listBanks = useAction(api.banks.available)
+  const canSearchEb = connector && !isDemo
+
+  const [choice, setChoice] = useState<string>('boursobank')
+  const [country, setCountry] = useState<string>('FR')
+  const [query, setQuery] = useState('')
+  const [byCountry, setByCountry] = useState<Record<string, AvailableBank[]>>({})
+  const [loadError, setLoadError] = useState<{ country: string; message: string } | null>(null)
+  const [selectedAspsp, setSelectedAspsp] = useState<AvailableBank | null>(null)
+  const [customBank, setCustomBank] = useState('')
   const [type, setType] = useState<AccountType>('current')
   const [name, setName] = useState('')
-  const direct = connector && hasConnector({ bank, type })
+
+  const bankOptions = useMemo(
+    () => [
+      ...BANKS,
+      ...(canSearchEb ? [{ value: SOURCE_EB, label: 'Enable Banking' }] : []),
+      { value: SOURCE_MANUAL, label: 'Autre banque' },
+    ],
+    [canSearchEb],
+  )
+
+  const countryError = loadError?.country === country ? loadError.message : null
+  const loading = choice === SOURCE_EB && canSearchEb && byCountry[country] === undefined && countryError === null
+
+  useEffect(() => {
+    if (choice !== SOURCE_EB || !canSearchEb || byCountry[country] !== undefined) return
+    let cancelled = false
+    listBanks({ country })
+      .then((list) => {
+        if (cancelled) return
+        setByCountry((prev) => ({ ...prev, [country]: list }))
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return
+        setLoadError({ country, message: errorMessage(e) })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [choice, canSearchEb, country, byCountry, listBanks])
+
+  const filteredAspsps = useMemo(() => {
+    const list = byCountry[country] ?? []
+    const needle = fold(clean(query))
+    const matches = needle === '' ? list : list.filter((a) => fold(a.name).includes(needle))
+    return matches.slice(0, 60)
+  }, [byCountry, country, query])
+
+  let bank: Bank | undefined
+  let bankName: string | undefined
+  let aspsp: { name: string; country: string } | undefined
+  if (choice === SOURCE_EB) {
+    if (selectedAspsp) {
+      bank = selectedAspsp.bank
+      bankName = getBankAdapter(selectedAspsp.bank) ? undefined : selectedAspsp.name
+      aspsp = { name: selectedAspsp.name, country: selectedAspsp.country }
+    }
+  } else if (choice === SOURCE_MANUAL) {
+    const label = clean(customBank)
+    if (label !== '') {
+      bank = bankSlugOf(label)
+      bankName = getBankAdapter(bank) ? undefined : label
+    }
+  } else {
+    bank = choice
+  }
+
+  const previewBank = bank ?? 'boursobank'
+  const direct = connector && bank !== undefined && hasConnector({ bank, type })
+  const csv = bank !== undefined && supportsCsv(bank)
+  const canSubmit = bank !== undefined && clean(name) !== ''
 
   return (
     <form
       className="space-y-5 p-4"
       onSubmit={(e) => {
         e.preventDefault()
-        if (clean(name) === '') return
-        addAccount({ bank, type, name: clean(name) })
+        if (!bank || clean(name) === '') return
+        addAccount({
+          bank,
+          ...(bankName ? { bankName } : {}),
+          ...(aspsp ? { aspsp } : {}),
+          type,
+          name: clean(name),
+        })
         onDone()
       }}
     >
       <Field label="Banque">
-        <Picker label="Banque" value={bank} onChange={(b) => setBank(b as Bank)} options={BANKS} className="h-10 w-full" />
+        <Picker
+          label="Banque"
+          value={choice}
+          onChange={(next) => {
+            setChoice(next)
+            setLoadError(null)
+          }}
+          options={bankOptions}
+          className="h-10 w-full"
+        />
+        {choice === SOURCE_EB && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Picker
+                label="Pays"
+                value={country}
+                onChange={(next) => {
+                  setCountry(next)
+                  setSelectedAspsp(null)
+                }}
+                options={COUNTRY_OPTIONS}
+                className="h-10 w-20 shrink-0"
+              />
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <input
+                  aria-label="Rechercher une banque"
+                  placeholder="Rechercher…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  className={cn(inputClass, 'h-10 w-full pl-8')}
+                />
+              </div>
+            </div>
+            {countryError && <p className="text-xs text-destructive">{countryError}</p>}
+            {loading && <p className="text-xs text-muted-foreground">Chargement…</p>}
+            {!loading && !countryError && byCountry[country] !== undefined && (
+              <div className="max-h-48 overflow-y-auto overscroll-contain rounded-lg border p-1">
+                {filteredAspsps.length === 0 ? (
+                  <p className="px-2 py-2 text-xs text-muted-foreground">Aucune banque</p>
+                ) : (
+                  filteredAspsps.map((a) => {
+                    const active = selectedAspsp?.name === a.name && selectedAspsp?.country === a.country
+                    return (
+                      <button
+                        key={`${a.name}:${a.country}`}
+                        type="button"
+                        onClick={() => setSelectedAspsp(a)}
+                        className={cn(
+                          'flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm transition-colors hover:bg-accent',
+                          active && 'bg-accent font-medium',
+                        )}
+                      >
+                        <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                        {a.beta && <span className="shrink-0 text-[11px] text-muted-foreground">bêta</span>}
+                        {active && <Check className="size-3.5 shrink-0" aria-hidden />}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {choice === SOURCE_MANUAL && (
+          <input
+            aria-label="Nom de la banque"
+            placeholder="Nom de la banque"
+            value={customBank}
+            onChange={(e) => setCustomBank(e.target.value)}
+            className={cn(inputClass, 'h-10 w-full')}
+          />
+        )}
       </Field>
       <Field label="Type">
         <Picker
           label="Type du compte"
           value={type}
           onChange={(t) => setType(t as AccountType)}
-          options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank }} /> }))}
+          options={TYPES.map((t) => ({ ...t, icon: <AccountIcon account={{ type: t.value, bank: previewBank }} /> }))}
           className="h-10 w-full"
         />
-        <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          {direct ? <Link2 className="size-3.5 shrink-0 text-gain" aria-hidden /> : <FileUp className="size-3.5 shrink-0" aria-hidden />}
-          {direct ? 'Connexion directe à la banque' : 'Import de relevés CSV uniquement'}
-        </p>
+        {bank && (
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            {direct ? (
+              <>
+                <Link2 className="size-3.5 shrink-0 text-gain" aria-hidden />
+                Connexion directe à la banque
+              </>
+            ) : csv ? (
+              <>
+                <FileUp className="size-3.5 shrink-0" aria-hidden />
+                Import de relevés CSV uniquement
+              </>
+            ) : (
+              'Compte manuel'
+            )}
+          </p>
+        )}
       </Field>
       <Field label="Nom">
         <input
@@ -149,7 +321,7 @@ function DeclareAccount({ connector, onDone }: { connector: boolean; onDone: () 
           className={cn(inputClass, 'h-10 w-full')}
         />
       </Field>
-      <Button type="submit" disabled={clean(name) === ''}>
+      <Button type="submit" disabled={!canSubmit}>
         Déclarer
       </Button>
     </form>
@@ -181,6 +353,7 @@ function AccountRow({
 }) {
   const picker = useRef<HTMLInputElement>(null)
   const connectable = connection.kind === 'available' || connection.kind === 'ready'
+  const csv = supportsCsv(account.bank)
   const pickFile = () => picker.current?.click()
 
   return (
@@ -210,23 +383,25 @@ function AccountRow({
         </button>
         {connection.kind === 'connected' && <ConnectionState account={account} connection={connection} />}
         {connectable && <ConnectButton account={account} connection={connection} />}
-        {connection.kind === 'none' || connection.kind === 'mismatch' ? (
+        {csv && (connection.kind === 'none' || connection.kind === 'mismatch') && (
           <Button variant="outline" size="sm" onClick={pickFile}>
             <FileUp /> Importer<span className="hidden sm:inline"> un relevé</span>
           </Button>
-        ) : null}
-        <input
-          ref={picker}
-          type="file"
-          // Android annonce parfois un CSV sous un autre type : sans eux, le fichier est grisé.
-          accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (file) onImport(account.id, file)
-          }}
-        />
+        )}
+        {csv && (
+          <input
+            ref={picker}
+            type="file"
+            // Android annonce parfois un CSV sous un autre type : sans eux, le fichier est grisé.
+            accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) onImport(account.id, file)
+            }}
+          />
+        )}
       </div>
       {connection.kind === 'connected' && accessOf(connection) !== 'valid' && (
         <div className="px-3 pb-3 pl-10">
@@ -370,34 +545,36 @@ function AccountPanel({
         {connection.kind === 'connected' && connection.error && <p className="text-xs text-destructive">{connection.error}</p>}
         {connection.kind === 'connected' && <AccessLine connection={connection} />}
       </Field>
-      <Field label="Relevés CSV">
-        {imports.length === 0 && <p className="text-xs text-muted-foreground">Aucun relevé</p>}
-        {imports.length > 0 && (
-          <ul className="space-y-2">
-            {imports.map((record) => (
-              <ImportLine key={record.id} record={record} />
-            ))}
-          </ul>
-        )}
-        {connection.kind !== 'connected' && (
-          <>
-            <Button variant="outline" size="sm" onClick={() => picker.current?.click()}>
-              <FileUp /> Importer un relevé
-            </Button>
-            <input
-              ref={picker}
-              type="file"
-              accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ''
-                if (file) onImport(account.id, file)
-              }}
-            />
-          </>
-        )}
-      </Field>
+      {(supportsCsv(account.bank) || imports.length > 0) && (
+        <Field label="Relevés CSV">
+          {imports.length === 0 && <p className="text-xs text-muted-foreground">Aucun relevé</p>}
+          {imports.length > 0 && (
+            <ul className="space-y-2">
+              {imports.map((record) => (
+                <ImportLine key={record.id} record={record} />
+              ))}
+            </ul>
+          )}
+          {supportsCsv(account.bank) && connection.kind !== 'connected' && (
+            <>
+              <Button variant="outline" size="sm" onClick={() => picker.current?.click()}>
+                <FileUp /> Importer un relevé
+              </Button>
+              <input
+                ref={picker}
+                type="file"
+                accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) onImport(account.id, file)
+                }}
+              />
+            </>
+          )}
+        </Field>
+      )}
       <Button
         variant="destructive"
         size="sm"

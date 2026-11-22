@@ -1,7 +1,8 @@
 # Budgette
 
-Budget personnel global, tous comptes confondus, à partir des relevés BoursoBank, Trade Republic
-et Caisse d'Épargne : le compte qui paie ne change rien au budget.
+Budget personnel global, tous comptes confondus, à partir des relevés CSV (BoursoBank, Trade Republic,
+Caisse d'Épargne) et de toute banque européenne reliée par Enable Banking (DSP2) : le compte qui paie
+ne change rien au budget.
 Front React + Vite, données et authentification sur Convex, hébergement sur Vercel.
 
 ## Développement
@@ -44,28 +45,36 @@ les résumés mensuels (`monthSummaries`) sont persistés à l'écriture (import
 annotation ou modification des réglages concernés) : les lectures restent ciblées et indexées,
 tout en répercutant aussitôt un changement de noms ou de comptes sans réimport.
 
-Les comptes se déclarent (`src/domain/accounts.ts`, Réglages → Données) : banque, type (compte
-courant, épargne, placement) et nom. Un relevé s'importe depuis son compte, un fichier à la fois,
-et l'import fait confiance à ce choix après trois vérifications (`statementFor`) : le relevé vient
-de la banque du compte ; il porte le numéro du compte quand celui-ci en a un, appris du premier
-relevé qui en donne (Trade Republic n'en donne jamais) ; un export de plusieurs comptes se réduit
-à celui du compte, par son numéro ou par son type (Trade Republic : compte espèces ou PEA), et
-sinon est refusé. Les comptes sont alimentés par les relevés CSV, et ceux que le connecteur bancaire
-couvre (compte courant BoursoBank et Caisse d'Épargne) par la banque à partir de leur date de
-bascule.
+Les comptes se déclarent (`src/domain/accounts.ts`, Réglages → Données) : banque (adaptateur dédié
+du registre `src/domain/banks/`, banque recherchée dans Enable Banking avec sélecteur de pays, ou
+saisie libre), type (compte courant, épargne, placement) et nom. Pour les banques dotées d'un
+parseur CSV (BoursoBank, Trade Republic, Caisse d'Épargne), un relevé s'importe depuis son compte,
+un fichier à la fois, et l'import fait confiance à ce choix après trois vérifications
+(`statementFor`) : le relevé vient de la banque du compte ; il porte le numéro du compte quand
+celui-ci en a un, appris du premier relevé qui en donne (Trade Republic n'en donne jamais) ; un
+export de plusieurs comptes se réduit à celui du compte, par son numéro ou par son type (Trade
+Republic : compte espèces ou PEA), et sinon est refusé. Les comptes que le connecteur bancaire
+couvre (compte courant BoursoBank et Caisse d'Épargne, et par défaut tout compte courant ou
+d'épargne d'une banque DSP2 hors registre) s'alimentent directement par la banque à partir de leur
+date de bascule.
 Leurs formats, ce qui en est retenu et ce qui reste inexploité : [`docs/formats-exports.md`](docs/formats-exports.md).
 
 La banque reliée par Enable Banking (DSP2, lecture seule, `convex/banks.ts`, conversion dans
-`src/domain/enableBanking.ts`) : l'accès s'ouvre depuis le compte à connecter et sa session est
-gardée avec les numéros de ses comptes (`bankLinks`). L'accès demandé est le plus long que la banque
+`src/domain/enableBanking.ts`) : toute banque européenne proposée par Enable Banking peut être
+reliée (pays `FR` par défaut, sélecteur de pays à la déclaration ; conversion générique par codes
+ISO 20022 pour les banques sans adaptateur dédié). L'accès s'ouvre depuis le compte à connecter — en
+un clic quand son `aspsp` a été choisi à la déclaration — et sa session est gardée avec les numéros
+de ses comptes (`bankLinks`). L'accès demandé est le plus long que la banque
 permet, 180 jours au plus (`consentUntil`) ; à moins de quatorze jours de sa fin, et une fois fini,
 l'Aperçu et le compte le signalent avec « Renouveler » : un nouvel aller-retour chez la banque, qui
 remplace la session et garde la date de bascule, les lectures et la dernière synchronisation de
 chaque compte. Un aller-retour chez la banque qui revient annulé, refusé ou incomplet ne change
 rien : l'autorisation commencée est oubliée et l'accès en cours reste. Le compte à connecter est
-noté avec l'autorisation (`bankAuths`) et connecté par le serveur au retour, jamais plus tard. Un
-renouvellement dont la banque retire un compte connecté est refusé tant que l'accès précédent
-vaut ; la session remplacée ou refusée est rendue à la banque.
+noté avec l'autorisation (`bankAuths`) et connecté par le serveur au retour, jamais plus tard ; si
+ce compte n'a pas encore de numéro et que la session n'expose qu'un seul compte non-carte libre, son
+numéro est rattaché automatiquement en un passage (s'il y en a plusieurs, le choix reste proposé sur
+le compte). Un renouvellement dont la banque retire un compte connecté est refusé tant que l'accès
+précédent vaut ; la session remplacée ou refusée est rendue à la banque.
 
 « Supprimer le compte » le retire des réglages avec ses règles « compte », et « Annuler » le
 rétablit. Trente secondes plus tard (`ledger.removeAccount`), sauf s'il a été rétabli, ses

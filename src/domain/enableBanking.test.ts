@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   accessState,
   accountNumberOf,
-  bankOfAspsp,
   closingBalance,
   consentUntil,
   type EbTransaction,
@@ -32,15 +31,6 @@ const tx = (over: Partial<EbTransaction>): EbTransaction => ({
 const BOURSO = { account: 'boursobank:00012345678', bank: 'boursobank' as const, accountNumber: '00012345678' }
 
 describe('banques et comptes', () => {
-  it('reconnaît les banques que Budgette sait lire', () => {
-    expect(bankOfAspsp('Boursorama')).toBe('boursobank')
-    expect(bankOfAspsp('BoursoBank')).toBe('boursobank')
-    expect(bankOfAspsp("Caisse d'Epargne Ile-de-France")).toBe('caisseepargne')
-    expect(bankOfAspsp('Caisse d’Épargne')).toBe('caisseepargne')
-    expect(bankOfAspsp('Trade Republic')).toBe('traderepublic')
-    expect(bankOfAspsp('Crédit Agricole')).toBeUndefined()
-  })
-
   it("tire d'un IBAN français le numéro de compte des relevés", () => {
     expect(accountNumberOf('FR76 3000 4000 0100 0123 4567 890')).toBe('00012345678')
     expect(accountNumberOf('DE89370400440532013000')).toBe('DE89370400440532013000')

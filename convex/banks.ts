@@ -2,7 +2,7 @@ import { ConvexError, type Infer, v } from 'convex/values'
 import { hasConnector, sameNumber } from '../src/domain/accounts'
 import {
   bankAccountKey,
-  bankOfAspsp,
+  bankSlugOf,
   closingBalance,
   consentUntil,
   uncovered,
@@ -123,23 +123,23 @@ function readable(error: unknown): ConvexError<string> {
   return new ConvexError(error instanceof Error ? error.message : String(error))
 }
 
-async function frenchAspsps(): Promise<EbAspsp[]> {
-  const response = await bankApi<{ aspsps: EbAspsp[] } | EbAspsp[]>('GET', '/aspsps?country=FR&psu_type=personal')
+const DEFAULT_COUNTRY = 'FR'
+
+async function aspspsFor(country = DEFAULT_COUNTRY): Promise<EbAspsp[]> {
+  const query = new URLSearchParams({ country, psu_type: 'personal' })
+  const response = await bankApi<{ aspsps: EbAspsp[] } | EbAspsp[]>('GET', `/aspsps?${query}`)
   return Array.isArray(response) ? response : response.aspsps
 }
 
-/** Banques françaises que l'API propose et que Budgette sait lire. */
+/** Banques que l'API propose pour le pays donné (`FR` par défaut). */
 export const available = action({
-  args: {},
+  args: { country: v.optional(v.string()) },
   returns: v.array(v.object({ name: v.string(), country: v.string(), bank, beta: v.boolean() })),
-  handler: async (ctx) => {
+  handler: async (ctx, { country }) => {
     await requireOwnerAction(ctx)
     try {
-      return (await frenchAspsps())
-        .flatMap((a) => {
-          const known = bankOfAspsp(a.name)
-          return known ? [{ name: a.name, country: a.country, bank: known, beta: Boolean(a.beta) }] : []
-        })
+      return (await aspspsFor(country ?? DEFAULT_COUNTRY))
+        .map((a) => ({ name: a.name, country: a.country, bank: bankSlugOf(a.name), beta: Boolean(a.beta) }))
         .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
     } catch (error) {
       throw readable(error)
@@ -156,13 +156,12 @@ export const start = action({
   returns: v.string(),
   handler: async (ctx, { name, country, account }) => {
     const userId = await requireOwnerAction(ctx)
-    const known = bankOfAspsp(name)
-    if (!known) throw new ConvexError(`Budgette ne sait pas encore lire les opérations de ${name}.`)
+    const bankId = bankSlugOf(name)
     const state = crypto.randomUUID()
-    await ctx.runMutation(internal.banks.beginAuth, { userId, state, aspsp: { name, country }, bank: known, account })
+    await ctx.runMutation(internal.banks.beginAuth, { userId, state, aspsp: { name, country }, bank: bankId, account })
     try {
       const application = await bankApi<{ redirect_urls?: string[] | null }>('GET', '/application')
-      const found = (await frenchAspsps()).find((a) => a.name === name && a.country === country)
+      const found = (await aspspsFor(country)).find((a) => a.name === name && a.country === country)
       const { url } = await bankApi<{ url: string }>('POST', '/auth', {
         access: { valid_until: consentUntil(found?.maximum_consent_validity, Date.now()) },
         aspsp: { name, country },
@@ -294,7 +293,7 @@ export const complete = action({
       throw readable(error)
     }
     const raw = session.accounts ?? []
-    const proposals = sessionAccounts(raw, auth.bank)
+    const proposals = sessionAccounts(raw, auth.bank, auth.aspsp.name)
     // Sans date de fin rendue, l'accès est tenu pour court : mieux vaut le renouveler trop tôt.
     const validUntil = session.access?.valid_until ?? new Date(Date.now() + DAY_MS).toISOString()
     const saved: Infer<typeof savedLink> = await ctx.runMutation(internal.banks.saveLink, {
@@ -303,7 +302,7 @@ export const complete = action({
       aspsp: auth.aspsp,
       bank: auth.bank,
       validUntil,
-      accounts: raw.map((a, i) => ({ uid: a.uid, number: proposals[i].number, card: isCardAccount(a) })),
+      accounts: raw.map((a, i) => ({ uid: a.uid, number: proposals[i].number, card: isCardAccount(a, auth.bank) })),
     })
     if (!saved.saved) {
       await revoke(session.session_id)
@@ -459,7 +458,25 @@ export const switchToBank = mutation({
 export const switchFor = internalMutation({
   args: { userId: v.id('users'), account: v.string() },
   returns: v.string(),
-  handler: (ctx, { userId, account }) => switchAccount(ctx, userId, account),
+  handler: async (ctx, { userId, account }) => {
+    const doc = await loadAccountDoc(ctx, userId, account)
+    if (doc && !doc.number && hasConnector(doc)) {
+      const link = await linkOf(ctx, userId, doc.bank)
+      if (link && link.validUntil >= new Date().toISOString()) {
+        const allAccounts = await loadAccounts(ctx, userId)
+        const free = link.accounts.filter(
+          (b): b is typeof b & { number: string } =>
+            !b.card &&
+            b.number !== undefined &&
+            !allAccounts.some((a) => a.id !== account && sameNumber(a.number, b.number)),
+        )
+        if (free.length === 1) {
+          await ctx.db.patch(doc._id, { number: free[0].number })
+        }
+      }
+    }
+    return switchAccount(ctx, userId, account)
+  },
 })
 
 async function switchAccount(ctx: MutationCtx, userId: Id<'users'>, account: string): Promise<string> {

@@ -53,9 +53,9 @@ export function ConnectButton({ account, connection }: { account: Account; conne
       setBusy(false)
     }
   }
-  const authorize = (bank: Available) =>
+  const authorize = (aspsp: { name: string; country: string }) =>
     run(async () => {
-      window.location.assign(await start({ name: bank.name, country: bank.country, account: account.id }))
+      window.location.assign(await start({ name: aspsp.name, country: aspsp.country, account: account.id }))
     })
   const connect = () =>
     run(async () => {
@@ -65,6 +65,7 @@ export function ConnectButton({ account, connection }: { account: Account; conne
     })
   const onClick = () => {
     if (connection.kind === 'ready') return void connect()
+    if (account.aspsp) return void authorize(account.aspsp)
     void run(async () => {
       // Une banque peut avoir plusieurs entrées (Caisse d'Épargne : une par région).
       const banks = (await listBanks({})).filter((b) => b.bank === account.bank)
