@@ -108,26 +108,46 @@ function useDebounced(value: string, delayMs: number): string {
 }
 
 /** Vue mensuelle pour l'Aperçu : opérations actives du mois + lissées/annuelles + exceptionnelles YTD. */
-export function useMonthView(month: string): {
+export function useMonthView(
+  month: string,
+  neighbors?: readonly [string | undefined, string | undefined],
+): {
+  /** Mois auquel correspondent les opérations renvoyées (reste sur le mois précédent pendant un chargement non préchargé). */
+  displayMonth: string
   transactions: Transaction[]
   ytdExceptional: Transaction[]
   loading: boolean
 } {
   const remote = useQuery(api.ledger.monthView, isDemo || !month ? 'skip' : { month })
+  // Précharge les mois voisins dans le cache WebSocket Convex pour une navigation ← / → instantanée.
+  const prevMonth = neighbors?.[0]
+  const nextMonth = neighbors?.[1]
+  useQuery(api.ledger.monthView, isDemo || !prevMonth || prevMonth === month ? 'skip' : { month: prevMonth })
+  useQuery(api.ledger.monthView, isDemo || !nextMonth || nextMonth === month ? 'skip' : { month: nextMonth })
+
+  const [cached, setCached] = useState<{ month: string; remote: NonNullable<typeof remote> } | null>(null)
+  if (!isDemo && remote && (cached?.remote !== remote || cached.month !== month)) {
+    setCached({ month, remote })
+  }
+
   const demoTxs = useLedger((s) => (isDemo ? s.transactions : EMPTY_TXS))
   const demoExc = useLedger((s) => (isDemo ? s.exceptionalIds : EMPTY_STRS))
 
+  const active = remote ?? cached?.remote
+  const activeMonth = remote ? month : (cached?.month ?? month)
+
   const txIds = useMemo(
-    () => (remote ? [...remote.transactions.map((t) => t.id), ...remote.ytdExceptional.map((t) => t.id)] : EMPTY_STRS),
-    [remote],
+    () => (active ? [...active.transactions.map((t) => t.id), ...active.ytdExceptional.map((t) => t.id)] : EMPTY_STRS),
+    [active],
   )
-  useSyncAnnotations(txIds, remote?.annotations)
+  useSyncAnnotations(txIds, active?.annotations)
 
   return useMemo(() => {
     if (isDemo) {
       const excSet = new Set(demoExc)
       const yearStart = `${month.slice(0, 4)}-01`
       return {
+        displayMonth: month,
         transactions: demoTxs,
         ytdExceptional: demoTxs.filter(
           (t) => excSet.has(t.id) && t.budgetMonth >= yearStart && t.budgetMonth <= month,
@@ -135,9 +155,16 @@ export function useMonthView(month: string): {
         loading: false,
       }
     }
-    if (!remote) return { transactions: EMPTY_TXS, ytdExceptional: EMPTY_TXS, loading: Boolean(month) }
-    return { transactions: remote.transactions, ytdExceptional: remote.ytdExceptional, loading: false }
-  }, [remote, demoTxs, demoExc, month])
+    if (!active) {
+      return { displayMonth: month, transactions: EMPTY_TXS, ytdExceptional: EMPTY_TXS, loading: Boolean(month) }
+    }
+    return {
+      displayMonth: activeMonth,
+      transactions: active.transactions,
+      ytdExceptional: active.ytdExceptional,
+      loading: !remote && Boolean(month),
+    }
+  }, [active, activeMonth, remote, demoTxs, demoExc, month])
 }
 
 /** Pagination chronologique par mois pour Opérations. */
@@ -152,10 +179,15 @@ export function useTransactionsPage(params: {
     api.ledger.listByMonths,
     isDemo || !enabled || months.length === 0 ? 'skip' : { months, account, hideInternal },
   )
+  const [cached, setCached] = useState<NonNullable<typeof remote> | null>(null)
+  if (!isDemo && enabled && remote && cached !== remote) {
+    setCached(remote)
+  }
   const demoTxs = useLedger((s) => (isDemo ? s.transactions : EMPTY_TXS))
+  const active = enabled ? (remote ?? cached) : undefined
 
-  const txIds = useMemo(() => (remote ? remote.transactions.map((t) => t.id) : EMPTY_STRS), [remote])
-  useSyncAnnotations(txIds, remote?.annotations)
+  const txIds = useMemo(() => (active ? active.transactions.map((t) => t.id) : EMPTY_STRS), [active])
+  useSyncAnnotations(txIds, active?.annotations)
 
   return useMemo(() => {
     if (isDemo) {
@@ -171,9 +203,9 @@ export function useTransactionsPage(params: {
       }
     }
     if (!enabled || months.length === 0) return { transactions: EMPTY_TXS, loading: false }
-    if (!remote) return { transactions: EMPTY_TXS, loading: true }
-    return { transactions: remote.transactions, loading: false }
-  }, [remote, demoTxs, months, account, hideInternal, enabled])
+    if (!active) return { transactions: EMPTY_TXS, loading: true }
+    return { transactions: active.transactions, loading: !remote }
+  }, [active, remote, demoTxs, months, account, hideInternal, enabled])
 }
 
 /** Recherche globale (serveur en Convex, mémoire en mode démo), préservant 100 % du DSL. */
