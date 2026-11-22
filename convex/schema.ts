@@ -179,6 +179,15 @@ export default defineSchema({
     asOf: v.string(),
   }).index('by_user_account', ['userId', 'account']),
 
+  balanceSnapshots: defineTable({
+    userId: v.id('users'),
+    account,
+    asOf: v.string(),
+    amount: v.number(),
+    source: v.union(v.literal('csv'), v.literal('bank'), v.literal('manual')),
+    balanceType: v.optional(v.string()),
+  }).index('by_user_account_date', ['userId', 'account', 'asOf']),
+
   // Préférences du propriétaire : un document unique par utilisateur.
   userPrefs: defineTable({
     userId: v.id('users'),

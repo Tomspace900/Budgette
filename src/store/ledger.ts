@@ -3,7 +3,7 @@ import { statementFor } from '@/domain/accounts'
 import type { LedgerData } from '@/domain/backup'
 import { renamed } from '@/domain/labels'
 import { decodeCsv, parseBankCsv } from '@/domain/parsers'
-import type { AccountId, BalanceCheck, ParsedFile, Transaction } from '@/domain/types'
+import type { AccountId, BalanceCheck, BalanceSnapshot, ParsedFile, Transaction } from '@/domain/types'
 import { mutate, reportSyncError } from '@/lib/convex'
 import { api } from '../../convex/_generated/api'
 import { useSettings } from './settings'
@@ -46,6 +46,8 @@ interface LedgerState {
   loaded: boolean
   /** Alimenté uniquement en mode démonstration (`/?demo`) ; vide en mode Convex. */
   transactions: Transaction[]
+  /** Alimenté uniquement en mode démonstration (`/?demo`) ; vide en mode Convex. */
+  balanceSnapshots: BalanceSnapshot[]
   imports: ImportRecord[]
   closingBalances: Record<AccountId, { amount: number; asOf: string }>
   /** Résumés mensuels matérialisés, triés par mois croissant. */
@@ -79,6 +81,7 @@ const balancesOf = (balances: LedgerData['closingBalances']) =>
 export const useLedger = create<LedgerState>()((set, get) => ({
   loaded: false,
   transactions: [],
+  balanceSnapshots: [],
   imports: [],
   closingBalances: {},
   monthSummaries: [],
@@ -128,6 +131,9 @@ export const useLedger = create<LedgerState>()((set, get) => ({
       ...meta,
       transactions: statement.transactions,
       closingBalances: Object.entries(statement.closingBalances).map(([id, amount]) => ({ account: id, amount, asOf: statement.to })),
+      ...(statement.balanceSnapshots && statement.balanceSnapshots.length > 0
+        ? { balanceSnapshots: statement.balanceSnapshots }
+        : {}),
     })
     // Le premier relevé qui donne un numéro le fait connaître au compte ; les suivants le vérifient.
     if (number !== undefined) useSettings.getState().updateAccount(account.id, { number })

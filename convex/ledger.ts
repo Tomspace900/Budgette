@@ -3,9 +3,10 @@ import { classificationCandidates } from '../src/domain/ai/classify'
 import { txRef } from '../src/domain/ai/refs'
 import { smoothingOf } from '../src/domain/budget'
 import { shiftMonth } from '../src/domain/budgetMonth'
+import { computeCoherence } from '../src/domain/coherence'
 import { normalize, parseQuery, searchTransactions } from '../src/domain/search'
 import { DEFAULT_SETTINGS, goalsOf, incomesOf, isValidRule, resolveCategory, ruleMatches } from '../src/domain/settings'
-import type { Transaction } from '../src/domain/types'
+import type { BalanceSnapshot, Transaction } from '../src/domain/types'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { internalMutation, type MutationCtx, mutation, type QueryCtx, query } from './_generated/server'
@@ -630,17 +631,125 @@ export const exportAll = query({
   },
 })
 
+const coherenceGapValidator = v.object({
+  from: v.string(),
+  to: v.string(),
+  expectedDelta: v.number(),
+  actualDelta: v.number(),
+  discrepancy: v.number(),
+})
+
+const accountCoherenceValidator = v.object({
+  account,
+  name: v.string(),
+  status: v.union(v.literal('ok'), v.literal('mismatch'), v.literal('unverified')),
+  from: v.optional(v.string()),
+  to: v.optional(v.string()),
+  snapshotCount: v.number(),
+  checkedIntervals: v.number(),
+  totalDiscrepancy: v.number(),
+  gaps: v.array(coherenceGapValidator),
+  importMismatches: v.array(v.string()),
+})
+
+const orphanTransferValidator = v.object({
+  txId: v.string(),
+  account,
+  date: v.string(),
+  amount: v.number(),
+  label: v.string(),
+  staleOtherAccount: v.boolean(),
+})
+
+const balanceBridgeValidator = v.object({
+  from: v.string(),
+  to: v.string(),
+  months: v.array(v.string()),
+  cashDelta: v.number(),
+  netInvestment: v.number(),
+  cutoffDelta: v.number(),
+  smoothingDelta: v.number(),
+  residual: v.number(),
+  realSavings: v.number(),
+})
+
+/** Rapport de cohérence comptable (soldes par compte, virements orphelins, pont épargne réelle). */
+export const coherence = query({
+  args: { today: v.optional(v.string()) },
+  returns: v.object({
+    accounts: v.array(accountCoherenceValidator),
+    orphans: v.array(orphanTransferValidator),
+    bridge: v.union(balanceBridgeValidator, v.null()),
+    hasIssues: v.boolean(),
+    issueCount: v.number(),
+  }),
+  handler: async (ctx, { today }) => {
+    const userId = await requireOwner(ctx)
+    const [docs, accounts, snapshots, imports, saved, annotations] = await Promise.all([
+      ctx.db
+        .query('transactions')
+        .withIndex('by_user_month', (q) => q.eq('userId', userId).eq('superseded', false))
+        .collect(),
+      loadAccounts(ctx, userId),
+      ctx.db
+        .query('balanceSnapshots')
+        .withIndex('by_user_account_date', (q) => q.eq('userId', userId))
+        .collect(),
+      ctx.db
+        .query('imports')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .collect(),
+      loadStoredSettings(ctx, userId),
+      ctx.db
+        .query('annotations')
+        .withIndex('by_user_txId', (q) => q.eq('userId', userId))
+        .collect(),
+    ])
+    const { settings, exceptionalIds } = buildSettingsFrom(saved, annotations)
+    const transactions = applyNaming(docs.map(toDomain), annotations)
+    return computeCoherence({
+      transactions,
+      accounts,
+      snapshots: snapshots.map(({ account: acc, asOf, amount, source, balanceType }) => ({
+        account: acc,
+        asOf,
+        amount,
+        source,
+        ...(balanceType !== undefined ? { balanceType } : {}),
+      })),
+      imports: imports.map(({ accounts: accs, balanceCheck }) => ({
+        accounts: accs,
+        ...(balanceCheck !== undefined ? { balanceCheck } : {}),
+      })),
+      settings,
+      exceptionalIds,
+      today: today ?? new Date().toISOString().slice(0, 10),
+    })
+  },
+})
+
 /**
  * Enregistre un relevé déjà lu par le navigateur. Une opération connue est mise à jour
  * (le dernier export fait foi) ; les flux, mois budgétaires et résumés sont mis à jour à l'écriture.
  */
 export const importFile = mutation({
-  args: { ...importMeta, transactions: v.array(transaction), closingBalances: v.array(balance) },
+  args: {
+    ...importMeta,
+    transactions: v.array(transaction),
+    closingBalances: v.array(balance),
+    balanceSnapshots: v.optional(v.array(balance)),
+  },
   returns: v.object({ added: v.number(), duplicates: v.number() }),
-  handler: async (ctx, { transactions: incoming, closingBalances, ...file }) => {
+  handler: async (ctx, { transactions: incoming, closingBalances, balanceSnapshots, ...file }) => {
     const userId = await requireOwner(ctx)
     const added = await upsertTransactions(ctx, userId, incoming)
     await setBalances(ctx, userId, closingBalances)
+    const snapshots = balanceSnapshots && balanceSnapshots.length > 0 ? balanceSnapshots : closingBalances
+    await upsertBalanceSnapshots(
+      ctx,
+      userId,
+      snapshots.map((b) => ({ account: b.account, asOf: b.asOf, amount: b.amount, source: 'csv' })),
+    )
     await ctx.db.insert('imports', {
       userId,
       ...file,
@@ -681,6 +790,11 @@ export const restore = mutation({
 
     await upsertTransactions(ctx, userId, args.transactions, { skipSummaries: true })
     await setBalances(ctx, userId, args.closingBalances)
+    await upsertBalanceSnapshots(
+      ctx,
+      userId,
+      args.closingBalances.map((b) => ({ account: b.account, asOf: b.asOf, amount: b.amount, source: 'csv' })),
+    )
     const exceptional = new Set(args.exceptionalIds)
     const assignments = new Map(args.assignments.map((a) => [a.txId, a.categoryId]))
     const plannedLinks = new Map(args.plannedLinks.map((p) => [p.txId, p.plannedId]))
@@ -720,14 +834,37 @@ export async function setBalances(
   }
 }
 
+export async function upsertBalanceSnapshots(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  snapshots: readonly BalanceSnapshot[],
+): Promise<void> {
+  for (const s of snapshots) {
+    const known = await ctx.db
+      .query('balanceSnapshots')
+      .withIndex('by_user_account_date', (q) =>
+        q.eq('userId', userId).eq('account', s.account).eq('asOf', s.asOf),
+      )
+      .unique()
+    const payload = {
+      amount: s.amount,
+      source: s.source,
+      ...(s.balanceType !== undefined ? { balanceType: s.balanceType } : {}),
+    }
+    if (!known) await ctx.db.insert('balanceSnapshots', { userId, account: s.account, asOf: s.asOf, ...payload })
+    else await ctx.db.patch(known._id, payload)
+  }
+}
+
 async function wipe(ctx: MutationCtx, userId: Id<'users'>): Promise<void> {
-  const [transactions, imports, balances, summaries] = await Promise.all([
+  const [transactions, imports, balances, snapshots, summaries] = await Promise.all([
     ctx.db.query('transactions').withIndex('by_user_txId', (q) => q.eq('userId', userId)).collect(),
     ctx.db.query('imports').withIndex('by_user', (q) => q.eq('userId', userId)).collect(),
     ctx.db.query('balances').withIndex('by_user_account', (q) => q.eq('userId', userId)).collect(),
+    ctx.db.query('balanceSnapshots').withIndex('by_user_account_date', (q) => q.eq('userId', userId)).collect(),
     ctx.db.query('monthSummaries').withIndex('by_user_month', (q) => q.eq('userId', userId)).collect(),
   ])
-  for (const doc of [...transactions, ...imports, ...balances, ...summaries]) await ctx.db.delete(doc._id)
+  for (const doc of [...transactions, ...imports, ...balances, ...snapshots, ...summaries]) await ctx.db.delete(doc._id)
 }
 
 /** Temps laissé pour annuler la suppression d'un compte avant que ses opérations ne soient effacées. */
@@ -777,6 +914,11 @@ export const purgeAccount = internalMutation({
       .withIndex('by_user_account', (q) => q.eq('userId', userId).eq('account', id))
       .collect()
     for (const b of balances) await ctx.db.delete(b._id)
+    const snapshots = await ctx.db
+      .query('balanceSnapshots')
+      .withIndex('by_user_account_date', (q) => q.eq('userId', userId).eq('account', id))
+      .collect()
+    for (const s of snapshots) await ctx.db.delete(s._id)
     const imports = await ctx.db
       .query('imports')
       .withIndex('by_user', (q) => q.eq('userId', userId))

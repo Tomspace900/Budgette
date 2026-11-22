@@ -75,6 +75,16 @@ export interface BalanceCheck {
   mismatches: string[]
 }
 
+export type BalanceSnapshotSource = 'csv' | 'bank' | 'manual'
+
+export interface BalanceSnapshot {
+  account: AccountId
+  asOf: string
+  amount: number
+  source: BalanceSnapshotSource
+  balanceType?: string
+}
+
 export interface ParsedFile {
   bank: Bank
   /** Comptes que le relevé désigne ; ses opérations et ses soldes portent leur `key`. */
@@ -85,4 +95,6 @@ export interface ParsedFile {
   balanceCheck?: BalanceCheck
   /** Dernier solde comptable connu, en centimes, par compte (`key` avant le rattachement). */
   closingBalances: Record<AccountId, number>
+  /** Bornes de soldes comptables clôturés extraites du relevé (premier + dernier jour valide par compte). */
+  balanceSnapshots?: { account: AccountId; asOf: string; amount: number }[]
 }

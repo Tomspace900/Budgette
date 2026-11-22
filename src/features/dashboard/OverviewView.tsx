@@ -11,7 +11,7 @@ import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
 import { trackingStart } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
-import { useMonthView } from '@/data/ledger'
+import { useCoherence, useMonthView } from '@/data/ledger'
 import { accessAlerts, useBankStatus } from '@/features/settings/connection'
 import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
@@ -52,6 +52,7 @@ export function OverviewView({
     [months, monthIndex],
   )
   const { displayMonth, transactions, ytdExceptional } = useMonthView(month, neighbors)
+  const { report: coherence } = useCoherence()
   const monthSummaries = useLedger((s) => s.monthSummaries)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const imports = useLedger((s) => s.imports)
@@ -155,8 +156,13 @@ export function OverviewView({
   return (
     <SwipeTabs label="Mois" tabs={tabs} value={month} onChange={onSelectMonth} scrollable>
       <div className="space-y-4">
-        {(stale || toClassify > 0 || accesses.length > 0) && (
+        {(stale || toClassify > 0 || accesses.length > 0 || coherence?.hasIssues) && (
           <div className="flex flex-wrap gap-2">
+            {coherence?.hasIssues && (
+              <Banner icon={AlertIcon} onClick={onImport}>
+                <span className="num">{coherence.issueCount}</span> écart{coherence.issueCount > 1 ? 's' : ''} de cohérence · Vérifier
+              </Banner>
+            )}
             {accesses.map((a) => (
               <Banner key={a.bank} icon={Link2} onClick={onImport}>
                 Accès {bankDisplayName(a.bank, a.name)} {a.access === 'expired' ? 'expiré' : `jusqu'au ${formatShortDate(a.validUntil.slice(0, 10))}`} · Renouveler
@@ -592,6 +598,11 @@ function Bar({ value, max, bare }: { value: number; max: number; bare?: boolean 
 /** Étincelle en violet : la tâche revient à l'IA. */
 function AiSparkles({ className }: { className?: string }) {
   return <Sparkles className={cn(className, 'text-ai')} />
+}
+
+/** Alerte en rouge : écart de cohérence comptable. */
+function AlertIcon({ className }: { className?: string }) {
+  return <TriangleAlert className={cn(className, 'text-loss')} />
 }
 
 /**

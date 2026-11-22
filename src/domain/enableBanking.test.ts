@@ -227,7 +227,7 @@ describe('soldes', () => {
         ],
         '2026-10-03',
       ),
-    ).toEqual({ amount: 10040, asOf: '2026-10-01' })
+    ).toEqual({ amount: 10040, asOf: '2026-10-01', balanceType: 'CLBD' })
     expect(closingBalance([], '2026-10-03')).toBeUndefined()
   })
 })

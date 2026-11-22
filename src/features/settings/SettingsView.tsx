@@ -15,6 +15,7 @@ import { checkForUpdate, restart, useUpdate } from '@/store/update'
 import { AccountsSection, type ImportStatement } from './AccountsSection'
 import { BudgetTab } from './BudgetTab'
 import { CategoriesTab } from './CategoriesTab'
+import { CoherenceSection } from './CoherenceSection'
 import { McpTokensSection } from './McpTokensSection'
 import { Section } from './parts'
 import { RulesTab } from './RulesTab'
@@ -58,6 +59,7 @@ function DataTab({ onImport }: { onImport: ImportStatement }) {
   return (
     <div className="space-y-8">
       <AccountsSection onImport={onImport} />
+      <CoherenceSection />
       <BackupSection />
     </div>
   )
