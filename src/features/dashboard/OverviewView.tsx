@@ -43,7 +43,15 @@ export function OverviewView({
   /** Ouvre Opérations sur les opérations à classer. */
   onReview: () => void
 }) {
-  const { transactions, ytdExceptional } = useMonthView(month)
+  const monthIndex = months.indexOf(month)
+  const neighbors = useMemo(
+    (): readonly [string | undefined, string | undefined] => [
+      monthIndex > 0 ? months[monthIndex - 1] : undefined,
+      monthIndex >= 0 && monthIndex < months.length - 1 ? months[monthIndex + 1] : undefined,
+    ],
+    [months, monthIndex],
+  )
+  const { displayMonth, transactions, ytdExceptional } = useMonthView(month, neighbors)
   const monthSummaries = useLedger((s) => s.monthSummaries)
   const exceptionalIds = useLedger((s) => s.exceptionalIds)
   const imports = useLedger((s) => s.imports)
@@ -79,21 +87,21 @@ export function OverviewView({
   const exceptionalSet = useMemo(() => new Set(exceptionalIds), [exceptionalIds])
   const lastStatement = imports.reduce((max, r) => (r.to > max ? r.to : max), '')
   const b = useMemo((): MonthBudget => {
-    const base = computeBase(transactions, month, settings, exceptionalSet)
+    const base = computeBase(transactions, displayMonth, settings, exceptionalSet)
     const start = trackingStart(settings)
     let cumulative: number | null = null
-    if (start !== undefined && month >= start) {
+    if (start !== undefined && displayMonth >= start) {
       cumulative = 0
       for (const s of monthSummaries) {
-        if (s.month < start || s.month >= month) continue
+        if (s.month < start || s.month >= displayMonth) continue
         cumulative += s.cushionLeft
       }
     }
     let income = 0
     let net = 0
     for (const s of monthSummaries) {
-      if (s.month.slice(0, 4) !== month.slice(0, 4) || s.month > month) continue
-      if (s.month === month) {
+      if (s.month.slice(0, 4) !== displayMonth.slice(0, 4) || s.month > displayMonth) continue
+      if (s.month === displayMonth) {
         income += base.realSavings.expectedIncome + base.realSavings.otherIncome.total
         net += base.realSavings.net
       } else {
@@ -108,17 +116,17 @@ export function OverviewView({
       exceptional: { total: yearExc.reduce((s, t) => s + t.amount, 0), transactions: yearExc },
     }
     return { ...base, cushion: { ...base.cushion, cumulative }, realSavings: { ...base.realSavings, year } }
-  }, [transactions, ytdExceptional, monthSummaries, month, settings, exceptionalSet])
+  }, [transactions, ytdExceptional, monthSummaries, displayMonth, settings, exceptionalSet])
   const pace = useMemo(
-    () => computePace(b.envelope.transactions, b.envelope.target, month, todayIso(), lastStatement || undefined),
-    [b, month, lastStatement],
+    () => computePace(b.envelope.transactions, b.envelope.target, displayMonth, todayIso(), lastStatement || undefined),
+    [b, displayMonth, lastStatement],
   )
   const trend = useMemo(
     () => monthSummaries.slice(-TREND_MONTHS).map((s) => ({ month: s.month, spent: s.spent, budget: s.budget })),
     [monthSummaries],
   )
   const averages = useMemo(() => {
-    const previous = monthSummaries.filter((s) => s.month < month).slice(-3)
+    const previous = monthSummaries.filter((s) => s.month < displayMonth).slice(-3)
     if (previous.length === 0) return new Map<string, number>()
     const totals = new Map<string, number>()
     for (const s of previous) {
@@ -127,10 +135,10 @@ export function OverviewView({
       }
     }
     return new Map([...totals].map(([id, total]) => [id, Math.round(total / previous.length)]))
-  }, [monthSummaries, month])
+  }, [monthSummaries, displayMonth])
   const toClassify = useMemo(
-    () => classificationCandidates(transactions, month, settings).length,
-    [transactions, month, settings],
+    () => classificationCandidates(transactions, displayMonth, settings).length,
+    [transactions, displayMonth, settings],
   )
 
   const start = trackingStart(settings)
