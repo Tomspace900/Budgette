@@ -82,7 +82,7 @@ afterEach(() => {
 
 describe('nommage de fond', () => {
   it('nomme les opérations classées, marque celles regardées, et ne les redemande plus', async () => {
-    const { t } = await setup()
+    const { t, owner } = await setup()
     const prompts = stubGemini([
       { ref: 'o0', nom: 'Café Dupont', description: '' },
       { ref: 'o1', nom: 'Kiosque Martin', description: 'marchand de journaux' },
@@ -96,6 +96,9 @@ describe('nommage de fond', () => {
       { txId: 'cafe', label: undefined, description: undefined, named: true },
       { txId: 'kiosque', label: 'Kiosque Martin', description: 'marchand de journaux', named: true },
     ])
+    const logs = await owner.query(api.aiLogs.list, {})
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ kind: 'naming', provider: 'gemini', status: 'ok' })
     await t.action(internal.naming.autoName, {})
     expect(prompts).toHaveLength(1)
   })
@@ -130,7 +133,7 @@ describe('nommage de fond', () => {
   })
 
   it("sans clé ou sans réponse, ne marque rien : tout sera repris", async () => {
-    const { t } = await setup()
+    const { t, owner } = await setup()
     vi.stubEnv('GEMINI_API_KEY', '')
     const prompts = stubGemini()
     await t.action(internal.naming.autoName, {})
@@ -139,6 +142,9 @@ describe('nommage de fond', () => {
     vi.stubGlobal('fetch', async () => new Response('{}', { status: 503 }))
     await t.action(internal.naming.autoName, {})
     expect((await annotations(t)).every((a) => !a.named)).toBe(true)
+    const logs = await owner.query(api.aiLogs.list, {})
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ kind: 'naming', provider: 'gemini', status: 'error' })
   })
 
   it('se programme après un import, une seule fois tant qu’il attend', async () => {

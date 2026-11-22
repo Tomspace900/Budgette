@@ -1,14 +1,14 @@
 import { v } from 'convex/values'
 import { classificationOrder } from '../src/domain/ai/classify'
-import { generateJson } from '../src/domain/ai/gemini'
 import { buildNamingPrompt, NAMING_SCHEMA, NAMING_SYSTEM, namingCandidates, type NamingSuggestion, parseNaming } from '../src/domain/ai/naming'
 import type { Transaction } from '../src/domain/types'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { internalAction, internalMutation, internalQuery, mutation, type MutationCtx, type QueryCtx } from './_generated/server'
-import { models } from './ai'
+import { logAiCall } from './aiLogs'
 import { applyNaming, buildSettingsFrom, loadAnnotationsFor, toDomain } from './flows'
 import { firstUserId, requireOwner } from './lib'
+import { createLlmAdapter, resolveLlmConfig, resolveLlmStatus } from './llm'
 import { loadStoredSettings } from './settings'
 
 /** Opérations par demande, et demandes par passage : le reste attend le passage suivant. */
@@ -132,18 +132,42 @@ export const autoName = internalAction({
   args: {},
   returns: v.null(),
   handler: async (ctx): Promise<null> => {
-    const key = process.env.GEMINI_API_KEY
-    if (!key) return null
+    if (!resolveLlmStatus().configured) return null
     type Backlog = { userId: Id<'users'>; remaining: number; batches: Batch[] } | null
     const input: Backlog = await ctx.runQuery(internal.naming.backlog, {})
     if (!input || input.batches.length === 0) return null
 
-    const config = { apiKey: key, model: models().classify }
+    const config = resolveLlmConfig('classify')
+    const adapter = createLlmAdapter(config)
     const ask = async ({ candidates, prompt }: Batch) => {
+      const startedAt = Date.now()
       try {
-        return parseNaming(await generateJson<unknown>(config, { system: NAMING_SYSTEM, prompt, schema: NAMING_SCHEMA }), candidates)
-      } catch {
-        // Gemini indisponible : rien n'est marqué, tout sera repris au passage suivant.
+        const { data, usage } = await adapter.completeJson<unknown>({
+          system: NAMING_SYSTEM,
+          prompt,
+          schema: NAMING_SCHEMA,
+        })
+        await logAiCall(ctx, {
+          userId: input.userId,
+          kind: 'naming',
+          provider: config.provider,
+          model: config.model,
+          status: 'ok',
+          durationMs: Date.now() - startedAt,
+          usage,
+        })
+        return parseNaming(data, candidates)
+      } catch (error) {
+        await logAiCall(ctx, {
+          userId: input.userId,
+          kind: 'naming',
+          provider: config.provider,
+          model: config.model,
+          status: 'error',
+          durationMs: Date.now() - startedAt,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        // Modèle indisponible : rien n'est marqué, tout sera repris au passage suivant.
         return { suggestions: [], answered: [] }
       }
     }
