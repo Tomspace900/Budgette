@@ -177,9 +177,11 @@ function DeclareAccount({ connector, onDone }: { connector: boolean; onDone: () 
   }, [canSearchEb, country, byCountry, listBanks])
 
   const options = useMemo((): BankChoice[] => {
+    const aspsps = byCountry[country] ?? []
+    const aspspBanks = new Set(aspsps.map((a) => a.bank))
     const base: BankChoice[] = canSearchEb
       ? [
-          ...(byCountry[country] ?? []).map((a) => ({
+          ...aspsps.map((a) => ({
             key: `aspsp:${a.name}:${a.country}`,
             bank: a.bank,
             label: a.name,
@@ -187,7 +189,7 @@ function DeclareAccount({ connector, onDone }: { connector: boolean; onDone: () 
             aspsp: { name: a.name, country: a.country },
             beta: a.beta,
           })),
-          ...CSV_ONLY_BANKS,
+          ...CSV_ONLY_BANKS.filter((b) => !aspspBanks.has(b.bank)),
         ]
       : FALLBACK_BANKS
     const cleaned = clean(query)
