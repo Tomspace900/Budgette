@@ -1,5 +1,5 @@
 import type { LineResult, MonthBudget } from './budget'
-import { categoryColor, categoryStyle } from './categoryStyle'
+import { type CategoryIcon, categoryColor, categoryStyle } from './categoryStyle'
 import type { Settings } from './settings'
 import type { Transaction } from './types'
 
@@ -12,6 +12,10 @@ export interface SankeyNode {
   amount: number
   /** Couleur CSS (token `--cat-*`, `--gain`, `--loss`, `--warn`). */
   color: string
+  /** Icône Lucide associée au nœud (catégorie ou rôle). */
+  icon?: CategoryIcon
+  /** Identifiant de catégorie pour synchroniser le survol avec la liste des catégories. */
+  categoryId?: string
   /** Opérations sous-jacentes pour l'ouverture du détail (vide pour Épargne réelle / Déficit). */
   transactions: Transaction[]
 }
@@ -30,7 +34,13 @@ const MAX_CATEGORIES = 6
 const MAX_DETAILED_PLANNED = 3
 
 const PLANNED_COLORS = ['var(--cat-blue)', 'var(--cat-violet)', 'var(--cat-magenta)'] as const
-const ENVELOPE_COLORS = ['var(--cat-orange)', 'var(--cat-yellow)', 'var(--cat-red)', 'var(--cat-violet)', 'var(--cat-aqua)'] as const
+export const ENVELOPE_COLORS = [
+  'var(--cat-blue)',
+  'var(--cat-orange)',
+  'var(--cat-aqua)',
+  'var(--cat-violet)',
+  'var(--cat-yellow)',
+] as const
 
 /**
  * Construit le graphe des flux du mois (Entrées → Ressources → Sorties) à partir d'un `MonthBudget`.
@@ -64,6 +74,7 @@ export function buildMonthSankey(
         label: line.name,
         amount: line.actual,
         color: 'var(--gain)',
+        icon: 'Banknote',
         transactions: line.transactions,
       })
     } else {
@@ -72,6 +83,7 @@ export function buildMonthSankey(
         label: line.name,
         amount: -line.actual,
         color: 'var(--loss)',
+        icon: 'Banknote',
         transactions: line.transactions,
       })
     }
@@ -84,6 +96,7 @@ export function buildMonthSankey(
       label: 'Autres revenus',
       amount: otherIncome.total,
       color: 'var(--cat-aqua)',
+      icon: 'Banknote',
       transactions: otherIncome.transactions,
     })
   } else if (otherIncome.total < 0) {
@@ -92,6 +105,7 @@ export function buildMonthSankey(
       label: 'Autres revenus',
       amount: -otherIncome.total,
       color: 'var(--loss)',
+      icon: 'Banknote',
       transactions: otherIncome.transactions,
     })
   }
@@ -109,6 +123,7 @@ export function buildMonthSankey(
       label: 'Remboursements',
       amount: refundAmount,
       color: 'var(--cat-blue)',
+      icon: 'ArrowLeftRight',
       transactions: refundTxs,
     })
   }
@@ -121,6 +136,7 @@ export function buildMonthSankey(
       label: 'Épargne réelle',
       amount: net,
       color: 'var(--gain)',
+      icon: 'PiggyBank',
       transactions: [],
     })
   } else if (net < 0) {
@@ -216,6 +232,7 @@ function collectPostExpenses(
       label: 'Exceptionnelles',
       amount: excSpent,
       color: 'var(--warn)',
+      icon: 'Tag',
       transactions: budget.exceptional.transactions,
     })
   } else if (excSpent < 0) {
@@ -247,6 +264,8 @@ function collectCategoryExpenses(
       label: cat.name,
       amount: cat.actual,
       color: categoryColor(style.color),
+      icon: style.icon,
+      categoryId: cat.id,
       transactions: cat.transactions,
     })
   }
@@ -265,6 +284,7 @@ function collectCategoryExpenses(
       label: 'Autres catégories',
       amount: otherAmount,
       color: 'var(--cat-gray)',
+      icon: 'Tag',
       transactions: otherTxs,
     })
   }

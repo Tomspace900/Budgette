@@ -123,8 +123,14 @@ describe('buildMonthSankey', () => {
       ['Restos et sorties', 9000],
       ['Épargne réelle', 111500],
     ])
-    // Chaque catégorie utilise un token CSS `--cat-*`
-    expect(cats.outputs.find((n) => n.id === 'out:cat:shopping')?.color).toMatch(/^var\(--cat-/)
+    // Chaque catégorie utilise un token CSS `--cat-*`, son `categoryId` et son icône Lucide
+    const shopping = cats.outputs.find((n) => n.id === 'out:cat:shopping')
+    expect(shopping?.color).toMatch(/^var\(--cat-/)
+    expect(shopping?.categoryId).toBe('shopping')
+    expect(shopping?.icon).toBe('ShoppingBag')
+    expect(cats.outputs.find((n) => n.id === 'out:cat:housing')?.icon).toBe('Home')
+    expect(cats.outputs.find((n) => n.id === 'out:real-savings')?.icon).toBe('PiggyBank')
+    expect(cats.inputs.find((n) => n.id === 'in:salary')?.icon).toBe('Banknote')
   })
 
   it('regroupe les dépenses prévues quand il y en a plus de 3 actives', () => {
@@ -280,6 +286,8 @@ describe('buildMonthSankey', () => {
     expect(other!.amount).toBe(8000)
     expect(other!.transactions.map((t) => t.id).sort()).toEqual(['c7', 'c8'])
     expect(other!.color).toBe('var(--cat-gray)')
+    expect(other!.icon).toBe('Tag')
+    expect(other!.categoryId).toBeUndefined()
   })
 
   it('gère un remboursement net sur une dépense prévue en mode postes', () => {
