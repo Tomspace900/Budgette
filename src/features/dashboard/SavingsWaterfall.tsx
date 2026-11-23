@@ -70,7 +70,8 @@ export function SavingsWaterfall({
     },
   ]
 
-  if (excSpent > 0) {
+  if (excSpent !== 0) {
+    const isCredit = excSpent < 0
     steps.push({
       key: 'exc',
       label: 'Exc.',
@@ -78,9 +79,10 @@ export function SavingsWaterfall({
       to: net,
       value: -excSpent,
       sign: true,
-      color: 'var(--warn)',
-      valueColor: 'var(--warn)',
-      labelColor: 'var(--warn)',
+      color: isCredit ? 'var(--gain)' : 'var(--warn)',
+      opacity: isCredit ? 0.85 : 1,
+      valueColor: isCredit ? 'var(--gain)' : 'var(--warn)',
+      labelColor: isCredit ? 'var(--gain)' : 'var(--warn)',
       onClick: onClickExceptional,
     })
   }
