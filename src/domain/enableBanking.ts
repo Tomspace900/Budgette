@@ -227,8 +227,9 @@ export function readTransactions(
     const read = describe(target.bank, rawLabel, bankType ?? '', tx.bank_transaction_code)
     // Un libellé que la banque n'a pas su découper : le nom du tiers, quand l'API le donne, est plus lisible.
     const label = read.kind === 'other' && read.name === rawLabel && counterparty ? counterparty : read.name
-    // Virement reçu ou émis : la ligne suivante du motif est le nom de l'autre partie (BoursoBank).
-    const party = counterparty ?? (read.kind === 'transfer' && rest.length === 1 ? rest[0] : undefined)
+    // Virement reçu ou émis : la ligne suivante du motif (hors référence technique) est le nom de l'autre partie (BoursoBank).
+    const nonRef = rest.filter((line) => !/^r[ée]f\s*:/i.test(line))
+    const party = counterparty ?? (read.kind === 'transfer' && nonRef.length === 1 ? nonRef[0] : undefined)
     const purchase = [read.date, tx.transaction_date].find((d) => d && ISO_DATE.test(d))
     const date = purchase && purchase <= bookedOn ? purchase : bookedOn
 
