@@ -1,15 +1,16 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Link2, Sparkles, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Amount } from '@/components/Amount'
-import { CategoryIcon } from '@/components/CategoryIcon'
+import { CategoryIcon, ICON_COMPONENTS } from '@/components/CategoryIcon'
 import { SwipeTabs } from '@/components/SwipeTabs'
 import { bankDisplayName } from '@/domain/banks'
 import { classificationCandidates } from '@/domain/ai/classify'
-import { computeBase, type LineResult, type MonthBudget } from '@/domain/budget'
+import { computeBase, type MonthBudget } from '@/domain/budget'
 import { formatMonth } from '@/domain/budgetMonth'
+import { categoryColor, categoryStyle } from '@/domain/categoryStyle'
 import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
-import { buildMonthSankey, type SankeyMode } from '@/domain/sankey'
+import { buildMonthSankey, ENVELOPE_COLORS, type SankeyMode } from '@/domain/sankey'
 import { trackingStart } from '@/domain/settings'
 import type { Transaction } from '@/domain/types'
 import { useCoherence, useMonthView } from '@/data/ledger'
@@ -20,7 +21,9 @@ import { useSettings } from '@/store/settings'
 import { type Drill, DrillSheet } from './DrillSheet'
 import { FlowSankey } from './FlowSankey'
 import { PaceChart } from './PaceChart'
+import { SavingsWaterfall } from './SavingsWaterfall'
 import { TrendChart } from './TrendChart'
+import { VarianceList } from './VarianceList'
 
 /** Nombre de mois montrés par la tendance. */
 const TREND_MONTHS = 12
@@ -65,8 +68,8 @@ export function OverviewView({
   const [drill, setDrill] = useState<Drill | null>(null)
   const [drillOpen, setDrillOpen] = useState(false)
   const [allCategories, setAllCategories] = useState(false)
-  const [quietLines, setQuietLines] = useState(false)
-  const [sankeyMode, setSankeyMode] = useState<SankeyMode>('posts')
+  const [sankeyMode, setSankeyMode] = useState<SankeyMode>('categories')
+  const [sankeyHover, setSankeyHover] = useState<string | null>(null)
   const openDrill = (title: string, list: Transaction[]) => {
     setDrill({ title, transactions: list })
     setDrillOpen(true)
@@ -85,7 +88,9 @@ export function OverviewView({
       if (target && target !== month) onSelectMonth(target)
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+    }
   }, [months, month, onSelectMonth])
 
   const exceptionalSet = useMemo(() => new Set(exceptionalIds), [exceptionalIds])
@@ -146,15 +151,38 @@ export function OverviewView({
     [transactions, displayMonth, settings],
   )
 
+  const categoryById = useMemo(
+    () => new Map(settings.categories.map((c) => [c.id, c])),
+    [settings.categories],
+  )
+  const topSankeyCatIds = useMemo(() => {
+    if (!sankey || sankey.mode !== 'categories') return new Set<string>()
+    return new Set(sankey.outputs.map((n) => n.categoryId).filter((id): id is string => Boolean(id)))
+  }, [sankey])
+
   const start = trackingStart(settings)
   const live = pace.status === 'current'
+  const idealAtRef = pace.target > 0 ? Math.round((pace.target * pace.refDay) / pace.daysInMonth) : 0
+  const paceDelta = live ? pace.spent - idealAtRef : pace.spent - pace.target
+  const timeMarkerPct = live && pace.refDay > 0 ? (pace.refDay / pace.daysInMonth) * 100 : undefined
+
   const topCategory = Math.max(...b.categories.map((c) => Math.max(c.actual, averages.get(c.id) ?? 0)), 1)
   const categories = allCategories ? b.categories : b.categories.slice(0, TOP_CATEGORIES)
-  // Un poste sans prévu ni réalisé n'apprend rien : replié sous la liste.
+  const maxPostAmount = sankey ? Math.max(...sankey.outputs.map((n) => n.amount), 1) : 1
+
   const activeLines = b.lines.filter((l) => l.target !== 0 || l.actual !== 0)
   const idleLines = b.lines.filter((l) => l.target === 0 && l.actual === 0)
+  const envelopeIds = b.envelope.parts.map((p) => p.id)
+
   const { cushion, realSavings: real } = b
   const margin = cushion.left
+  const marginTone =
+    margin < 0 ? 'text-loss' : margin >= cushion.target ? 'text-gain' : 'text-warn'
+  const totalCumul = cushion.cumulative === null ? null : cushion.cumulative + margin
+
+  const totalIncome = real.expectedIncome + real.otherIncome.total
+  const excSpent = 0 - b.exceptional.total
+  const regularSpent = real.spent - excSpent
   const stale = lastStatement !== '' && daysBetween(lastStatement, todayIso()) > STALE_DAYS
 
   return (
@@ -185,239 +213,404 @@ export function OverviewView({
           </div>
         )}
 
+        {/* BLOC 1A : Budget quotidien & Rythme */}
         <Card>
-          <div>
-            <h2 className="text-sm font-medium">
-              {live ? "Dépensable aujourd'hui" : 'Reste sur le budget quotidien'}
-            </h2>
-            <Amount
-              cents={live ? pace.perDay! : pace.left}
-              className={cn('mt-1 block text-4xl font-medium sm:text-5xl', pace.left < 0 && 'text-loss')}
-            />
-            {/* Une seule ligne sous le chiffre ; la projection n'apparaît que quand elle alerte. */}
-            <p className="mt-1 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-xs text-muted-foreground">
+                {live ? "Dépensable aujourd'hui" : 'Reste sur le budget quotidien'}
+              </h2>
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-2.5">
+                <Amount
+                  cents={live ? pace.perDay! : pace.left}
+                  className={cn('text-3xl font-semibold tracking-tight sm:text-4xl', pace.left < 0 && 'text-loss')}
+                />
+                {pace.target > 0 && pace.refDay > 0 && (
+                  <span
+                    className={cn(
+                      'num rounded-full px-2 py-0.5 text-xs font-medium',
+                      paceDelta > 0 ? 'bg-loss/15 text-loss' : 'bg-gain/15 text-gain',
+                    )}
+                  >
+                    {paceDelta === 0
+                      ? live
+                        ? 'Dans le rythme'
+                        : 'À la cible'
+                      : `${formatEur(paceDelta, { sign: true })} ${
+                          live
+                            ? paceDelta > 0
+                              ? 'au-dessus du rythme'
+                              : 'sous le rythme'
+                            : paceDelta > 0
+                              ? 'au-dessus'
+                              : 'sous le budget'
+                        }`}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
               {live ? (
                 <>
-                  <Amount cents={pace.left} /> restants sur <Amount cents={pace.target} /> ·{' '}
-                  {pace.daysLeft} jour{pace.daysLeft > 1 ? 's' : ''}
-                  {pace.projected! > pace.target && (
-                    <span className="text-loss">
-                      {' '}
-                      · à ce rythme, <Amount cents={pace.projected!} /> en fin de mois
-                    </span>
-                  )}
+                  <span>
+                    <Amount cents={pace.left} /> restants / <Amount cents={pace.target} />
+                  </span>
+                  <span>·</span>
+                  <span>
+                    {pace.daysLeft} jour{pace.daysLeft > 1 ? 's' : ''}
+                  </span>
                 </>
               ) : (
                 <>
-                  <Amount cents={pace.spent} /> dépensés sur <Amount cents={pace.target} /> · mois clos
+                  <span>
+                    <Amount cents={pace.spent} /> / <Amount cents={pace.target} />
+                  </span>
+                  <span>·</span>
+                  <span>mois clos</span>
                 </>
               )}
-            </p>
+            </div>
           </div>
+
           <PaceChart pace={pace} month={month} />
-          <div className="grid gap-2 sm:grid-cols-2">
-            {b.envelope.parts.map((part) => (
-              <SplitButton
-                key={part.id}
-                label={part.name}
-                value={part.actual}
-                target={part.target}
-                onClick={() => openDrill(part.name, part.transactions)}
-              />
-            ))}
-          </div>
+
+          {b.envelope.parts.length > 0 && (
+            <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">
+              {b.envelope.parts.map((part, i) => (
+                <SplitButton
+                  key={part.id}
+                  label={part.name}
+                  value={part.actual}
+                  target={part.target}
+                  color={ENVELOPE_COLORS[i % ENVELOPE_COLORS.length]}
+                  timeMarkerPct={timeMarkerPct}
+                  onClick={() => openDrill(part.name, part.transactions)}
+                />
+              ))}
+            </div>
+          )}
         </Card>
 
+        {/* BLOC 2 : Marge (2A Jauge) + Épargne réelle (2B Waterfall) */}
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardTitle title="Marge" caption={live ? 'À ce jour' : undefined} />
-            <Amount cents={margin} className={cn('block text-3xl font-medium', margin < 0 && 'text-loss')} />
-            <dl className="border-t pt-2.5 text-xs">
-              <Step label="Prévue au budget" value={cushion.target} />
-            </dl>
+          {/* 2A : Marge du mois */}
+          <Card className="flex flex-col justify-between gap-3 space-y-0">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-medium text-muted-foreground">Marge du mois</h2>
+              {totalCumul === null ? (
+                <span className="text-[11px] text-muted-foreground">
+                  {start ? `dès ${formatMonth(start).toLowerCase()}` : 'aucun budget'}
+                </span>
+              ) : (
+                <span
+                  className={cn(
+                    'num rounded-full px-2 py-0.5 text-xs font-medium',
+                    totalCumul < 0 ? 'bg-loss/15 text-loss' : 'bg-gain/15 text-gain',
+                  )}
+                >
+                  Cumul {formatEur(totalCumul, { sign: true })}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-baseline gap-2">
+              <Amount cents={margin} sign className={cn('text-3xl font-semibold tracking-tight', marginTone)} />
+              {cushion.target > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  / <Amount cents={cushion.target} /> prévus
+                </span>
+              )}
+            </div>
+
+            <CushionGauge margin={margin} target={cushion.target} />
 
             {margin < 0 && (
-              <p className="flex items-start gap-2 text-xs text-loss">
+              <p className="flex items-start gap-1.5 text-xs text-loss">
                 <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
                 Marge dépassée de {formatEur(-margin)} : le mois coûte plus que les revenus.
               </p>
             )}
-
-            <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="text-muted-foreground">Marge cumulée</span>
-              {cushion.cumulative === null ? (
-                <span className="text-muted-foreground">{start ? `dès ${formatMonth(start).toLowerCase()}` : 'aucun budget'}</span>
-              ) : (
-                <Amount
-                  cents={cushion.cumulative + margin}
-                  className={cn('text-sm', cushion.cumulative + margin < 0 && 'text-loss')}
-                />
-              )}
-            </div>
           </Card>
 
-          <Card>
-            <CardTitle title="Épargne réelle" caption={live ? 'À ce jour' : undefined} />
-            <div className="flex items-baseline justify-between gap-3">
-              <Amount cents={real.net} sign className={cn('text-3xl font-medium', real.net < 0 && 'text-loss')} />
-              {real.rate !== null && <Percent value={real.rate} />}
+          {/* 2B : Épargne réelle + Waterfall */}
+          <Card className="flex flex-col justify-between gap-2.5 space-y-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-medium text-muted-foreground">Épargne réelle</h2>
+              {real.year && (
+                <span className="num rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+                  Année {formatEur(real.year.net, { sign: true })}
+                  {real.year.rate !== null && ` · ${Math.round(real.year.rate * 100)} %`}
+                </span>
+              )}
             </div>
-            <dl className="space-y-1.5 border-t pt-2.5 text-xs">
-              <Step label="Revenus prévus" value={real.expectedIncome} />
-              <Step label="Dépenses" value={-real.spent} sign />
-            </dl>
-            {(real.otherIncome.transactions.length > 0 || b.exceptional.transactions.length > 0) && (
-              <div className="grid gap-2 border-t pt-2.5">
+
+            <div className="flex items-baseline gap-2">
+              <Amount
+                cents={real.net}
+                sign
+                className={cn('text-3xl font-semibold tracking-tight', real.net < 0 ? 'text-loss' : 'text-gain')}
+              />
+              {real.rate !== null && (
+                <span
+                  className={cn(
+                    'num rounded-full px-2 py-0.5 text-xs font-medium',
+                    real.rate < 0 ? 'bg-loss/15 text-loss' : 'bg-gain/15 text-gain',
+                  )}
+                >
+                  {Math.round(real.rate * 100)} %
+                </span>
+              )}
+            </div>
+
+            <SavingsWaterfall
+              income={totalIncome}
+              regularSpent={regularSpent}
+              excSpent={excSpent}
+              net={real.net}
+              onClickExceptional={
+                b.exceptional.transactions.length > 0
+                  ? () => openDrill('Exceptionnelles', b.exceptional.transactions)
+                  : undefined
+              }
+            />
+
+            {(real.otherIncome.transactions.length > 0 ||
+              b.exceptional.transactions.length > 0 ||
+              (real.year && real.year.exceptional.transactions.length > 0)) && (
+              <div className="flex flex-wrap gap-1.5 border-t pt-2.5">
                 {real.otherIncome.transactions.length > 0 && (
-                  <RowButton onClick={() => openDrill('Autres revenus', real.otherIncome.transactions)}>
+                  <DrillChip onClick={() => openDrill('Autres revenus', real.otherIncome.transactions)}>
                     <span>Autres revenus</span>
                     <Amount cents={real.otherIncome.total} sign tone="auto" />
-                  </RowButton>
+                  </DrillChip>
                 )}
                 {b.exceptional.transactions.length > 0 && (
-                  <RowButton onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
-                    <span>dont exceptionnelles, hors budget</span>
-                    <Amount cents={b.exceptional.total} sign tone="muted" />
-                  </RowButton>
+                  <DrillChip onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
+                    <span>Exceptionnelles</span>
+                    <Amount cents={b.exceptional.total} sign className="text-warn" />
+                  </DrillChip>
                 )}
-              </div>
-            )}
-            {real.year && real.year.exceptional.transactions.length > 0 && (
-              <RowButton onClick={() => openDrill('Exceptionnelles depuis janvier', real.year!.exceptional.transactions)}>
-                <span>Exceptionnelles depuis janvier</span>
-                <Amount cents={real.year.exceptional.total} sign tone="muted" />
-              </RowButton>
-            )}
-            {real.year && (
-              <div className="flex items-center justify-between gap-3 text-xs">
-                <span className="text-muted-foreground">Depuis janvier</span>
-                <span className="flex items-baseline gap-2">
-                  <Amount cents={real.year.net} sign className={cn('text-sm', real.year.net < 0 && 'text-loss')} />
-                  {real.year.rate !== null && <Percent value={real.year.rate} />}
-                </span>
+                {real.year && real.year.exceptional.transactions.length > 0 && (
+                  <DrillChip
+                    onClick={() => openDrill('Exceptionnelles depuis janvier', real.year!.exceptional.transactions)}
+                  >
+                    <span>Exc. année</span>
+                    <Amount cents={real.year.exceptional.total} sign tone="muted" />
+                  </DrillChip>
+                )}
               </div>
             )}
           </Card>
         </div>
 
-        {sankey && (
-          <Card>
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-medium">Flux du mois</h2>
+        {/* BLOC 3A : Flux & Dépenses du mois fusionnés */}
+        {(sankey || b.categories.length > 0) && (
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-medium">Flux & Dépenses du mois</h2>
               <div role="group" aria-label="Vue des flux" className="inline-flex rounded-lg bg-secondary p-0.5 text-xs">
-                {(['posts', 'categories'] as const).map((mode) => (
+                {(['categories', 'posts'] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
                     aria-pressed={sankeyMode === mode}
-                    onClick={() => setSankeyMode(mode)}
+                    onClick={() => {
+                      setSankeyMode(mode)
+                      setSankeyHover(null)
+                    }}
                     className={cn(
                       'rounded-md px-2.5 py-1 transition-colors',
                       sankeyMode === mode
-                        ? 'bg-card text-foreground shadow-xs'
+                        ? 'bg-card font-medium text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    {mode === 'posts' ? 'Postes' : 'Catégories'}
+                    {mode === 'categories' ? 'Catégories' : 'Postes'}
                   </button>
                 ))}
               </div>
             </div>
-            <FlowSankey graph={sankey} onSelect={openDrill} />
+
+            {sankey && (
+              <FlowSankey
+                graph={sankey}
+                hoveredId={sankeyHover}
+                onHover={setSankeyHover}
+                onSelect={openDrill}
+              />
+            )}
+
+            {/* Liste synchronisée en dessous du Sankey */}
+            {sankeyMode === 'categories' && b.categories.length > 0 && (
+              <div className="border-t pt-3" onPointerLeave={() => setSankeyHover(null)}>
+                <ul className="space-y-1">
+                  {categories.map((c) => {
+                    const catDef = categoryById.get(c.id)
+                    const style = categoryStyle(catDef)
+                    const color = categoryColor(style.color)
+                    const linkedId = topSankeyCatIds.has(c.id) ? `out:cat:${c.id}` : 'out:cat:other'
+                    const isHighlighted = sankeyHover === linkedId
+                    const isDimmed =
+                      sankeyHover !== null && sankeyHover.startsWith('out:cat:') && sankeyHover !== linkedId
+                    const avg = averages.get(c.id)
+                    return (
+                      <li key={c.id}>
+                        <button
+                          type="button"
+                          onClick={() => openDrill(c.name, c.transactions)}
+                          onPointerEnter={(e) => {
+                            if (e.pointerType === 'mouse') setSankeyHover(linkedId)
+                          }}
+                          className={cn(
+                            'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-1.5 text-left text-xs transition-[background-color,opacity] duration-150 hover:bg-accent/60 sm:grid-cols-[minmax(0,12rem)_1fr_auto]',
+                            isHighlighted && 'bg-accent',
+                            isDimmed && 'opacity-45',
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <CategoryIcon category={catDef} />
+                            <span className="truncate font-medium text-foreground">{c.name}</span>
+                            <span className="num text-[11px] text-muted-foreground">{c.transactions.length}</span>
+                            {c.exceptional ? (
+                              <span className="shrink-0 rounded-full bg-warn/15 px-1.5 py-0.5 text-[10px] font-medium text-warn">
+                                Exc.
+                              </span>
+                            ) : null}
+                          </span>
+
+                          <span className="relative col-span-2 row-start-2 h-2 rounded-full bg-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1">
+                            <span
+                              className="block h-full rounded-full"
+                              style={{
+                                width: `${Math.max(c.actual / topCategory, 0) * 100}%`,
+                                backgroundColor: color,
+                              }}
+                            />
+                            {avg !== undefined && (
+                              <span
+                                className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-1/2 rounded bg-foreground/70"
+                                style={{ left: `${Math.max(avg / topCategory, 0) * 100}%` }}
+                                aria-hidden
+                              />
+                            )}
+                          </span>
+
+                          <span className="flex items-center justify-end gap-1.5">
+                            {!live && <VersusPill actual={c.actual - (c.exceptional ?? 0)} average={avg} />}
+                            <Amount cents={c.actual} className="font-medium text-foreground" />
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+                {b.categories.length > TOP_CATEGORIES && (
+                  <div className="mt-1">
+                    <MoreButton open={allCategories} onClick={() => setAllCategories((v) => !v)}>
+                      {allCategories ? 'Moins de catégories' : `Voir les ${b.categories.length} catégories`}
+                    </MoreButton>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {sankeyMode === 'posts' && sankey && (
+              <div className="border-t pt-3" onPointerLeave={() => setSankeyHover(null)}>
+                <ul className="space-y-1">
+                  {sankey.outputs.map((node) => {
+                    const clickable = node.transactions.length > 0
+                    const isHighlighted = sankeyHover === node.id
+                    const isDimmed = sankeyHover !== null && sankeyHover !== node.id
+                    const Icon = node.icon ? ICON_COMPONENTS[node.icon] : null
+                    const rowClass = cn(
+                      'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-1.5 text-left text-xs transition-[background-color,opacity] duration-150 sm:grid-cols-[minmax(0,12rem)_1fr_auto]',
+                      clickable && 'hover:bg-accent/60',
+                      isHighlighted && 'bg-accent',
+                      isDimmed && 'opacity-45',
+                    )
+                    const content = (
+                      <>
+                        <span className="flex min-w-0 items-center gap-2">
+                          {Icon ? (
+                            <Icon className="size-3.5 shrink-0" style={{ color: node.color }} aria-hidden />
+                          ) : (
+                            <span
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: node.color }}
+                              aria-hidden
+                            />
+                          )}
+                          <span className="truncate font-medium text-foreground">{node.label}</span>
+                          {node.transactions.length > 0 && (
+                            <span className="num text-[11px] text-muted-foreground">{node.transactions.length}</span>
+                          )}
+                        </span>
+
+                        <span className="relative col-span-2 row-start-2 h-2 rounded-full bg-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1">
+                          <span
+                            className="block h-full rounded-full"
+                            style={{
+                              width: `${Math.max((node.amount / maxPostAmount) * 100, 1)}%`,
+                              backgroundColor: node.color,
+                            }}
+                          />
+                        </span>
+
+                        <span className="flex items-center justify-end gap-2">
+                          <span className="num text-[11px] text-muted-foreground">
+                            {Math.round((node.amount / sankey.total) * 100)} %
+                          </span>
+                          <Amount cents={node.amount} className="font-medium text-foreground" />
+                        </span>
+                      </>
+                    )
+                    return (
+                      <li key={node.id}>
+                        {clickable ? (
+                          <button
+                            type="button"
+                            onClick={() => openDrill(node.label, node.transactions)}
+                            onPointerEnter={(e) => {
+                              if (e.pointerType === 'mouse') setSankeyHover(node.id)
+                            }}
+                            className={rowClass}
+                          >
+                            {content}
+                          </button>
+                        ) : (
+                          <div
+                            onPointerEnter={(e) => {
+                              if (e.pointerType === 'mouse') setSankeyHover(node.id)
+                            }}
+                            className={rowClass}
+                          >
+                            {content}
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
           </Card>
         )}
 
+        {/* BLOC 4B : Réel vs Prévu — Barres divergentes ± */}
+        <VarianceList
+          activeLines={activeLines}
+          idleLines={idleLines}
+          envelopeIds={envelopeIds}
+          live={live}
+          onSelect={openDrill}
+        />
+
+        {/* BLOC 5A : Dépenses mois par mois (tout en bas) */}
         {trend.length >= 2 && (
           <Card>
-            <CardTitle title="Dépenses mois par mois" caption="Hors exceptionnelles, annuelles au 1/12" />
             <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
           </Card>
         )}
-
-        <section>
-          <div className="mb-2 flex items-baseline justify-between gap-3">
-            <h2 className="text-sm font-medium">Dépenses par catégorie</h2>
-            {averages.size > 0 && (
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="h-2.5 w-0.5 rounded-full bg-muted-foreground" aria-hidden />
-                moyenne des mois précédents
-              </p>
-            )}
-          </div>
-          <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-            {categories.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => openDrill(c.name, c.transactions)}
-                  className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent sm:grid-cols-[minmax(0,13rem)_1fr_auto]"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <CategoryIcon category={settings.categories.find((x) => x.id === c.id)} />
-                    <span className="truncate">{c.name}</span>
-                    <span className="num text-xs text-muted-foreground">{c.transactions.length}</span>
-                  </span>
-                  {/* Sur téléphone, la barre passe sous le nom, sur toute la largeur. */}
-                  <span className="relative col-span-2 row-start-2 h-1 rounded-full bg-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1">
-                    <span
-                      className="block h-full rounded-full bg-foreground"
-                      style={{ width: `${Math.max(c.actual / topCategory, 0) * 100}%` }}
-                    />
-                    {averages.has(c.id) && (
-                      <span
-                        className="absolute -top-1 h-3 w-0.5 -translate-x-1/2 rounded-full bg-muted-foreground"
-                        style={{ left: `${Math.max(averages.get(c.id)! / topCategory, 0) * 100}%` }}
-                        aria-hidden
-                      />
-                    )}
-                  </span>
-                  <span className="w-28 text-right">
-                    <Amount cents={c.actual} />
-                    {/* Un mois en cours n'est pas comparable à des mois complets : seul le repère reste. */}
-                    {!live && <Versus actual={c.actual - (c.exceptional ?? 0)} average={averages.get(c.id)} />}
-                    {c.exceptional ? (
-                      <span className="block text-[11px] text-warn">
-                        dont <Amount cents={c.exceptional} /> hors mois
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              </li>
-            ))}
-            {b.categories.length > TOP_CATEGORIES && (
-              <li>
-                <MoreButton open={allCategories} onClick={() => setAllCategories((v) => !v)}>
-                  {allCategories ? 'Moins de catégories' : `Voir les ${b.categories.length} catégories`}
-                </MoreButton>
-              </li>
-            )}
-          </ul>
-        </section>
-
-        <section>
-          <h2 className="mb-2 text-sm font-medium">Réel et prévu</h2>
-          <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-            {activeLines.map((line) => (
-              <LineRow
-                key={line.id}
-                line={line}
-                onOpen={() => openDrill(line.name, line.transactions)}
-              />
-            ))}
-            {idleLines.length > 0 && (
-              <li>
-                <MoreButton open={quietLines} onClick={() => setQuietLines((v) => !v)}>
-                  {idleLines.length} poste{idleLines.length > 1 ? 's' : ''} sans prévu ni mouvement
-                </MoreButton>
-                {quietLines && (
-                  <p className="px-4 pb-3 text-xs text-muted-foreground">
-                    {idleLines.map((l) => l.name).join(', ')}
-                  </p>
-                )}
-              </li>
-            )}
-          </ul>
-        </section>
 
         <DrillSheet drill={drill} open={drillOpen} onClose={() => setDrillOpen(false)} />
       </div>
@@ -425,40 +618,70 @@ export function OverviewView({
   )
 }
 
-/** Ligne du budget : réel, prévu et écart, sur deux lignes pour tenir sur téléphone. */
-function LineRow({ line, onOpen }: { line: LineResult; onOpen: () => void }) {
-  const gap = line.actual - line.target
-  // Écart défavorable : moins que prévu pour un revenu ou une épargne, plus pour une dépense.
-  const wantsMore = line.group === 'income' || line.group === 'savings'
-  const bad = wantsMore ? gap < 0 : gap > 0
+/** Jauge horizontale de la marge avec repère de cible et gestion propre des marges négatives. */
+function CushionGauge({ margin, target }: { margin: number; target: number }) {
+  const delta = margin - target
+  const deltaTone = margin < 0 ? 'text-loss' : delta >= 0 ? 'text-gain' : 'text-warn'
+
+  if (margin < 0) {
+    const negSpan = Math.abs(margin)
+    const posSpan = Math.max(target, negSpan * 0.4, 1)
+    const totalSpan = negSpan + posSpan
+    const zeroPct = (negSpan / totalSpan) * 100
+    const targetPct = target > 0 ? ((negSpan + target) / totalSpan) * 100 : null
+
+    return (
+      <div className="space-y-1.5 pt-1">
+        <div className="relative h-2.5 rounded-full bg-secondary">
+          <div
+            className="h-full rounded-l-full bg-loss"
+            style={{ width: `${zeroPct}%` }}
+          />
+          <div
+            className="absolute -top-1 -bottom-1 w-0.5 rounded bg-foreground/60"
+            style={{ left: `${zeroPct}%` }}
+            aria-hidden
+          />
+          {targetPct !== null && (
+            <div
+              className="absolute -top-1 -bottom-1 w-0.5 rounded bg-foreground/80"
+              style={{ left: `${Math.min(targetPct, 100)}%` }}
+              aria-hidden
+            />
+          )}
+        </div>
+        <div className="num flex justify-between text-[11px] text-muted-foreground">
+          <span className="text-loss">{formatEur(margin)}</span>
+          {target > 0 && <span>Cible {formatEur(target)}</span>}
+          <span className={deltaTone}>{formatEur(delta, { sign: true })}</span>
+        </div>
+      </div>
+    )
+  }
+
+  const maxScale = Math.max(margin, target, 1) * 1.12
+  const fillPct = Math.min((margin / maxScale) * 100, 100)
+  const targetPct = target > 0 ? Math.min((target / maxScale) * 100, 100) : null
+  const fillClass = margin >= target ? 'bg-gain' : 'bg-warn'
+
   return (
-    <li>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{line.name}</span>
-          <span className="text-xs text-muted-foreground">
-            <Amount cents={line.actual} className="text-foreground" /> sur <Amount cents={line.target} />
-            {/* Annuelle : la cible du mois est son 1/12, le réel les parts de ses paiements. */}
-            {line.yearly && (
-              <>
-                {' '}
-                · <Amount cents={line.yearly.annual} /> par an
-              </>
-            )}
-          </span>
-        </span>
-        <Amount
-          cents={gap}
-          sign
-          className={cn('text-sm', gap === 0 ? 'text-muted-foreground' : bad ? 'text-loss' : 'text-gain')}
-        />
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      </button>
-    </li>
+    <div className="space-y-1.5 pt-1">
+      <div className="relative h-2.5 rounded-full bg-secondary">
+        <div className={cn('h-full rounded-full transition-[width] duration-500', fillClass)} style={{ width: `${fillPct}%` }} />
+        {targetPct !== null && (
+          <div
+            className="absolute -top-1 -bottom-1 w-0.5 rounded bg-foreground/80"
+            style={{ left: `${targetPct}%` }}
+            aria-hidden
+          />
+        )}
+      </div>
+      <div className="num flex justify-between text-[11px] text-muted-foreground">
+        <span>0 €</span>
+        {target > 0 && <span>Cible {formatEur(target)}</span>}
+        {target > 0 && <span className={deltaTone}>{formatEur(delta, { sign: true })}</span>}
+      </div>
+    </div>
   )
 }
 
@@ -489,27 +712,15 @@ function Banner({
   )
 }
 
-function Step({ label, value, sign }: { label: string; value: number; sign?: boolean }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="truncate text-muted-foreground">{label}</dt>
-      <dd>
-        <Amount cents={value} sign={sign} />
-      </dd>
-    </div>
-  )
-}
-
-function RowButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+function DrillChip({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      // Libellé à gauche, montant et chevron à droite.
-      className="flex min-h-10 w-full items-center gap-3 rounded-lg border px-3 text-left text-xs transition-colors hover:bg-accent active:scale-[0.99] [&>*:first-child]:flex-1"
+      className="inline-flex min-h-7 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-[0.98]"
     >
       {children}
-      <ChevronRight className="-mr-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <ChevronRight className="size-3 shrink-0" aria-hidden />
     </button>
   )
 }
@@ -520,7 +731,7 @@ function MoreButton({ open, onClick, children }: { open: boolean; onClick: () =>
       type="button"
       aria-expanded={open}
       onClick={onClick}
-      className="flex min-h-10 w-full items-center justify-center gap-1.5 px-4 text-xs text-muted-foreground transition-colors hover:text-foreground"
+      className="flex min-h-9 w-full items-center justify-center gap-1.5 px-4 text-xs text-muted-foreground transition-colors hover:text-foreground"
     >
       {children}
       <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} aria-hidden />
@@ -536,93 +747,81 @@ function formatShortDate(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 }
 
-/** Écart avec la moyenne des mois précédents, signalé seulement quand il est net. */
-function Versus({ actual, average }: { actual: number; average: number | undefined }) {
+/** Pilule de dérive par rapport à la moyenne des 3 mois précédents. */
+function VersusPill({ actual, average }: { actual: number; average: number | undefined }) {
   if (!average || average <= 0) return null
   const ratio = (actual - average) / average
-  // En dessous de 20 % ou de 20 €, l'écart est du bruit : on ne le montre pas.
-  if (Math.abs(ratio) < 0.2 || Math.abs(actual - average) < 2000) return null
+  if (Math.abs(ratio) < 0.15 || Math.abs(actual - average) < 1500) return null
   const up = ratio > 0
   const Icon = up ? ArrowUp : ArrowDown
   return (
     <span
-      className={cn('flex items-center justify-end gap-0.5 text-[11px]', up ? 'text-loss' : 'text-gain')}
-      title={`Moyenne des mois précédents : ${formatEur(average)}`}
+      className={cn(
+        'num inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium',
+        up ? 'bg-loss/15 text-loss' : 'bg-gain/15 text-gain',
+      )}
     >
-      <Icon className="size-3" aria-hidden />
-      <span className="num">{Math.round(Math.abs(ratio) * 100)} %</span>
+      <Icon className="size-2.5" aria-hidden />
+      <span>{Math.round(Math.abs(ratio) * 100)} %</span>
       <span className="sr-only">{up ? 'de plus' : 'de moins'} que la moyenne</span>
     </span>
   )
 }
 
-/** Part des revenus épargnée. */
-function Percent({ value }: { value: number }) {
-  return (
-    <span className={cn('num text-xs', value < 0 ? 'text-loss' : 'text-muted-foreground')}>
-      {Math.round(value * 100)} %
-    </span>
-  )
-}
-
-function Card({ children }: { children: React.ReactNode }) {
-  return <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">{children}</section>
-}
-
-function CardTitle({ title, caption }: { title: string; caption?: string }) {
-  return (
-    <div>
-      <h2 className="text-sm font-medium">{title}</h2>
-      {caption && <p className="text-xs text-muted-foreground">{caption}</p>}
-    </div>
-  )
+function Card({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <section className={cn('space-y-3 rounded-xl border bg-card p-4 sm:p-5', className)}>{children}</section>
 }
 
 function SplitButton({
   label,
   value,
   target,
+  color,
+  timeMarkerPct,
   onClick,
 }: {
   label: string
   value: number
   target: number
+  color: string
+  timeMarkerPct?: number
   onClick: () => void
 }) {
+  const ratio = target > 0 ? Math.max(value / target, 0) : 0
+  const over = target > 0 && value > target
   return (
     <button
       type="button"
       onClick={onClick}
-      className="space-y-2 rounded-lg border px-3 py-2.5 text-left transition-colors hover:bg-accent active:scale-[0.99]"
+      className="space-y-1.5 rounded-lg border px-3 py-2 text-left transition-colors hover:bg-accent active:scale-[0.99]"
     >
       <span className="flex items-baseline justify-between gap-3 text-xs">
-        <span>{label}</span>
+        <span className="flex items-center gap-1.5 font-medium">
+          <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+          {label}
+        </span>
         <span>
-          <Amount cents={value} className={cn('text-sm', target > 0 && value > target && 'text-loss')} />
+          <Amount cents={value} className={cn('font-medium', over && 'text-loss')} />
           {target > 0 && <span className="num text-muted-foreground"> / {formatEur(target)}</span>}
         </span>
       </span>
-      <Bar value={value} max={target} bare />
-    </button>
-  )
-}
-
-function Bar({ value, max, bare }: { value: number; max: number; bare?: boolean }) {
-  // Un reste supérieur au budget (rien de consommé, ou un remboursement) s'affiche à 0 %.
-  const ratio = max > 0 ? Math.max(value / max, 0) : 0
-  return (
-    <span className="flex items-center gap-2">
-      <span className="h-1 flex-1 overflow-hidden rounded-full bg-secondary">
+      <span className="relative block h-2 rounded-full bg-secondary">
         <span
-          className={cn(
-            'block h-full rounded-full transition-[width] duration-500',
-            ratio > 1 ? 'bg-loss' : 'bg-foreground',
-          )}
-          style={{ width: `${Math.min(Math.max(ratio, 0), 1) * 100}%` }}
+          className="block h-full rounded-full transition-[width] duration-500"
+          style={{
+            width: `${Math.min(ratio, 1) * 100}%`,
+            backgroundColor: over ? 'var(--loss)' : color,
+          }}
         />
+        {timeMarkerPct !== undefined && (
+          <span
+            className="absolute -top-0.5 -bottom-0.5 w-0.5 rounded bg-foreground/70"
+            style={{ left: `${Math.min(Math.max(timeMarkerPct, 0), 100)}%` }}
+            aria-hidden
+          />
+        )}
       </span>
-      {!bare && <span className="num text-xs text-muted-foreground">{Math.round(ratio * 100)} %</span>}
-    </span>
+    </button>
   )
 }
 

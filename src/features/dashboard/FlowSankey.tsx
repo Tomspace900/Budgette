@@ -1,6 +1,6 @@
-import { ChevronRight } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Amount } from '@/components/Amount'
+import { ICON_COMPONENTS } from '@/components/CategoryIcon'
 import { formatEur } from '@/domain/money'
 import type { SankeyGraph, SankeyNode } from '@/domain/sankey'
 import type { Transaction } from '@/domain/types'
@@ -10,8 +10,8 @@ const MOBILE_BREAKPOINT = 560
 const NODE_W = 10
 const NODE_GAP = 10
 const MIN_NODE_H = 18
-const PAD_TOP = 26
-const PAD_BOTTOM = 10
+const PAD_TOP = 24
+const PAD_BOTTOM = 8
 
 interface Box {
   node: SankeyNode
@@ -21,18 +21,24 @@ interface Box {
 
 /**
  * Diagramme Sankey des flux du mois (Entrées → Ressources → Sorties).
- * Bascule automatiquement en barres horizontales proportionnelles sous 560 px.
+ * Bascule en barres empilées 100 % compactes sous 560 px pour éviter tout doublon avec la liste en dessous.
  */
 export function FlowSankey({
   graph,
+  hoveredId: controlledHover,
+  onHover: controlledOnHover,
   onSelect,
 }: {
   graph: SankeyGraph
+  hoveredId?: string | null
+  onHover?: (id: string | null) => void
   onSelect: (label: string, transactions: Transaction[]) => void
 }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
-  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [internalHover, setInternalHover] = useState<string | null>(null)
+  const hoveredId = controlledHover !== undefined ? controlledHover : internalHover
+  const onHover = controlledOnHover ?? setInternalHover
 
   useLayoutEffect(() => {
     const el = wrapper.current
@@ -52,13 +58,13 @@ export function FlowSankey({
     <div ref={wrapper}>
       {width > 0 &&
         (isMobile ? (
-          <MobileBars graph={graph} onSelect={onSelect} />
+          <MobileStackedBars graph={graph} hoveredId={hoveredId} onHover={onHover} onSelect={onSelect} />
         ) : (
           <DesktopSankey
             graph={graph}
             width={width}
             hoveredId={hoveredId}
-            onHover={setHoveredId}
+            onHover={onHover}
             onSelect={onSelect}
           />
         ))}
@@ -80,10 +86,10 @@ function DesktopSankey({
   onSelect: (label: string, transactions: Transaction[]) => void
 }) {
   const maxCount = Math.max(graph.inputs.length, graph.outputs.length)
-  const height = Math.max(236, maxCount * 36 + PAD_TOP + PAD_BOTTOM)
+  const height = Math.max(216, maxCount * 34 + PAD_TOP + PAD_BOTTOM)
   const trackH = height - PAD_TOP - PAD_BOTTOM
 
-  const labelW = Math.min(164, Math.max(112, Math.floor(width * 0.24)))
+  const labelW = Math.min(184, Math.max(128, Math.floor(width * 0.27)))
   const xLeft = labelW
   const xRight = width - labelW - NODE_W
   const xCenter = Math.round((xLeft + NODE_W + xRight - NODE_W) / 2)
@@ -91,21 +97,17 @@ function DesktopSankey({
   const leftBoxes = layoutColumn(graph.inputs, graph.total, PAD_TOP, trackH)
   const rightBoxes = layoutColumn(graph.outputs, graph.total, PAD_TOP, trackH)
 
-  const centerH = Math.min(trackH * 0.88, Math.max(120, trackH - 12))
+  const centerH = Math.min(trackH * 0.88, Math.max(112, trackH - 12))
   const centerY = PAD_TOP + (trackH - centerH) / 2
 
   const inSlices = stackSlices(graph.inputs, graph.total, centerY, centerH)
   const outSlices = stackSlices(graph.outputs, graph.total, centerY, centerH)
 
-  const maxChars = Math.max(10, Math.floor((labelW - 12) / 6.3))
-  const allNodes = [...graph.inputs, ...graph.outputs]
-  const activeNode = hoveredId ? allNodes.find((n) => n.id === hoveredId) ?? null : null
-  const savingsNode = graph.outputs.find((n) => n.id === 'out:real-savings')
-  const deficitNode = graph.inputs.find((n) => n.id === 'in:deficit')
+  const maxChars = Math.max(9, Math.floor((labelW - 28) / 6.3))
 
   const ribbonOpacity = (id: string) => {
     if (hoveredId === null) return 0.26
-    return hoveredId === id ? 0.48 : 0.08
+    return hoveredId === id ? 0.54 : 0.07
   }
 
   const nodeOpacity = (id: string) => (hoveredId === null || hoveredId === id ? 1 : 0.35)
@@ -122,205 +124,206 @@ function DesktopSankey({
   }
 
   return (
-    <div>
-      <svg
-        width={width}
-        height={height}
-        role="img"
-        aria-label={`Flux du mois : ${formatEur(graph.total)}`}
-        className="block select-none"
-        onPointerLeave={() => onHover(null)}
-      >
-        {/* Rubans Entrées → Ressources */}
-        {leftBoxes.map((box, i) => {
-          const slice = inSlices[i]
-          const clickable = box.node.transactions.length > 0
-          return (
-            <path
-              key={`rib-${box.node.id}`}
-              d={ribbonPath(xLeft + NODE_W, box.y, box.y + box.h, xCenter, slice.y0, slice.y1)}
-              fill={box.node.color}
-              fillOpacity={ribbonOpacity(box.node.id)}
-              className={cn('transition-[fill-opacity] duration-150', clickable && 'cursor-pointer')}
-              onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') onHover(box.node.id)
-              }}
-              onClick={() => activate(box.node)}
-            />
-          )
-        })}
-
-        {/* Rubans Ressources → Sorties */}
-        {rightBoxes.map((box, i) => {
-          const slice = outSlices[i]
-          const clickable = box.node.transactions.length > 0
-          return (
-            <path
-              key={`rib-${box.node.id}`}
-              d={ribbonPath(xCenter + NODE_W, slice.y0, slice.y1, xRight, box.y, box.y + box.h)}
-              fill={box.node.color}
-              fillOpacity={ribbonOpacity(box.node.id)}
-              className={cn('transition-[fill-opacity] duration-150', clickable && 'cursor-pointer')}
-              onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') onHover(box.node.id)
-              }}
-              onClick={() => activate(box.node)}
-            />
-          )
-        })}
-
-        {/* Pivot central : Ressources */}
-        <g>
-          <text
-            x={xCenter + NODE_W / 2}
-            y={centerY - 9}
-            textAnchor="middle"
-            className="fill-muted-foreground text-[11px]"
-          >
-            Ressources · <tspan className="num fill-foreground">{formatEur(graph.total)}</tspan>
-          </text>
-          <rect
-            x={xCenter}
-            y={centerY}
-            width={NODE_W}
-            height={centerH}
-            rx={3}
-            className="fill-foreground"
+    <svg
+      width={width}
+      height={height}
+      role="img"
+      aria-label={`Flux du mois : ${formatEur(graph.total)}`}
+      className="block select-none"
+      onPointerLeave={() => onHover(null)}
+    >
+      {/* Rubans Entrées → Ressources */}
+      {leftBoxes.map((box, i) => {
+        const slice = inSlices[i]
+        const clickable = box.node.transactions.length > 0
+        return (
+          <path
+            key={`rib-${box.node.id}`}
+            d={ribbonPath(xLeft + NODE_W, box.y, box.y + box.h, xCenter, slice.y0, slice.y1)}
+            fill={box.node.color}
+            fillOpacity={ribbonOpacity(box.node.id)}
+            className={cn('transition-[fill-opacity] duration-150', clickable && 'cursor-pointer')}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') onHover(box.node.id)
+            }}
+            onClick={() => activate(box.node)}
           />
-        </g>
+        )
+      })}
 
-        {/* Nœuds d'entrée (gauche) */}
-        {leftBoxes.map(({ node, y, h }) => {
-          const clickable = node.transactions.length > 0
-          const mid = y + h / 2
-          return (
-            <g
-              key={node.id}
-              opacity={nodeOpacity(node.id)}
-              className={cn('transition-opacity duration-150', clickable && 'cursor-pointer')}
-              role={clickable ? 'button' : undefined}
-              tabIndex={clickable ? 0 : undefined}
-              aria-label={clickable ? `${node.label} : ${formatEur(node.amount)}` : undefined}
-              onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') onHover(node.id)
-              }}
-              onClick={() => activate(node)}
-              onKeyDown={(e) => onNodeKeyDown(e, node)}
-            >
-              <rect x={xLeft} y={y} width={NODE_W} height={h} rx={3} fill={node.color} />
-              <text x={xLeft - 8} y={mid - 2} textAnchor="end" className="fill-foreground text-[11px]">
-                {truncate(node.label, maxChars)}
-              </text>
-              <text x={xLeft - 8} y={mid + 10} textAnchor="end" className="num fill-muted-foreground text-[10px]">
-                {formatEur(node.amount)} · {pct(node.amount, graph.total)} %
-              </text>
-            </g>
-          )
-        })}
+      {/* Rubans Ressources → Sorties */}
+      {rightBoxes.map((box, i) => {
+        const slice = outSlices[i]
+        const clickable = box.node.transactions.length > 0
+        return (
+          <path
+            key={`rib-${box.node.id}`}
+            d={ribbonPath(xCenter + NODE_W, slice.y0, slice.y1, xRight, box.y, box.y + box.h)}
+            fill={box.node.color}
+            fillOpacity={ribbonOpacity(box.node.id)}
+            className={cn('transition-[fill-opacity] duration-150', clickable && 'cursor-pointer')}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') onHover(box.node.id)
+            }}
+            onClick={() => activate(box.node)}
+          />
+        )
+      })}
 
-        {/* Nœuds de sortie (droite) */}
-        {rightBoxes.map(({ node, y, h }) => {
-          const clickable = node.transactions.length > 0
-          const mid = y + h / 2
-          return (
-            <g
-              key={node.id}
-              opacity={nodeOpacity(node.id)}
-              className={cn('transition-opacity duration-150', clickable && 'cursor-pointer')}
-              role={clickable ? 'button' : undefined}
-              tabIndex={clickable ? 0 : undefined}
-              aria-label={clickable ? `${node.label} : ${formatEur(node.amount)}` : undefined}
-              onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') onHover(node.id)
-              }}
-              onClick={() => activate(node)}
-              onKeyDown={(e) => onNodeKeyDown(e, node)}
-            >
-              <rect x={xRight} y={y} width={NODE_W} height={h} rx={3} fill={node.color} />
-              <text x={xRight + NODE_W + 8} y={mid - 2} textAnchor="start" className="fill-foreground text-[11px]">
-                {truncate(node.label, maxChars)}
-              </text>
-              <text
-                x={xRight + NODE_W + 8}
-                y={mid + 10}
-                textAnchor="start"
-                className="num fill-muted-foreground text-[10px]"
-              >
-                {formatEur(node.amount)} · {pct(node.amount, graph.total)} %
-              </text>
-            </g>
-          )
-        })}
-      </svg>
+      {/* Pivot central : Ressources */}
+      <g>
+        <text
+          x={xCenter + NODE_W / 2}
+          y={centerY - 9}
+          textAnchor="middle"
+          className="fill-muted-foreground text-[11px]"
+        >
+          Ressources · <tspan className="num fill-foreground">{formatEur(graph.total)}</tspan>
+        </text>
+        <rect
+          x={xCenter}
+          y={centerY}
+          width={NODE_W}
+          height={centerH}
+          rx={3}
+          fill="var(--foreground)"
+          fillOpacity={0.75}
+        />
+      </g>
 
-      {/* Ligne récapitulative discrète sous le SVG */}
-      <p className="mt-2 flex min-h-4 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {activeNode ? (
-          <>
-            <span className="flex items-center gap-1.5 text-foreground">
-              <span
-                className="size-2 shrink-0 rounded-full"
-                style={{ backgroundColor: activeNode.color }}
+      {/* Nœuds d'entrée (gauche) */}
+      {leftBoxes.map(({ node, y, h }) => {
+        const clickable = node.transactions.length > 0
+        const mid = y + h / 2
+        const Icon = node.icon ? ICON_COMPONENTS[node.icon] : null
+        const textX = xLeft - (Icon ? 26 : 8)
+        return (
+          <g
+            key={node.id}
+            opacity={nodeOpacity(node.id)}
+            className={cn('transition-opacity duration-150', clickable && 'cursor-pointer')}
+            role={clickable ? 'button' : undefined}
+            tabIndex={clickable ? 0 : undefined}
+            aria-label={clickable ? `${node.label} : ${formatEur(node.amount)}` : undefined}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') onHover(node.id)
+            }}
+            onClick={() => activate(node)}
+            onKeyDown={(e) => onNodeKeyDown(e, node)}
+          >
+            <rect x={xLeft} y={y} width={NODE_W} height={h} rx={3} fill={node.color} />
+            {Icon && (
+              <Icon
+                x={xLeft - 20}
+                y={mid - 6}
+                width={12}
+                height={12}
+                color={node.color}
+                strokeWidth={2.2}
                 aria-hidden
               />
-              {activeNode.label}
-            </span>
-            <span className="num text-foreground">{formatEur(activeNode.amount)}</span>
-            <span className="num">{pct(activeNode.amount, graph.total)} % des ressources</span>
-            {activeNode.transactions.length > 0 && (
-              <span className="num">
-                {activeNode.transactions.length} opération{activeNode.transactions.length > 1 ? 's' : ''}
-              </span>
             )}
-          </>
-        ) : (
-          <>
-            <span>
-              Ressources <span className="num text-foreground">{formatEur(graph.total)}</span>
-            </span>
-            {savingsNode && (
-              <span>
-                Épargne réelle <span className="num text-gain">{formatEur(savingsNode.amount)}</span>{' '}
-                <span className="num">({pct(savingsNode.amount, graph.total)} %)</span>
-              </span>
+            <text x={textX} y={mid - 2} textAnchor="end" className="fill-foreground text-[11px]">
+              {truncate(node.label, maxChars)}
+            </text>
+            <text x={textX} y={mid + 10} textAnchor="end" className="num fill-muted-foreground text-[10px]">
+              {formatEur(node.amount)} · {pct(node.amount, graph.total)} %
+            </text>
+          </g>
+        )
+      })}
+
+      {/* Nœuds de sortie (droite) */}
+      {rightBoxes.map(({ node, y, h }) => {
+        const clickable = node.transactions.length > 0
+        const mid = y + h / 2
+        const Icon = node.icon ? ICON_COMPONENTS[node.icon] : null
+        const textX = xRight + NODE_W + (Icon ? 24 : 8)
+        return (
+          <g
+            key={node.id}
+            opacity={nodeOpacity(node.id)}
+            className={cn('transition-opacity duration-150', clickable && 'cursor-pointer')}
+            role={clickable ? 'button' : undefined}
+            tabIndex={clickable ? 0 : undefined}
+            aria-label={clickable ? `${node.label} : ${formatEur(node.amount)}` : undefined}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') onHover(node.id)
+            }}
+            onClick={() => activate(node)}
+            onKeyDown={(e) => onNodeKeyDown(e, node)}
+          >
+            <rect x={xRight} y={y} width={NODE_W} height={h} rx={3} fill={node.color} />
+            {Icon && (
+              <Icon
+                x={xRight + NODE_W + 8}
+                y={mid - 6}
+                width={12}
+                height={12}
+                color={node.color}
+                strokeWidth={2.2}
+                aria-hidden
+              />
             )}
-            {deficitNode && (
-              <span>
-                Déficit <span className="num text-loss">{formatEur(deficitNode.amount)}</span>{' '}
-                <span className="num">({pct(deficitNode.amount, graph.total)} %)</span>
-              </span>
-            )}
-          </>
-        )}
-      </p>
-    </div>
+            <text x={textX} y={mid - 2} textAnchor="start" className="fill-foreground text-[11px]">
+              {truncate(node.label, maxChars)}
+            </text>
+            <text x={textX} y={mid + 10} textAnchor="start" className="num fill-muted-foreground text-[10px]">
+              {formatEur(node.amount)} · {pct(node.amount, graph.total)} %
+            </text>
+          </g>
+        )
+      })}
+    </svg>
   )
 }
 
-function MobileBars({
+function MobileStackedBars({
   graph,
+  hoveredId,
+  onHover,
   onSelect,
 }: {
   graph: SankeyGraph
+  hoveredId: string | null
+  onHover: (id: string | null) => void
   onSelect: (label: string, transactions: Transaction[]) => void
 }) {
   return (
-    <div className="space-y-4">
-      <BarGroup title="Entrées" nodes={graph.inputs} total={graph.total} onSelect={onSelect} />
-      <BarGroup title="Sorties" nodes={graph.outputs} total={graph.total} onSelect={onSelect} />
+    <div className="space-y-2.5" onPointerLeave={() => onHover(null)}>
+      <StackedRow
+        title="Entrées"
+        nodes={graph.inputs}
+        total={graph.total}
+        hoveredId={hoveredId}
+        onHover={onHover}
+        onSelect={onSelect}
+      />
+      <StackedRow
+        title="Sorties"
+        nodes={graph.outputs}
+        total={graph.total}
+        hoveredId={hoveredId}
+        onHover={onHover}
+        onSelect={onSelect}
+      />
     </div>
   )
 }
 
-function BarGroup({
+function StackedRow({
   title,
   nodes,
   total,
+  hoveredId,
+  onHover,
   onSelect,
 }: {
   title: string
   nodes: SankeyNode[]
   total: number
+  hoveredId: string | null
+  onHover: (id: string | null) => void
   onSelect: (label: string, transactions: Transaction[]) => void
 }) {
   return (
@@ -329,52 +332,34 @@ function BarGroup({
         <span>{title}</span>
         <Amount cents={total} className="text-foreground" />
       </div>
-      <ul className="space-y-0.5">
+      <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-secondary">
         {nodes.map((node) => {
+          const share = Math.max((node.amount / total) * 100, 1.5)
           const clickable = node.transactions.length > 0
-          const ratio = (node.amount / total) * 100
-          const inner = (
-            <>
-              <span className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: node.color }}
-                    aria-hidden
-                  />
-                  <span className="truncate text-foreground">{node.label}</span>
-                </span>
-                <span className="flex shrink-0 items-center gap-1.5">
-                  <Amount cents={node.amount} className="text-foreground" />
-                  <span className="num w-9 text-right text-muted-foreground">{pct(node.amount, total)} %</span>
-                  {clickable && <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
-                </span>
-              </span>
-              <span className="block h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                <span
-                  className="block h-full rounded-full"
-                  style={{ width: `${Math.max(ratio, 1)}%`, backgroundColor: node.color }}
-                />
-              </span>
-            </>
-          )
+          const dimmed = hoveredId !== null && hoveredId !== node.id
           return (
-            <li key={node.id}>
-              {clickable ? (
-                <button
-                  type="button"
-                  onClick={() => onSelect(node.label, node.transactions)}
-                  className="flex w-full flex-col gap-1.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent active:scale-[0.99]"
-                >
-                  {inner}
-                </button>
-              ) : (
-                <div className="flex w-full flex-col gap-1.5 px-2 py-2">{inner}</div>
+            <button
+              key={node.id}
+              type="button"
+              disabled={!clickable}
+              title={`${node.label} : ${formatEur(node.amount)} (${pct(node.amount, total)} %)`}
+              aria-label={`${node.label} : ${formatEur(node.amount)}`}
+              style={{ width: `${share}%`, backgroundColor: node.color }}
+              className={cn(
+                'h-full transition-opacity duration-150 first:rounded-l-full last:rounded-r-full',
+                clickable && 'cursor-pointer',
+                dimmed && 'opacity-30',
               )}
-            </li>
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') onHover(node.id)
+              }}
+              onClick={() => {
+                if (clickable) onSelect(node.label, node.transactions)
+              }}
+            />
           )
         })}
-      </ul>
+      </div>
     </div>
   )
 }
