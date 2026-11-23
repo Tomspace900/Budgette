@@ -31,12 +31,16 @@ export function SavingsWaterfall({
   regularSpent,
   excSpent,
   net,
+  onClickIncome,
+  onClickSpent,
   onClickExceptional,
 }: {
   income: number
   regularSpent: number
   excSpent: number
   net: number
+  onClickIncome?: () => void
+  onClickSpent?: () => void
   onClickExceptional?: () => void
 }) {
   const afterRegular = income - regularSpent
@@ -50,6 +54,7 @@ export function SavingsWaterfall({
       color: 'var(--gain)',
       opacity: 0.72,
       valueColor: 'var(--gain)',
+      onClick: onClickIncome,
     },
     {
       key: 'spent',
@@ -61,6 +66,7 @@ export function SavingsWaterfall({
       color: 'var(--cat-orange)',
       opacity: 0.78,
       valueColor: 'var(--muted-foreground)',
+      onClick: onClickSpent,
     },
   ]
 

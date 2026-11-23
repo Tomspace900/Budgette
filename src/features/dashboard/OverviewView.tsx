@@ -367,6 +367,17 @@ export function OverviewView({
               regularSpent={regularSpent}
               excSpent={excSpent}
               net={real.net}
+              onClickIncome={() => {
+                const list = [
+                  ...b.lines.filter((l) => l.group === 'income').flatMap((l) => l.transactions),
+                  ...real.otherIncome.transactions,
+                ]
+                if (list.length > 0) openDrill('Revenus', list)
+              }}
+              onClickSpent={() => {
+                const list = b.lines.filter((l) => l.group === 'expense').flatMap((l) => l.transactions)
+                if (list.length > 0) openDrill('Dépenses', list)
+              }}
               onClickExceptional={
                 b.exceptional.transactions.length > 0
                   ? () => openDrill('Exceptionnelles', b.exceptional.transactions)
