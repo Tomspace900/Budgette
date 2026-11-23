@@ -329,4 +329,21 @@ describe('repli ISO 20022 avec adaptateur banque', () => {
     expect(tx.kind).toBe('transfer')
     expect(tx.label).toBe('Vacances')
   })
+
+  it('extrait le nom de la contrepartie BoursoBank même avec une ligne Réf : SCT', () => {
+    const [tx] = toTransactions(
+      [
+        {
+          transaction_amount: { currency: 'EUR', amount: '250.00' },
+          credit_debit_indicator: 'DBIT',
+          booking_date: '2026-11-02',
+          status: 'BOOK',
+          remittance_information: ['VIR Vacances', 'M DUPONT CAMILLE', 'Réf : SCT40618202611020001'],
+        },
+      ],
+      { account: 'perso', bank: 'boursobank' },
+    )
+    expect(tx.kind).toBe('transfer')
+    expect(tx.counterpartyName).toBe('M DUPONT CAMILLE')
+  })
 })

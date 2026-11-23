@@ -39,7 +39,7 @@ export function reconcile(
     [...ownNumbers].some((n) => t.counterpartyIban!.includes(n))
   const names = ownerNames.map(nameWords).filter((words) => words.length > 0)
   const isMine = (t: Transaction) => {
-    const words = new Set(nameWords(`${t.label} ${t.counterpartyName ?? ''}`))
+    const words = new Set(nameWords(`${t.label} ${t.counterpartyName ?? ''} ${t.note ?? ''}`))
     return names.some((name) => name.every((w) => words.has(w)))
   }
 
