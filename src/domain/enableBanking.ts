@@ -175,9 +175,12 @@ function describe(
   bankCode?: EbTransaction['bank_transaction_code'],
 ): { kind: TxKind; name: string; date?: string } {
   const adapter = getBankAdapter(bank)
-  if (adapter?.eb?.describe) return adapter.eb.describe(raw, bankType)
-  const generic = genericLabel(raw)
   const isoKind = isoKindOf(bankCode)
+  if (adapter?.eb?.describe) {
+    const described = adapter.eb.describe(raw, bankType)
+    return described.kind === 'other' && isoKind ? { ...described, kind: isoKind } : described
+  }
+  const generic = genericLabel(raw)
   return isoKind ? { ...generic, kind: isoKind } : generic
 }
 
