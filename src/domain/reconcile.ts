@@ -75,7 +75,7 @@ export function reconcile(
         !used.has(m.id) &&
         m.amount === -t.amount &&
         m.bookedOn === t.bookedOn &&
-        m.kind === 'transfer',
+        (m.kind === 'transfer' || m.kind === 'other'),
     )
     if (!mirror) continue
     used.add(mirror.id)

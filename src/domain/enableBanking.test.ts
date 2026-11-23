@@ -310,3 +310,23 @@ describe("durée de l'accès", () => {
     expect(accessState('2026-10-21T10:00:00Z', now)).toBe('expired')
   })
 })
+
+describe('repli ISO 20022 avec adaptateur banque', () => {
+  it('reconnaît un virement BoursoBank sans préfixe VIR grâce au code ISO 20022', () => {
+    const [tx] = toTransactions(
+      [
+        {
+          transaction_amount: { currency: 'EUR', amount: '250.00' },
+          credit_debit_indicator: 'DBIT',
+          booking_date: '2026-11-02',
+          status: 'BOOK',
+          remittance_information: ['Vacances'],
+          bank_transaction_code: { code: 'PMNT', sub_code: 'ICDT' },
+        },
+      ],
+      { account: 'perso', bank: 'boursobank' },
+    )
+    expect(tx.kind).toBe('transfer')
+    expect(tx.label).toBe('Vacances')
+  })
+})
