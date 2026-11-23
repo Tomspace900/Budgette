@@ -385,30 +385,14 @@ export function OverviewView({
               }
             />
 
-            {(real.otherIncome.transactions.length > 0 ||
-              b.exceptional.transactions.length > 0 ||
-              (real.year && real.year.exceptional.transactions.length > 0)) && (
+            {real.year && real.year.exceptional.transactions.length > 0 && (
               <div className="flex flex-wrap gap-1.5 border-t pt-2.5">
-                {real.otherIncome.transactions.length > 0 && (
-                  <DrillChip onClick={() => openDrill('Autres revenus', real.otherIncome.transactions)}>
-                    <span>Autres revenus</span>
-                    <Amount cents={real.otherIncome.total} sign tone="auto" />
-                  </DrillChip>
-                )}
-                {b.exceptional.transactions.length > 0 && (
-                  <DrillChip onClick={() => openDrill('Exceptionnelles', b.exceptional.transactions)}>
-                    <span>Exceptionnelles</span>
-                    <Amount cents={b.exceptional.total} sign className="text-warn" />
-                  </DrillChip>
-                )}
-                {real.year && real.year.exceptional.transactions.length > 0 && (
-                  <DrillChip
-                    onClick={() => openDrill('Exceptionnelles depuis janvier', real.year!.exceptional.transactions)}
-                  >
-                    <span>Exc. année</span>
-                    <Amount cents={real.year.exceptional.total} sign tone="muted" />
-                  </DrillChip>
-                )}
+                <DrillChip
+                  onClick={() => openDrill('Exceptionnelles depuis janvier', real.year!.exceptional.transactions)}
+                >
+                  <span>Exc. année</span>
+                  <Amount cents={real.year.exceptional.total} sign tone="muted" />
+                </DrillChip>
               </div>
             )}
           </Card>

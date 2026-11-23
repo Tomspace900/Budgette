@@ -136,18 +136,38 @@ function DesktopSankey({
       {leftBoxes.map((box, i) => {
         const slice = inSlices[i]
         const clickable = box.node.transactions.length > 0
+        const Icon = box.node.icon ? ICON_COMPONENTS[box.node.icon] : null
+        const mx = (xLeft + NODE_W + xCenter) / 2
+        const my = (box.y + (box.y + box.h) + slice.y0 + slice.y1) / 4
+        const mh = (box.h + (slice.y1 - slice.y0)) / 2
         return (
-          <path
-            key={`rib-${box.node.id}`}
-            d={ribbonPath(xLeft + NODE_W, box.y, box.y + box.h, xCenter, slice.y0, slice.y1)}
-            fill={box.node.color}
-            fillOpacity={ribbonOpacity(box.node.id)}
-            className={cn('transition-[fill-opacity] duration-150', clickable && 'cursor-pointer')}
-            onPointerEnter={(e) => {
-              if (e.pointerType === 'mouse') onHover(box.node.id)
-            }}
-            onClick={() => activate(box.node)}
-          />
+          <g key={`rib-${box.node.id}`}>
+            <path
+              d={ribbonPath(xLeft + NODE_W, box.y, box.y + box.h, xCenter, slice.y0, slice.y1)}
+              fill={box.node.color}
+              fillOpacity={ribbonOpacity(box.node.id)}
+              className={cn('transition-[fill-opacity] duration-150', clickable && 'cursor-pointer')}
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') onHover(box.node.id)
+              }}
+              onClick={() => activate(box.node)}
+            />
+            {Icon && mh >= 16 && (
+              <g opacity={nodeOpacity(box.node.id)} className="pointer-events-none transition-opacity duration-150">
+                <circle
+                  cx={mx}
+                  cy={my}
+                  r={10}
+                  fill="var(--card)"
+                  fillOpacity={0.85}
+                  stroke={box.node.color}
+                  strokeOpacity={0.45}
+                  strokeWidth={1}
+                />
+                <Icon x={mx - 6} y={my - 6} width={12} height={12} color={box.node.color} strokeWidth={2.2} aria-hidden />
+              </g>
+            )}
+          </g>
         )
       })}
 
@@ -155,18 +175,38 @@ function DesktopSankey({
       {rightBoxes.map((box, i) => {
         const slice = outSlices[i]
         const clickable = box.node.transactions.length > 0
+        const Icon = box.node.icon ? ICON_COMPONENTS[box.node.icon] : null
+        const mx = (xCenter + NODE_W + xRight) / 2
+        const my = (slice.y0 + slice.y1 + box.y + (box.y + box.h)) / 4
+        const mh = (slice.y1 - slice.y0 + box.h) / 2
         return (
-          <path
-            key={`rib-${box.node.id}`}
-            d={ribbonPath(xCenter + NODE_W, slice.y0, slice.y1, xRight, box.y, box.y + box.h)}
-            fill={box.node.color}
-            fillOpacity={ribbonOpacity(box.node.id)}
-            className={cn('transition-[fill-opacity] duration-150', clickable && 'cursor-pointer')}
-            onPointerEnter={(e) => {
-              if (e.pointerType === 'mouse') onHover(box.node.id)
-            }}
-            onClick={() => activate(box.node)}
-          />
+          <g key={`rib-${box.node.id}`}>
+            <path
+              d={ribbonPath(xCenter + NODE_W, slice.y0, slice.y1, xRight, box.y, box.y + box.h)}
+              fill={box.node.color}
+              fillOpacity={ribbonOpacity(box.node.id)}
+              className={cn('transition-[fill-opacity] duration-150', clickable && 'cursor-pointer')}
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') onHover(box.node.id)
+              }}
+              onClick={() => activate(box.node)}
+            />
+            {Icon && mh >= 16 && (
+              <g opacity={nodeOpacity(box.node.id)} className="pointer-events-none transition-opacity duration-150">
+                <circle
+                  cx={mx}
+                  cy={my}
+                  r={10}
+                  fill="var(--card)"
+                  fillOpacity={0.85}
+                  stroke={box.node.color}
+                  strokeOpacity={0.45}
+                  strokeWidth={1}
+                />
+                <Icon x={mx - 6} y={my - 6} width={12} height={12} color={box.node.color} strokeWidth={2.2} aria-hidden />
+              </g>
+            )}
+          </g>
         )
       })}
 
@@ -195,8 +235,7 @@ function DesktopSankey({
       {leftBoxes.map(({ node, y, h }) => {
         const clickable = node.transactions.length > 0
         const mid = y + h / 2
-        const Icon = node.icon ? ICON_COMPONENTS[node.icon] : null
-        const textX = xLeft - (Icon ? 26 : 8)
+        const textX = xLeft - 8
         return (
           <g
             key={node.id}
@@ -212,17 +251,6 @@ function DesktopSankey({
             onKeyDown={(e) => onNodeKeyDown(e, node)}
           >
             <rect x={xLeft} y={y} width={NODE_W} height={h} rx={3} fill={node.color} />
-            {Icon && (
-              <Icon
-                x={xLeft - 20}
-                y={mid - 6}
-                width={12}
-                height={12}
-                color={node.color}
-                strokeWidth={2.2}
-                aria-hidden
-              />
-            )}
             <text x={textX} y={mid - 2} textAnchor="end" className="fill-foreground text-[11px]">
               {truncate(node.label, maxChars)}
             </text>
@@ -237,8 +265,7 @@ function DesktopSankey({
       {rightBoxes.map(({ node, y, h }) => {
         const clickable = node.transactions.length > 0
         const mid = y + h / 2
-        const Icon = node.icon ? ICON_COMPONENTS[node.icon] : null
-        const textX = xRight + NODE_W + (Icon ? 24 : 8)
+        const textX = xRight + NODE_W + 8
         return (
           <g
             key={node.id}
@@ -254,17 +281,6 @@ function DesktopSankey({
             onKeyDown={(e) => onNodeKeyDown(e, node)}
           >
             <rect x={xRight} y={y} width={NODE_W} height={h} rx={3} fill={node.color} />
-            {Icon && (
-              <Icon
-                x={xRight + NODE_W + 8}
-                y={mid - 6}
-                width={12}
-                height={12}
-                color={node.color}
-                strokeWidth={2.2}
-                aria-hidden
-              />
-            )}
             <text x={textX} y={mid - 2} textAnchor="start" className="fill-foreground text-[11px]">
               {truncate(node.label, maxChars)}
             </text>
