@@ -6,7 +6,6 @@ import { SwipeTabs } from '@/components/SwipeTabs'
 import { bankDisplayName } from '@/domain/banks'
 import { classificationCandidates } from '@/domain/ai/classify'
 import { computeBase, type MonthBudget } from '@/domain/budget'
-import { formatMonth } from '@/domain/budgetMonth'
 import { categoryColor, categoryStyle } from '@/domain/categoryStyle'
 import { formatEur } from '@/domain/money'
 import { computePace, todayIso } from '@/domain/pace'
@@ -19,10 +18,14 @@ import { cn } from '@/lib/utils'
 import { useLedger } from '@/store/ledger'
 import { useSettings } from '@/store/settings'
 import { type Drill, DrillSheet } from './DrillSheet'
+import { BalanceRing } from './BalanceRing'
 import { FlowSankey } from './FlowSankey'
+import { MultiMonthChart } from './MultiMonthChart'
+import { buildBalanceData, buildSavingsAllocation } from './overviewMetrics'
 import { PaceChart } from './PaceChart'
+import { SavingsDestination } from './SavingsDestination'
 import { SavingsWaterfall } from './SavingsWaterfall'
-import { TrendChart } from './TrendChart'
+import { SpendingHeatmap } from './SpendingHeatmap'
 import { VarianceList } from './VarianceList'
 
 /** Nombre de mois montrés par la tendance. */
@@ -130,10 +133,30 @@ export function OverviewView({
     () => computePace(b.envelope.transactions, b.envelope.target, displayMonth, todayIso(), lastStatement || undefined),
     [b, displayMonth, lastStatement],
   )
-  const trend = useMemo(
-    () => monthSummaries.slice(-TREND_MONTHS).map((s) => ({ month: s.month, spent: s.spent, budget: s.budget })),
-    [monthSummaries],
+  const multiSummaries = useMemo(() => monthSummaries.slice(-TREND_MONTHS), [monthSummaries])
+  const balance = useMemo(
+    () => buildBalanceData(b, monthSummaries, settings, displayMonth),
+    [b, monthSummaries, settings, displayMonth],
   )
+  const savingsAllocation = useMemo(() => buildSavingsAllocation(b, settings), [b, settings])
+  const allExpenseTxs = useMemo(() => {
+    const seen = new Set<string>()
+    const out: Transaction[] = []
+    for (const l of b.lines) {
+      if (l.group !== 'expense') continue
+      for (const t of l.transactions) {
+        if (seen.has(t.id)) continue
+        seen.add(t.id)
+        out.push(t)
+      }
+    }
+    for (const t of b.exceptional.transactions) {
+      if (seen.has(t.id)) continue
+      seen.add(t.id)
+      out.push(t)
+    }
+    return out
+  }, [b])
   const sankey = useMemo(() => buildMonthSankey(b, settings, sankeyMode), [b, settings, sankeyMode])
   const averages = useMemo(() => {
     const previous = monthSummaries.filter((s) => s.month < displayMonth).slice(-3)
@@ -160,7 +183,6 @@ export function OverviewView({
     return new Set(sankey.outputs.map((n) => n.categoryId).filter((id): id is string => Boolean(id)))
   }, [sankey])
 
-  const start = trackingStart(settings)
   const live = pace.status === 'current'
   const idealAtRef = pace.target > 0 ? Math.round((pace.target * pace.refDay) / pace.daysInMonth) : 0
   const paceDelta = live ? pace.spent - idealAtRef : pace.spent - pace.target
@@ -174,11 +196,7 @@ export function OverviewView({
   const idleLines = b.lines.filter((l) => l.target === 0 && l.actual === 0)
   const envelopeIds = b.envelope.parts.map((p) => p.id)
 
-  const { cushion, realSavings: real } = b
-  const margin = cushion.left
-  const marginTone =
-    margin < 0 ? 'text-loss' : margin >= cushion.target ? 'text-gain' : 'text-warn'
-  const totalCumul = cushion.cumulative === null ? null : cushion.cumulative + margin
+  const { realSavings: real } = b
 
   const totalIncome = real.expectedIncome + real.otherIncome.total
   const excSpent = 0 - b.exceptional.total
@@ -291,48 +309,21 @@ export function OverviewView({
           )}
         </Card>
 
-        {/* BLOC 2 : Marge (2A Jauge) + Épargne réelle (2B Waterfall) */}
+        {/* BLOC 2 : Équilibre du mois (A2) + Épargne réelle & Destination (A1) */}
         <div className="grid gap-4 lg:grid-cols-2">
-          {/* 2A : Marge du mois */}
+          {/* 2A : Anneau d'Équilibre */}
           <Card className="flex flex-col justify-between gap-3 space-y-0">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-medium text-muted-foreground">Marge du mois</h2>
-              {totalCumul === null ? (
-                <span className="text-[11px] text-muted-foreground">
-                  {start ? `dès ${formatMonth(start).toLowerCase()}` : 'aucun budget'}
-                </span>
-              ) : (
-                <span
-                  className={cn(
-                    'num rounded-full px-2 py-0.5 text-xs font-medium',
-                    totalCumul < 0 ? 'bg-loss/15 text-loss' : 'bg-gain/15 text-gain',
-                  )}
-                >
-                  Cumul {formatEur(totalCumul, { sign: true })}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-baseline gap-2">
-              <Amount cents={margin} sign className={cn('text-3xl font-semibold tracking-tight', marginTone)} />
-              {cushion.target > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  / <Amount cents={cushion.target} /> prévus
-                </span>
-              )}
-            </div>
-
-            <CushionGauge margin={margin} target={cushion.target} />
-
-            {margin < 0 && (
-              <p className="flex items-start gap-1.5 text-xs text-loss">
-                <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-                Marge dépassée de {formatEur(-margin)} : le mois coûte plus que les revenus.
-              </p>
-            )}
+            <h2 className="text-xs font-medium text-muted-foreground">Équilibre du mois</h2>
+            <BalanceRing
+              slices={balance.slices}
+              centerValue={balance.centerValue}
+              centerLabel={balance.centerLabel}
+              centerColor={balance.centerColor}
+              onSelect={openDrill}
+            />
           </Card>
 
-          {/* 2B : Épargne réelle + Waterfall */}
+          {/* 2B : Épargne réelle + Waterfall + Destination */}
           <Card className="flex flex-col justify-between gap-2.5 space-y-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-medium text-muted-foreground">Épargne réelle</h2>
@@ -348,13 +339,13 @@ export function OverviewView({
               <Amount
                 cents={real.net}
                 sign
-                className={cn('text-3xl font-semibold tracking-tight', real.net < 0 ? 'text-loss' : 'text-gain')}
+                className={cn('text-3xl font-semibold tracking-tight', real.net < 0 ? 'text-warn' : 'text-gain')}
               />
               {real.rate !== null && (
                 <span
                   className={cn(
                     'num rounded-full px-2 py-0.5 text-xs font-medium',
-                    real.rate < 0 ? 'bg-loss/15 text-loss' : 'bg-gain/15 text-gain',
+                    real.rate < 0 ? 'bg-warn/15 text-warn' : 'bg-gain/15 text-gain',
                   )}
                 >
                   {Math.round(real.rate * 100)} %
@@ -385,6 +376,8 @@ export function OverviewView({
               }
             />
 
+            <SavingsDestination allocation={savingsAllocation} onSelect={openDrill} />
+
             {real.year && real.year.exceptional.transactions.length > 0 && (
               <div className="flex flex-wrap gap-1.5 border-t pt-2.5">
                 <DrillChip
@@ -397,6 +390,17 @@ export function OverviewView({
             )}
           </Card>
         </div>
+
+        {/* BLOC 2C : Calendrier thermique des dépenses */}
+        <Card>
+          <SpendingHeatmap
+            month={displayMonth}
+            lifeTransactions={b.envelope.transactions}
+            allTransactions={allExpenseTxs}
+            today={todayIso()}
+            onSelectDay={openDrill}
+          />
+        </Card>
 
         {/* BLOC 3A : Flux & Dépenses du mois fusionnés */}
         {(sankey || b.categories.length > 0) && (
@@ -600,83 +604,22 @@ export function OverviewView({
           onSelect={openDrill}
         />
 
-        {/* BLOC 5A : Dépenses mois par mois (tout en bas) */}
-        {trend.length >= 2 && (
+        {/* BLOC 5 : Multi-mois (Catégories | Bilan) */}
+        {multiSummaries.length >= 2 && (
           <Card>
-            <TrendChart data={trend} month={month} current={todayIso().slice(0, 7)} onSelect={onSelectMonth} />
+            <MultiMonthChart
+              summaries={multiSummaries}
+              categories={settings.categories}
+              month={month}
+              current={todayIso().slice(0, 7)}
+              onSelect={onSelectMonth}
+            />
           </Card>
         )}
 
         <DrillSheet drill={drill} open={drillOpen} onClose={() => setDrillOpen(false)} />
       </div>
     </SwipeTabs>
-  )
-}
-
-/** Jauge horizontale de la marge avec repère de cible et gestion propre des marges négatives. */
-function CushionGauge({ margin, target }: { margin: number; target: number }) {
-  const delta = margin - target
-  const deltaTone = margin < 0 ? 'text-loss' : delta >= 0 ? 'text-gain' : 'text-warn'
-
-  if (margin < 0) {
-    const negSpan = Math.abs(margin)
-    const posSpan = Math.max(target, negSpan * 0.4, 1)
-    const totalSpan = negSpan + posSpan
-    const zeroPct = (negSpan / totalSpan) * 100
-    const targetPct = target > 0 ? ((negSpan + target) / totalSpan) * 100 : null
-
-    return (
-      <div className="space-y-1.5 pt-1">
-        <div className="relative h-2.5 rounded-full bg-secondary">
-          <div
-            className="h-full rounded-l-full bg-loss"
-            style={{ width: `${zeroPct}%` }}
-          />
-          <div
-            className="absolute -top-1 -bottom-1 w-0.5 rounded bg-foreground/60"
-            style={{ left: `${zeroPct}%` }}
-            aria-hidden
-          />
-          {targetPct !== null && (
-            <div
-              className="absolute -top-1 -bottom-1 w-0.5 rounded bg-foreground/80"
-              style={{ left: `${Math.min(targetPct, 100)}%` }}
-              aria-hidden
-            />
-          )}
-        </div>
-        <div className="num flex justify-between text-[11px] text-muted-foreground">
-          <span className="text-loss">{formatEur(margin)}</span>
-          {target > 0 && <span>Cible {formatEur(target)}</span>}
-          <span className={deltaTone}>{formatEur(delta, { sign: true })}</span>
-        </div>
-      </div>
-    )
-  }
-
-  const maxScale = Math.max(margin, target, 1) * 1.12
-  const fillPct = Math.min((margin / maxScale) * 100, 100)
-  const targetPct = target > 0 ? Math.min((target / maxScale) * 100, 100) : null
-  const fillClass = margin >= target ? 'bg-gain' : 'bg-warn'
-
-  return (
-    <div className="space-y-1.5 pt-1">
-      <div className="relative h-2.5 rounded-full bg-secondary">
-        <div className={cn('h-full rounded-full transition-[width] duration-500', fillClass)} style={{ width: `${fillPct}%` }} />
-        {targetPct !== null && (
-          <div
-            className="absolute -top-1 -bottom-1 w-0.5 rounded bg-foreground/80"
-            style={{ left: `${targetPct}%` }}
-            aria-hidden
-          />
-        )}
-      </div>
-      <div className="num flex justify-between text-[11px] text-muted-foreground">
-        <span>0 €</span>
-        {target > 0 && <span>Cible {formatEur(target)}</span>}
-        {target > 0 && <span className={deltaTone}>{formatEur(delta, { sign: true })}</span>}
-      </div>
-    </div>
   )
 }
 
